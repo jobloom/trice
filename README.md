@@ -1,6 +1,6 @@
 # Trice
 
-A local-video library and player for iPhone and iPad.
+A local-video library and player for iPhone, iPad and Mac.
 
 The first milestone is importing files, organizing a private on-device library and resuming
 playback with native controls. Development is tracked in [issue #1](https://github.com/jobloom/trice/issues/1).
@@ -9,7 +9,12 @@ Open `Trice.xcodeproj` in Xcode 16 or later, choose an iPhone/iPad simulator and
 scheme. For a physical device, choose your development team in Signing & Capabilities.
 Requires iOS/iPadOS 17 or later. No server, account, API key or network permission is needed.
 
-Import MP4, MOV or M4V videos through Files. Trice validates playback with AVFoundation, copies
+For a native Mac app (macOS 14 or later), choose the **TriceMac** scheme. You can also build
+`build/Trice.app` with `Scripts/build-mac.sh` using Xcode 16 or later as the selected developer tools. It signs the local app
+ad hoc and does not install it. Libraries stay on each device; automatic sync is a later step.
+
+Import MP4, MOV or M4V videos through Files on iPhone/iPad, or the native open panel on Mac.
+Trice validates playback with AVFoundation, copies
 each file into Application Support and shows its thumbnail, duration and size. Search or
 switch to Continue watching; rename and remove are available in the video's actions menu.
 Removing a video deletes Trice's copy and progress, and keeps the original file.
@@ -26,6 +31,10 @@ the catalog cannot be written. `swift test` runs its persistence and recovery te
 CI also builds the app, exercises Files import/cancel and generates a real H.264 movie to test
 import, decoded frames, player readiness, exact seek, saved resume and unsupported-file
 rejection on iPhone and iPad simulators.
+The same real-media test runs against the native Mac target on Apple Silicon and Intel CI.
+Mac builds use AppKit's AVPlayerView, with native Space/JKL and frame-step controls, full
+screen and PiP. Use ⌘O to import and ⌘←/⌘→ to skip ten seconds. Normal Mac quit waits for the
+active playback checkpoint to finish saving. CI packages a native app for each Mac runner.
 
 Before release, test a long video, 4K media, low storage, an unsupported codec, interrupted
 playback, background/PiP, embedded subtitles/audio tracks, and quit/relaunch resume on real

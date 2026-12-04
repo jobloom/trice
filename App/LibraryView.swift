@@ -2,6 +2,13 @@ import AVFoundation
 import SwiftUI
 import TriceCore
 import UniformTypeIdentifiers
+#if os(macOS)
+import AppKit
+private typealias ThumbnailImage = NSImage
+#else
+import UIKit
+private typealias ThumbnailImage = UIImage
+#endif
 
 struct LibraryView: View {
     @ObservedObject var model: LibraryModel
@@ -54,7 +61,7 @@ struct LibraryView: View {
                         Label(search.isEmpty ? (continueOnly ? "All caught up" : "Make room for your favorites") : "No matching videos",
                               systemImage: search.isEmpty ? "play.rectangle" : "magnifyingglass")
                     } description: {
-                        Text(search.isEmpty ? (continueOnly ? "Videos you start will appear here." : "Import a video from Files to watch it offline. The original stays where it is.") : "Try another name or clear your search.")
+                        Text(search.isEmpty ? (continueOnly ? "Videos you start will appear here." : "Import a video to watch it offline. The original stays where it is.") : "Try another name or clear your search.")
                     } actions: {
                         if !continueOnly && search.isEmpty { importButton }
                     }
@@ -86,9 +93,7 @@ struct LibraryView: View {
             .toolbar { ToolbarItem(placement: .primaryAction) { importButton } }
         } detail: {
             if let video = model.videos.first(where: { $0.id == selected }), let url = model.localURL(for: video) {
-                PlayerScreen(video: video, url: url) { seconds in
-                    await model.saveProgress(video, seconds: seconds)
-                }
+                PlayerScreen(video: video, url: url, model: model)
                 .id(video.id)
                 .toolbar {
                     Menu("Video actions", systemImage: "ellipsis.circle") {
@@ -101,6 +106,9 @@ struct LibraryView: View {
                                        description: Text("Your library, at your pace."))
             }
         }
+        #if os(macOS)
+        .focusedSceneValue(\.importVideos, importAction)
+        #endif
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.movie],
                       allowsMultipleSelection: true) { result in
             switch result {
@@ -121,7 +129,7 @@ struct LibraryView: View {
             }
             Button("Cancel", role: .cancel) { removing = nil }
         } message: {
-            Text("This removes Trice’s copy and its playback progress. Your original file stays in Files.")
+            Text("This removes Trice’s copy and its playback progress. Your original file stays where it is.")
         }
         .alert("Something needs attention", isPresented: Binding(
             get: { model.problem != nil }, set: { if !$0 { model.problem = nil } }
@@ -133,19 +141,30 @@ struct LibraryView: View {
             .disabled(!model.isAvailable || model.importingName != nil)
             .accessibilityIdentifier("import-video")
     }
+
+    #if os(macOS)
+    private var importAction: (() -> Void)? {
+        guard model.isAvailable, model.importingName == nil else { return nil }
+        return { showImporter = true }
+    }
+    #endif
 }
 
 private struct VideoRow: View {
     let video: Video
     let url: URL?
-    @State private var thumbnail: UIImage?
+    @State private var thumbnail: ThumbnailImage?
 
     var body: some View {
         HStack(spacing: 14) {
             ZStack {
                 RoundedRectangle(cornerRadius: 10).fill(.indigo.opacity(0.12))
                 if let thumbnail {
+                    #if os(macOS)
+                    Image(nsImage: thumbnail).resizable().scaledToFill()
+                    #else
                     Image(uiImage: thumbnail).resizable().scaledToFill()
+                    #endif
                 } else {
                     Image(systemName: "play.fill").foregroundStyle(.indigo)
                 }
@@ -169,7 +188,11 @@ private struct VideoRow: View {
             generator.appliesPreferredTrackTransform = true
             generator.maximumSize = CGSize(width: 320, height: 180)
             if let frame = try? await generator.image(at: .zero), !Task.isCancelled {
+                #if os(macOS)
+                thumbnail = NSImage(cgImage: frame.image, size: .zero)
+                #else
                 thumbnail = UIImage(cgImage: frame.image)
+                #endif
             }
         }
     }
@@ -199,6 +222,10 @@ private struct RenameVideo: View {
                     }
                 }
         }
+        #if os(macOS)
+        .frame(width: 420, height: 180)
+        #else
         .presentationDetents([.medium])
+        #endif
     }
 }
