@@ -1,0 +1,82 @@
+name: Check
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  core:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test native Mac playback
+        run: |
+          xcodebuild test -project Trice.xcodeproj -scheme TriceMac \
+            -destination 'platform=macOS' -resultBundlePath MacTestResults CODE_SIGNING_ALLOWED=NO
+      - name: Package native app
+        run: |
+          Scripts/build-mac.sh
+          ditto -c -k --keepParent build/Trice.app build/Trice-Mac.zip
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-${{ matrix.runner }}
+          path: |
+            MacTestResults.xcresult
+            build/Trice-Mac.zip
+          if-no-files-found: ignore
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iPhone, iPad]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select an available simulator
+        id: simulator
+        env:
+          DEVICE_FAMILY: ${{ matrix.device }}
+        run: |
+          xcrun simctl list devices available --json > /tmp/trice-devices.json
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          devices = json.load(open('/tmp/trice-devices.json'))['devices']
+          for runtime, values in sorted(devices.items(), reverse=True):
+              if 'iOS' not in runtime:
+                  continue
+              matches = [d for d in values if d['name'].startswith(os.environ['DEVICE_FAMILY'])]
+              if matches:
+                  print('id=' + matches[0]['udid'])
+                  break
+          else:
+              raise SystemExit('No available ' + os.environ['DEVICE_FAMILY'] + ' simulator')
+          PY
+      - name: Build and test on simulator
+        env:
+          SIMULATOR_ID: ${{ steps.simulator.outputs.id }}
+        run: |
+          xcodebuild test -project Trice.xcodeproj -scheme Trice \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
+            -parallel-testing-enabled NO -resultBundlePath TestResults CODE_SIGNING_ALLOWED=NO
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results-${{ matrix.device }}
+          path: TestResults.xcresult
+          if-no-files-found: ignore
