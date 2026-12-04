@@ -23,7 +23,9 @@ track availability depend on the file and device; external subtitle files are a 
 `Sources/TriceCore` owns local copies and an atomically written versioned catalog. It rejects
 corrupt catalogs rather than replacing them. Import/delete roll back their file changes if
 the catalog cannot be written. `swift test` runs its persistence and recovery tests on macOS;
-CI also builds the app and exercises Files import/cancel on iPhone and iPad simulators.
+CI also builds the app, exercises Files import/cancel and generates a real H.264 movie to test
+import, decoded frames, player readiness, exact seek, saved resume and unsupported-file
+rejection on iPhone and iPad simulators.
 
 Before release, test a long video, 4K media, low storage, an unsupported codec, interrupted
 playback, background/PiP, embedded subtitles/audio tracks, and quit/relaunch resume on real

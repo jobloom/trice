@@ -79,8 +79,8 @@ public actor VideoLibrary {
         let id = UUID()
         let fileName = id.uuidString.lowercased() + "." + ext
         let destination = mediaDirectory.appendingPathComponent(fileName)
-        try FileManager.default.copyItem(at: source, to: destination)
         do {
+            try FileManager.default.copyItem(at: source, to: destination)
             let attributes = try FileManager.default.attributesOfItem(atPath: destination.path)
             let bytes = (attributes[.size] as? NSNumber)?.int64Value ?? 0
             guard bytes > 0 else { throw LibraryError.invalidVideo }

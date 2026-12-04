@@ -1,42 +1,491 @@
 // !$*UTF8*$!
-{ archiveVersion = 1; classes = {}; objectVersion = 56; objects = {
-	345138A22905900F7E3E557B = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TriceApp.swift; sourceTree = "<group>"; };
-	06786B1935F58ABDD5F66BCA = { isa = PBXBuildFile; fileRef = 345138A22905900F7E3E557B; };
-	64256F2715024F9C0303024B = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryModel.swift; sourceTree = "<group>"; };
-	A14311EBBCBA27F4D31AE92D = { isa = PBXBuildFile; fileRef = 64256F2715024F9C0303024B; };
-	7761F420BEEFBB737F2126CB = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
-	0CFBEBF3E82F8CAFDD299718 = { isa = PBXBuildFile; fileRef = 7761F420BEEFBB737F2126CB; };
-	053DA1BC142754EBCC52F9A1 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerScreen.swift; sourceTree = "<group>"; };
-	2EB5D3874F500BCEA91B2BDA = { isa = PBXBuildFile; fileRef = 053DA1BC142754EBCC52F9A1; };
-	0112DAE3F84CB4DF5179BE01 = { isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-	E05FCB614AB36FDEE72EE1F2 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryUITests.swift; sourceTree = "<group>"; };
-	80FAC02A0BD5812E2A00F339 = { isa = PBXBuildFile; fileRef = E05FCB614AB36FDEE72EE1F2; };
-	4E783A9E10D2A8ABA38CD11C = { isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Trice.app; sourceTree = BUILT_PRODUCTS_DIR; };
-	6C7CCDEB3609F1FAA874E941 = { isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TriceUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-	582681C2EAE02B3F3D399C0C = { isa = XCLocalSwiftPackageReference; relativePath = .; };
-	94A0426E8D3203DA5468CCF0 = { isa = XCSwiftPackageProductDependency; package = 582681C2EAE02B3F3D399C0C; productName = TriceCore; };
-	D9F82689E8F760ECED47CA3E = { isa = PBXBuildFile; productRef = 94A0426E8D3203DA5468CCF0; };
-	3A2A88DEEFF3D1D23E496597 = { isa = PBXGroup; children = (345138A22905900F7E3E557B, 64256F2715024F9C0303024B, 7761F420BEEFBB737F2126CB, 053DA1BC142754EBCC52F9A1, 0112DAE3F84CB4DF5179BE01,); path = App; sourceTree = "<group>"; };
-	8B7A6DECC0651D269EA794C7 = { isa = PBXGroup; children = (E05FCB614AB36FDEE72EE1F2,); path = TriceUITests; sourceTree = "<group>"; };
-	FBDC4F23F93125BBEEAE800C = { isa = PBXGroup; children = (4E783A9E10D2A8ABA38CD11C, 6C7CCDEB3609F1FAA874E941,); name = Products; sourceTree = "<group>"; };
-	B28B7AF69320201D1CF206EB = { isa = PBXGroup; children = (3A2A88DEEFF3D1D23E496597, 8B7A6DECC0651D269EA794C7, FBDC4F23F93125BBEEAE800C,); sourceTree = "<group>"; };
-	BCE16DD0260827ECF338C787 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (06786B1935F58ABDD5F66BCA, A14311EBBCBA27F4D31AE92D, 0CFBEBF3E82F8CAFDD299718, 2EB5D3874F500BCEA91B2BDA,); runOnlyForDeploymentPostprocessing = 0; };
-	7561BFB015D8F536760CB671 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (D9F82689E8F760ECED47CA3E,); runOnlyForDeploymentPostprocessing = 0; };
-	0189424A5A60FED329FA868E = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
-	9F3002A5D69B22D357A58AA9 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (80FAC02A0BD5812E2A00F339,); runOnlyForDeploymentPostprocessing = 0; };
-	99C7943D90D870A50ADE9160 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
-	89E1FD6268CC0F221A2BE178 = { isa = XCBuildConfiguration; buildSettings = { CLANG_ENABLE_MODULES = YES; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.0;  SWIFT_OPTIMIZATION_LEVEL = "-Onone"; ONLY_ACTIVE_ARCH = YES; SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG; }; name = Debug; };
-	E6DE6C99132752C914FEF632 = { isa = XCBuildConfiguration; buildSettings = { CLANG_ENABLE_MODULES = YES; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.0;  SWIFT_COMPILATION_MODE = wholemodule; SWIFT_OPTIMIZATION_LEVEL = "-O"; }; name = Release; };
-	FBD3510CED826C9DAA696E48 = { isa = XCConfigurationList; buildConfigurations = (89E1FD6268CC0F221A2BE178, E6DE6C99132752C914FEF632,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
-	E9B2E96ABC5F6856F2BE79CF = { isa = XCBuildConfiguration; buildSettings = { PRODUCT_BUNDLE_IDENTIFIER = com.jobloom.trice; PRODUCT_NAME = "$(TARGET_NAME)"; INFOPLIST_FILE = App/Info.plist; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; MARKETING_VERSION = 0.1; TARGETED_DEVICE_FAMILY = "1,2"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; ENABLE_PREVIEWS = YES;  SWIFT_OPTIMIZATION_LEVEL = "-Onone"; ONLY_ACTIVE_ARCH = YES; SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG; }; name = Debug; };
-	5A8C91857F674E16E2724F47 = { isa = XCBuildConfiguration; buildSettings = { PRODUCT_BUNDLE_IDENTIFIER = com.jobloom.trice; PRODUCT_NAME = "$(TARGET_NAME)"; INFOPLIST_FILE = App/Info.plist; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; MARKETING_VERSION = 0.1; TARGETED_DEVICE_FAMILY = "1,2"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; ENABLE_PREVIEWS = YES;  SWIFT_COMPILATION_MODE = wholemodule; SWIFT_OPTIMIZATION_LEVEL = "-O"; }; name = Release; };
-	3ADB3100893F0122E432328D = { isa = XCConfigurationList; buildConfigurations = (E9B2E96ABC5F6856F2BE79CF, 5A8C91857F674E16E2724F47,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
-	FCB48D8F88BCDB0ED9FADFD7 = { isa = XCBuildConfiguration; buildSettings = { PRODUCT_BUNDLE_IDENTIFIER = com.jobloom.trice.uitests; PRODUCT_NAME = "$(TARGET_NAME)"; GENERATE_INFOPLIST_FILE = YES; CODE_SIGN_STYLE = Automatic; TARGETED_DEVICE_FAMILY = "1,2"; TEST_TARGET_NAME = Trice;  SWIFT_OPTIMIZATION_LEVEL = "-Onone"; ONLY_ACTIVE_ARCH = YES; SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG; }; name = Debug; };
-	942EEBBACD6C88CAE7F29B29 = { isa = XCBuildConfiguration; buildSettings = { PRODUCT_BUNDLE_IDENTIFIER = com.jobloom.trice.uitests; PRODUCT_NAME = "$(TARGET_NAME)"; GENERATE_INFOPLIST_FILE = YES; CODE_SIGN_STYLE = Automatic; TARGETED_DEVICE_FAMILY = "1,2"; TEST_TARGET_NAME = Trice;  SWIFT_COMPILATION_MODE = wholemodule; SWIFT_OPTIMIZATION_LEVEL = "-O"; }; name = Release; };
-	57950A58A4374066B2AF45DD = { isa = XCConfigurationList; buildConfigurations = (FCB48D8F88BCDB0ED9FADFD7, 942EEBBACD6C88CAE7F29B29,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
-	7D1043473D55BFA90E8530D3 = { isa = PBXNativeTarget; buildConfigurationList = 3ADB3100893F0122E432328D; buildPhases = (BCE16DD0260827ECF338C787, 7561BFB015D8F536760CB671, 0189424A5A60FED329FA868E,); buildRules = (); dependencies = (); name = Trice; packageProductDependencies = (94A0426E8D3203DA5468CCF0,); productName = Trice; productReference = 4E783A9E10D2A8ABA38CD11C; productType = "com.apple.product-type.application"; };
-	D799BAE6088A90139B415FCC = { isa = PBXContainerItemProxy; containerPortal = 98F54143AB4E86B28C3AFEE0; proxyType = 1; remoteGlobalIDString = 7D1043473D55BFA90E8530D3; remoteInfo = Trice; };
-	E9FAD0C6CD43534327C0AF90 = { isa = PBXTargetDependency; target = 7D1043473D55BFA90E8530D3; targetProxy = D799BAE6088A90139B415FCC; };
-	A94A8FE5CCB19BA61C4C0873 = { isa = PBXNativeTarget; buildConfigurationList = 57950A58A4374066B2AF45DD; buildPhases = (9F3002A5D69B22D357A58AA9, 99C7943D90D870A50ADE9160,); buildRules = (); dependencies = (E9FAD0C6CD43534327C0AF90,); name = TriceUITests; productName = TriceUITests; productReference = 6C7CCDEB3609F1FAA874E941; productType = "com.apple.product-type.bundle.ui-testing"; };
-	98F54143AB4E86B28C3AFEE0 = { isa = PBXProject; attributes = { BuildIndependentTargetsInParallel = YES; LastSwiftUpdateCheck = 1600; LastUpgradeCheck = 1600; TargetAttributes = { 7D1043473D55BFA90E8530D3 = {CreatedOnToolsVersion = 16.0;}; A94A8FE5CCB19BA61C4C0873 = {CreatedOnToolsVersion = 16.0; TestTargetID = 7D1043473D55BFA90E8530D3;}; }; }; buildConfigurationList = FBD3510CED826C9DAA696E48; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = B28B7AF69320201D1CF206EB; packageReferences = (582681C2EAE02B3F3D399C0C,); productRefGroup = FBDC4F23F93125BBEEAE800C; projectDirPath = ""; projectRoot = ""; targets = (7D1043473D55BFA90E8530D3, A94A8FE5CCB19BA61C4C0873,); };
-}; rootObject = 98F54143AB4E86B28C3AFEE0; }
+{
+	classes = {
+	};
+	objectVersion = 56;
+	archiveVersion = 1;
+	objects = {
+		98F54143AB4E86B28C3AFEE0 = {
+			buildConfigurationList = FBD3510CED826C9DAA696E48;
+			packageReferences = (
+				582681C2EAE02B3F3D399C0C,
+			);
+			targets = (
+				7D1043473D55BFA90E8530D3,
+				A94A8FE5CCB19BA61C4C0873,
+				930253BFA2FD5DB7CE652832,
+			);
+			developmentRegion = en;
+			knownRegions = (
+				en,
+				Base,
+			);
+			isa = PBXProject;
+			compatibilityVersion = "Xcode 14.0";
+			productRefGroup = FBDC4F23F93125BBEEAE800C;
+			projectDirPath = "";
+			attributes = {
+				LastSwiftUpdateCheck = 1600;
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					7D1043473D55BFA90E8530D3 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+					A94A8FE5CCB19BA61C4C0873 = {
+						TestTargetID = 7D1043473D55BFA90E8530D3;
+						CreatedOnToolsVersion = 16.0;
+					};
+					930253BFA2FD5DB7CE652832 = {
+						CreatedOnToolsVersion = 16.0;
+						TestTargetID = 7D1043473D55BFA90E8530D3;
+					};
+				};
+			};
+			hasScannedForEncodings = 0;
+			projectRoot = "";
+			mainGroup = B28B7AF69320201D1CF206EB;
+		};
+		06786B1935F58ABDD5F66BCA = {
+			isa = PBXBuildFile;
+			fileRef = 345138A22905900F7E3E557B;
+		};
+		FBDC4F23F93125BBEEAE800C = {
+			isa = PBXGroup;
+			name = Products;
+			children = (
+				4E783A9E10D2A8ABA38CD11C,
+				6C7CCDEB3609F1FAA874E941,
+				24A657AB9B3EE34DB0F5C56C,
+			);
+			sourceTree = "<group>";
+		};
+		9F3002A5D69B22D357A58AA9 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				80FAC02A0BD5812E2A00F339,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5A8C91857F674E16E2724F47 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				ENABLE_PREVIEWS = YES;
+				MARKETING_VERSION = 0.1;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				INFOPLIST_FILE = App/Info.plist;
+				CODE_SIGN_STYLE = Automatic;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jobloom.trice;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				CURRENT_PROJECT_VERSION = 1;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Release;
+		};
+		BCE16DD0260827ECF338C787 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				06786B1935F58ABDD5F66BCA,
+				A14311EBBCBA27F4D31AE92D,
+				0CFBEBF3E82F8CAFDD299718,
+				2EB5D3874F500BCEA91B2BDA,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7561BFB015D8F536760CB671 = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D9F82689E8F760ECED47CA3E,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		57950A58A4374066B2AF45DD = {
+			isa = XCConfigurationList;
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+			buildConfigurations = (
+				FCB48D8F88BCDB0ED9FADFD7,
+				942EEBBACD6C88CAE7F29B29,
+			);
+		};
+		7D1043473D55BFA90E8530D3 = {
+			buildConfigurationList = 3ADB3100893F0122E432328D;
+			productReference = 4E783A9E10D2A8ABA38CD11C;
+			productType = "com.apple.product-type.application";
+			packageProductDependencies = (
+				94A0426E8D3203DA5468CCF0,
+			);
+			productName = Trice;
+			isa = PBXNativeTarget;
+			buildPhases = (
+				BCE16DD0260827ECF338C787,
+				7561BFB015D8F536760CB671,
+				0189424A5A60FED329FA868E,
+			);
+			dependencies = (
+			);
+			name = Trice;
+			buildRules = (
+			);
+		};
+		D799BAE6088A90139B415FCC = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 98F54143AB4E86B28C3AFEE0;
+			remoteGlobalIDString = 7D1043473D55BFA90E8530D3;
+			remoteInfo = Trice;
+			proxyType = 1;
+		};
+		E05FCB614AB36FDEE72EE1F2 = {
+			path = LibraryUITests.swift;
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			sourceTree = "<group>";
+		};
+		A94A8FE5CCB19BA61C4C0873 = {
+			buildConfigurationList = 57950A58A4374066B2AF45DD;
+			productReference = 6C7CCDEB3609F1FAA874E941;
+			productType = "com.apple.product-type.bundle.ui-testing";
+			productName = TriceUITests;
+			isa = PBXNativeTarget;
+			buildPhases = (
+				9F3002A5D69B22D357A58AA9,
+				99C7943D90D870A50ADE9160,
+			);
+			dependencies = (
+				E9FAD0C6CD43534327C0AF90,
+			);
+			name = TriceUITests;
+			buildRules = (
+			);
+		};
+		B28B7AF69320201D1CF206EB = {
+			isa = PBXGroup;
+			sourceTree = "<group>";
+			children = (
+				3A2A88DEEFF3D1D23E496597,
+				8B7A6DECC0651D269EA794C7,
+				4C1AC56C270AFA4086A7276C,
+				FBDC4F23F93125BBEEAE800C,
+			);
+		};
+		64256F2715024F9C0303024B = {
+			path = LibraryModel.swift;
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			sourceTree = "<group>";
+		};
+		E6DE6C99132752C914FEF632 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SWIFT_VERSION = 5.0;
+				CLANG_ENABLE_MODULES = YES;
+				SDKROOT = iphoneos;
+			};
+			name = Release;
+		};
+		345138A22905900F7E3E557B = {
+			path = TriceApp.swift;
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			sourceTree = "<group>";
+		};
+		FCB48D8F88BCDB0ED9FADFD7 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jobloom.trice.uitests;
+				CODE_SIGN_STYLE = Automatic;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				TEST_TARGET_NAME = Trice;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				ENABLE_TESTABILITY = YES;
+			};
+			name = Debug;
+		};
+		7761F420BEEFBB737F2126CB = {
+			path = LibraryView.swift;
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			sourceTree = "<group>";
+		};
+		3A2A88DEEFF3D1D23E496597 = {
+			path = App;
+			isa = PBXGroup;
+			children = (
+				345138A22905900F7E3E557B,
+				64256F2715024F9C0303024B,
+				7761F420BEEFBB737F2126CB,
+				053DA1BC142754EBCC52F9A1,
+				0112DAE3F84CB4DF5179BE01,
+			);
+			sourceTree = "<group>";
+		};
+		053DA1BC142754EBCC52F9A1 = {
+			path = PlayerScreen.swift;
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			sourceTree = "<group>";
+		};
+		0CFBEBF3E82F8CAFDD299718 = {
+			isa = PBXBuildFile;
+			fileRef = 7761F420BEEFBB737F2126CB;
+		};
+		8B7A6DECC0651D269EA794C7 = {
+			path = TriceUITests;
+			isa = PBXGroup;
+			children = (
+				E05FCB614AB36FDEE72EE1F2,
+			);
+			sourceTree = "<group>";
+		};
+		94A0426E8D3203DA5468CCF0 = {
+			isa = XCSwiftPackageProductDependency;
+			package = 582681C2EAE02B3F3D399C0C;
+			productName = TriceCore;
+		};
+		0189424A5A60FED329FA868E = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6C7CCDEB3609F1FAA874E941 = {
+			path = TriceUITests.xctest;
+			isa = PBXFileReference;
+			includeInIndex = 0;
+			explicitFileType = wrapper.cfbundle;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		FBD3510CED826C9DAA696E48 = {
+			isa = XCConfigurationList;
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+			buildConfigurations = (
+				89E1FD6268CC0F221A2BE178,
+				E6DE6C99132752C914FEF632,
+			);
+		};
+		2EB5D3874F500BCEA91B2BDA = {
+			isa = PBXBuildFile;
+			fileRef = 053DA1BC142754EBCC52F9A1;
+		};
+		3ADB3100893F0122E432328D = {
+			isa = XCConfigurationList;
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+			buildConfigurations = (
+				E9B2E96ABC5F6856F2BE79CF,
+				5A8C91857F674E16E2724F47,
+			);
+		};
+		E9FAD0C6CD43534327C0AF90 = {
+			isa = PBXTargetDependency;
+			target = 7D1043473D55BFA90E8530D3;
+			targetProxy = D799BAE6088A90139B415FCC;
+		};
+		942EEBBACD6C88CAE7F29B29 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jobloom.trice.uitests;
+				CODE_SIGN_STYLE = Automatic;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				TEST_TARGET_NAME = Trice;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Release;
+		};
+		80FAC02A0BD5812E2A00F339 = {
+			isa = PBXBuildFile;
+			fileRef = E05FCB614AB36FDEE72EE1F2;
+		};
+		0112DAE3F84CB4DF5179BE01 = {
+			path = Info.plist;
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.xml;
+			sourceTree = "<group>";
+		};
+		A14311EBBCBA27F4D31AE92D = {
+			isa = PBXBuildFile;
+			fileRef = 64256F2715024F9C0303024B;
+		};
+		E9B2E96ABC5F6856F2BE79CF = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				MARKETING_VERSION = 0.1;
+				INFOPLIST_FILE = App/Info.plist;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				ENABLE_PREVIEWS = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				CODE_SIGN_STYLE = Automatic;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.jobloom.trice;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_TESTABILITY = YES;
+			};
+			name = Debug;
+		};
+		582681C2EAE02B3F3D399C0C = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = .;
+		};
+		89E1FD6268CC0F221A2BE178 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				ONLY_ACTIVE_ARCH = YES;
+				CLANG_ENABLE_MODULES = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				SDKROOT = iphoneos;
+				ENABLE_TESTABILITY = YES;
+			};
+			name = Debug;
+		};
+		99C7943D90D870A50ADE9160 = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D9F82689E8F760ECED47CA3E = {
+			isa = PBXBuildFile;
+			productRef = 94A0426E8D3203DA5468CCF0;
+		};
+		4E783A9E10D2A8ABA38CD11C = {
+			path = Trice.app;
+			isa = PBXFileReference;
+			includeInIndex = 0;
+			explicitFileType = wrapper.application;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		17B479929624884183D2346D = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = MediaImportTests.swift;
+			sourceTree = "<group>";
+		};
+		4C1AC56C270AFA4086A7276C = {
+			isa = PBXGroup;
+			children = (
+				17B479929624884183D2346D,
+			);
+			path = TriceAppTests;
+			sourceTree = "<group>";
+		};
+		48140828A9168FD0E065AF34 = {
+			isa = PBXBuildFile;
+			fileRef = 17B479929624884183D2346D;
+		};
+		996FE46AE03737BB0E50294C = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				48140828A9168FD0E065AF34,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		BCD54C5F5B53373E8EBEDBC6 = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		24A657AB9B3EE34DB0F5C56C = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.cfbundle;
+			includeInIndex = 0;
+			path = TriceAppTests.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		AA2890B93385570FF61706CF = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_BUNDLE_IDENTIFIER = com.jobloom.trice.apptests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				GENERATE_INFOPLIST_FILE = YES;
+				CODE_SIGN_STYLE = Automatic;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Trice.app/Trice";
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				ENABLE_TESTABILITY = YES;
+			};
+			name = Debug;
+		};
+		FA9EF0A6F3822136DBB64859 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_BUNDLE_IDENTIFIER = com.jobloom.trice.apptests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				GENERATE_INFOPLIST_FILE = YES;
+				CODE_SIGN_STYLE = Automatic;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Trice.app/Trice";
+				BUNDLE_LOADER = "$(TEST_HOST)";
+			};
+			name = Release;
+		};
+		C37CC8C62A1F0696E1481D98 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AA2890B93385570FF61706CF,
+				FA9EF0A6F3822136DBB64859,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		63A25993D630F6B6EA71670F = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 98F54143AB4E86B28C3AFEE0;
+			proxyType = 1;
+			remoteGlobalIDString = 7D1043473D55BFA90E8530D3;
+			remoteInfo = Trice;
+		};
+		458D928FF2CCF219A480BB44 = {
+			isa = PBXTargetDependency;
+			target = 7D1043473D55BFA90E8530D3;
+			targetProxy = 63A25993D630F6B6EA71670F;
+		};
+		930253BFA2FD5DB7CE652832 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C37CC8C62A1F0696E1481D98;
+			buildPhases = (
+				996FE46AE03737BB0E50294C,
+				BCD54C5F5B53373E8EBEDBC6,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				458D928FF2CCF219A480BB44,
+			);
+			name = TriceAppTests;
+			productName = TriceAppTests;
+			productReference = 24A657AB9B3EE34DB0F5C56C;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+	};
+	rootObject = 98F54143AB4E86B28C3AFEE0;
+}

@@ -12,15 +12,22 @@ final class LibraryModel: ObservableObject {
     @Published var isAvailable = false
     private var library: VideoLibrary?
     private var directory: URL?
+    private let suppliedDirectory: URL?
+
+    init(directory: URL? = nil) { suppliedDirectory = directory }
 
     func load() async {
         guard library == nil else { return }
         isLoading = true
         defer { isLoading = false }
         do {
-            let support = try FileManager.default.url(for: .applicationSupportDirectory,
-                                                      in: .userDomainMask, appropriateFor: nil, create: true)
-            let folder = support.appendingPathComponent("Trice", isDirectory: true)
+            let folder: URL
+            if let suppliedDirectory { folder = suppliedDirectory }
+            else {
+                let support = try FileManager.default.url(for: .applicationSupportDirectory,
+                                                          in: .userDomainMask, appropriateFor: nil, create: true)
+                folder = support.appendingPathComponent("Trice", isDirectory: true)
+            }
             library = try VideoLibrary(directory: folder)
             directory = folder
             await refresh()

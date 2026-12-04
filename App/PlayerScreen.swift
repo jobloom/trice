@@ -11,6 +11,7 @@ final class Playback: ObservableObject {
     private var observer: Any?
     private var status: NSKeyValueObservation?
     private var ready = false
+    private var preparing = false
     private let save: (Double) async -> Void
 
     init(video: Video, url: URL, save: @escaping (Double) async -> Void) {
@@ -25,9 +26,11 @@ final class Playback: ObservableObject {
                 guard let self else { return }
                 if item.status == .failed {
                     self.problem = "This video could not be played. It may use an unsupported codec or be damaged."
-                } else if item.status == .readyToPlay && !self.ready {
+                } else if item.status == .readyToPlay && !self.preparing {
+                    self.preparing = true
+                    await self.player.seek(to: CMTime(seconds: video.position, preferredTimescale: 600),
+                                           toleranceBefore: .zero, toleranceAfter: .zero)
                     self.ready = true
-                    await self.player.seek(to: CMTime(seconds: video.position, preferredTimescale: 600))
                 }
             }
         }
