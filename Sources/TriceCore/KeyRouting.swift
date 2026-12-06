@@ -92,25 +92,35 @@ public struct Shortcut: Hashable, Sendable {
 
 public enum Shortcuts {
     public static let newFolder = Shortcut("New Folder", in: "File", .character("n"), [.shift, .command])
-    public static let importFiles = Shortcut("Import Videos…", in: "File", .character("o"), .command)
+    public static let importFiles = Shortcut("Import…", in: "File", .character("o"), .command)
     public static let download = Shortcut("Download from YouTube…", in: "File", .character("d"), [.shift, .command])
     public static let find = Shortcut("Find…", in: "Edit", .character("f"), .command)
-    public static let play = Shortcut("Play", in: "Video", .returnKey)
-    public static let rename = Shortcut("Rename…", in: "Video", .character("r"), [.shift, .command])
-    public static let remove = Shortcut("Remove from Library…", in: "Video", .delete, .command)
+    public static let play = Shortcut("Play", in: "Item", .returnKey)
+    public static let rename = Shortcut("Rename…", in: "Item", .character("r"), [.shift, .command])
+    public static let remove = Shortcut("Remove from Library…", in: "Item", .delete, .command)
     public static let playPause = Shortcut("Play/Pause", in: "Controls", .character(" "))
     public static let stop = Shortcut("Stop", in: "Controls", .character("."), .command)
+    public static let previous = Shortcut("Previous", in: "Controls", .leftArrow, .command)
+    public static let next = Shortcut("Next", in: "Controls", .rightArrow, .command)
     public static let skipBack = Shortcut("Skip Back 10 Seconds", in: "Controls", .leftArrow)
     public static let skipForward = Shortcut("Skip Forward 10 Seconds", in: "Controls", .rightArrow)
+    public static let repeatMode = Shortcut("Repeat", in: "Controls", .character("r"), .command)
+    public static let faster = Shortcut("Faster", in: "Controls", .character("]"), .command)
+    public static let slower = Shortcut("Slower", in: "Controls", .character("["), .command)
     public static let volumeUp = Shortcut("Volume Up", in: "Controls", .upArrow, .command)
     public static let volumeDown = Shortcut("Volume Down", in: "Controls", .downArrow, .command)
     public static let mute = Shortcut("Mute", in: "Controls", .downArrow, [.option, .command])
+    public static let goToCurrent = Shortcut("Go to Current Item", in: "Controls", .character("l"), .command)
+    /// Cancels Up Next's countdown, or leaves full screen.
+    public static let escape = Shortcut("Exit Full Screen", in: "Controls", .escape)
     public static let showLibrary = Shortcut("Trice", in: "Window", .character("0"), .command)
+    public static let miniPlayer = Shortcut("Mini Player", in: "Window", .character("m"), [.shift, .command])
 
     /// In the order the menus show them.
     public static let all: [Shortcut] = [
         newFolder, importFiles, download, find, play, rename, remove,
-        playPause, stop, skipBack, skipForward, volumeUp, volumeDown, mute, showLibrary,
+        playPause, stop, previous, next, skipBack, skipForward, repeatMode, faster, slower,
+        volumeUp, volumeDown, mute, goToCurrent, escape, showLibrary, miniPlayer,
     ]
 }
 
