@@ -4,25 +4,6 @@ import Testing
 
 /// The engine from link to library against `FakeYouTube`. Serialized: they share the stub server.
 @Suite(.serialized) final class DownloadEngineTests {
-    private struct Samples: Sendable {
-        let video: Data
-        let audio: Data
-        let movie: Data
-    }
-
-    private static let samples = Task { () throws -> Samples in
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let video = folder.appendingPathComponent("video.mp4")
-        let audio = folder.appendingPathComponent("audio.m4a")
-        let movie = folder.appendingPathComponent("movie.mp4")
-        try await SampleMedia.video(at: video)
-        try await SampleMedia.audio(at: audio)
-        try await SampleMedia.movie(at: movie)
-        return Samples(video: try Data(contentsOf: video), audio: try Data(contentsOf: audio), movie: try Data(contentsOf: movie))
-    }
-
     private let temporary: URL
     private let fake = FakeYouTube()
     private let accepted = Locked(true)
@@ -63,7 +44,7 @@ import Testing
         try FileManager.default.contentsOfDirectory(atPath: library.directory.appendingPathComponent(folder).path).sorted()
     }
 
-    private func serveOK(_ samples: Samples, token: String = "a",
+    private func serveOK(_ samples: SampleMedia.Files, token: String = "a",
                          adjust: (inout [String: Any]) -> Void = { _ in }) throws {
         let files = [137: samples.video, 140: samples.audio, 18: samples.movie]
         fake.answers.value = ["101": [try FakeYouTube.answer("player-ok", files: files, token: token, adjust: adjust)]]
@@ -73,7 +54,7 @@ import Testing
     private func segments(_ bytes: Data) -> Int { (bytes.count + Int(segmentSize) - 1) / Int(segmentSize) }
 
     @Test func downloadsTheBestQualityThroughTheImportPipeline() async throws {
-        let samples = try await Self.samples.value
+        let samples = try await SampleMedia.files.value
         try serveOK(samples)
         let library = try library()
         let engine = try makeEngine(library)
@@ -113,7 +94,7 @@ import Testing
     }
 
     @Test func nothingIsAskedOfYouTubeBeforeTheNoticeIsAccepted() async throws {
-        let samples = try await Self.samples.value
+        let samples = try await SampleMedia.files.value
         try serveOK(samples)
         let engine = try makeEngine(try library())
         defer { engine.shutDown() }
@@ -174,7 +155,7 @@ import Testing
     }
 
     @Test func notEnoughSpaceStopsBeforeAnythingIsWritten() async throws {
-        let samples = try await Self.samples.value
+        let samples = try await SampleMedia.files.value
         try serveOK(samples)
         let library = try library()
         let engine = try makeEngine(library)
@@ -190,7 +171,7 @@ import Testing
     }
 
     @Test func aFailedDownloadResumesWithRangeRequestsForTheMissingSegmentsOnly() async throws {
-        let samples = try await Self.samples.value
+        let samples = try await SampleMedia.files.value
         try serveOK(samples)
         let library = try library()
         let engine = try makeEngine(library, retries: [])
@@ -226,7 +207,7 @@ import Testing
     }
 
     @Test func cancellingKeepsFinishedSegmentsUntilDiscarded() async throws {
-        let samples = try await Self.samples.value
+        let samples = try await SampleMedia.files.value
         try serveOK(samples)
         let library = try library()
         let engine = try makeEngine(library)
@@ -252,7 +233,7 @@ import Testing
     }
 
     @Test func expiredAddressesAreAskedForAgain() async throws {
-        let samples = try await Self.samples.value
+        let samples = try await SampleMedia.files.value
         let files = [137: samples.video, 140: samples.audio, 18: samples.movie]
         fake.answers.value = ["101": [try FakeYouTube.answer("player-ok", files: files, token: "old"),
                                       try FakeYouTube.answer("player-ok", files: files, token: "new")]]
@@ -277,7 +258,7 @@ import Testing
     }
 
     @Test func aSingleFileQualityIsImportedWithoutCombiningAndAfterThePrerollWait() async throws {
-        let samples = try await Self.samples.value
+        let samples = try await SampleMedia.files.value
         try serveOK(samples) { object in
             var streaming = object["streamingData"] as? [String: Any] ?? [:]
             streaming["adaptiveFormats"] = []

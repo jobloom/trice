@@ -89,7 +89,8 @@ enum MediaMuxer {
         let session = UncheckedSendable(export)
         await withTaskCancellationHandler {
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-                session.value.exportAsynchronously { continuation.resume() }
+                let once = Once()
+                session.value.exportAsynchronously { if once.claim() { continuation.resume() } }
             }
         } onCancel: {
             session.value.cancelExport()
@@ -107,4 +108,19 @@ enum MediaMuxer {
 struct UncheckedSendable<Value>: @unchecked Sendable {
     let value: Value
     init(_ value: Value) { self.value = value }
+}
+
+/// Lets a completion handler resume its continuation once, even if the framework calls it twice,
+/// as `AVAssetWriter.finishWriting` does on macOS 15 for writers that deliver segments.
+final class Once: @unchecked Sendable {
+    private let lock = NSLock()
+    private var claimed = false
+
+    /// True the first time only.
+    func claim() -> Bool {
+        lock.withLock {
+            defer { claimed = true }
+            return !claimed
+        }
+    }
 }

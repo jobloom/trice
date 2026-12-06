@@ -2,12 +2,34 @@ import AVFoundation
 import CoreMedia
 import Foundation
 import UniformTypeIdentifiers
+@testable import TriceCore
 
 /// Two-second media generated on the machine running the tests; nothing is downloaded.
 /// `video` and `audio` are fragmented MP4 like YouTube's separate streams (an initialization
 /// segment followed by movie fragments); `movie` is an ordinary MP4 with picture and sound.
 enum SampleMedia {
     static let seconds = 2
+
+    struct Files: Sendable {
+        let video: Data
+        let audio: Data
+        let movie: Data
+    }
+
+    /// Made once for the whole test run, one writer at a time.
+    static let files = Task { () throws -> Files in
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let video = folder.appendingPathComponent("video.mp4")
+        let audio = folder.appendingPathComponent("audio.m4a")
+        let movie = folder.appendingPathComponent("movie.mp4")
+        try await SampleMedia.video(at: video)
+        try await SampleMedia.audio(at: audio)
+        try await SampleMedia.movie(at: movie)
+        return Files(video: try Data(contentsOf: video), audio: try Data(contentsOf: audio),
+                     movie: try Data(contentsOf: movie))
+    }
 
     static func video(at url: URL) async throws {
         let writer = AVAssetWriter(contentType: .mpeg4Movie)
@@ -120,7 +142,12 @@ enum SampleMedia {
     }
 
     private static func finish(_ writer: AVAssetWriter) async throws {
-        await writer.finishWriting()
+        // Not `await writer.finishWriting()`: on macOS 15 a writer that delivers segments calls its
+        // completion handler twice, and the second call would resume a finished continuation.
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let once = Once()
+            writer.finishWriting { if once.claim() { continuation.resume() } }
+        }
         guard writer.status == .completed else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
     }
 

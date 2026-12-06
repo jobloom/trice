@@ -14,10 +14,11 @@ import Testing
     deinit { try? FileManager.default.removeItem(at: temporary) }
 
     @Test func combinesFragmentedPictureAndSoundIntoOnePlayableMP4() async throws {
+        let samples = try await SampleMedia.files.value
         let video = temporary.appendingPathComponent("video.mp4")
         let audio = temporary.appendingPathComponent("audio.m4a")
-        try await SampleMedia.video(at: video)
-        try await SampleMedia.audio(at: audio)
+        try samples.video.write(to: video)
+        try samples.audio.write(to: audio)
 
         let output = try await MediaMuxer.combine(video: video, audio: audio,
                                                   into: temporary.appendingPathComponent("combining"))
@@ -37,7 +38,7 @@ import Testing
 
     @Test func aStreamWithoutTheExpectedTrackIsReported() async throws {
         let video = temporary.appendingPathComponent("video.mp4")
-        try await SampleMedia.video(at: video)
+        try await SampleMedia.files.value.video.write(to: video)
         await #expect(throws: DownloadError.couldNotCombine(detail: "The sound stream has no audio track.")) {
             try await MediaMuxer.combine(video: video, audio: video, into: self.temporary.appendingPathComponent("out"))
         }
