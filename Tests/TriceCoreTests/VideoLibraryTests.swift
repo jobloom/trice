@@ -228,6 +228,37 @@ import Testing
         #expect(FileManager.default.fileExists(atPath: directory.appendingPathComponent(outsideName).path))
     }
 
+    @Test func mediaIsExcludedFromBackupsAndTheCatalogIsNot() async throws {
+        let directory = temporary.appendingPathComponent("Library")
+        let library = try VideoLibrary(directory: directory)
+        let media = directory.appendingPathComponent("Media")
+        func excluded(_ url: URL) throws -> Bool {
+            try URL(fileURLWithPath: url.path).resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup ?? false
+        }
+        func setExcluded(_ url: URL, _ value: Bool) throws {
+            var url = URL(fileURLWithPath: url.path)
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = value
+            try url.setResourceValues(values)
+        }
+        #expect(try excluded(media))
+        let staged = try await library.stageImport(from: source())
+        #expect(try excluded(staged.url))
+        let video = try await library.commitImport(staged, duration: 30)
+        let file = media.appendingPathComponent(video.fileName)
+        #expect(try excluded(file))
+        #expect(try !excluded(directory.appendingPathComponent("library.json")))
+
+        // A restore or a move can drop the flag; the next launch puts it back.
+        try setExcluded(media, false)
+        try setExcluded(file, false)
+        #expect(try !excluded(file))
+        _ = try VideoLibrary(directory: directory)
+        #expect(try excluded(media))
+        #expect(try excluded(file))
+        #expect(try !excluded(directory.appendingPathComponent("library.json")))
+    }
+
     @Test func corruptCatalogIsNotReplaced() throws {
         let directory = temporary.appendingPathComponent("Library")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

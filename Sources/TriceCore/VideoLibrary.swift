@@ -56,6 +56,10 @@ public struct StagedImport: Sendable, Equatable {
 /// which is instant and uses no extra space; any other copy first checks free space and then
 /// reports progress and can be cancelled.
 ///
+/// Imported copies are kept out of iCloud and computer backups: they duplicate files the user
+/// already has and can be very large. `library.json` (titles and progress) is backed up, so after
+/// a restore the library lists videos whose copy is not on the device until they are re-imported.
+///
 /// Opening a library sweeps leftovers of interrupted work from `Media/`, so a process must keep
 /// one `VideoLibrary` per directory and not open a second one while an import is running.
 public actor VideoLibrary {
@@ -105,6 +109,12 @@ public actor VideoLibrary {
         try fileManager.createDirectory(at: media, withIntermediateDirectories: true)
         Self.finishInterruptedWork(for: videos, in: media)
         Self.sweep(media, listing: videos)
+        // Re-applied at every launch: the flag can be lost when files are restored or moved.
+        Self.excludeFromBackup(media)
+        for video in videos {
+            let file = media.appendingPathComponent(video.fileName)
+            if fileManager.fileExists(atPath: file.path) { Self.excludeFromBackup(file) }
+        }
         self.videos = videos
     }
 
@@ -152,6 +162,7 @@ public actor VideoLibrary {
                           byteCount: staged.byteCount, importedAt: Date(), position: 0)
         try commit(videos + [video])
         try? FileManager.default.moveItem(at: staged.url, to: mediaURL(for: video))
+        Self.excludeFromBackup(mediaURL(for: video))
         return video
     }
 
@@ -282,6 +293,14 @@ public actor VideoLibrary {
         Int64((try? URL(fileURLWithPath: url.path).resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
     }
 
+    @discardableResult
+    static func excludeFromBackup(_ url: URL) -> Bool {
+        var url = url
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        return (try? url.setResourceValues(values)) != nil
+    }
+
     static func importantCapacity(_ url: URL) throws -> Int64? {
         try url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
     }
@@ -320,6 +339,7 @@ public actor VideoLibrary {
         }
         // A clone keeps the source's permissions; the library must be able to change its copy.
         try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: destination.path)
+        guard excludeFromBackup(destination) else { throw CocoaError(.fileWriteUnknown) }
         let copied = fileSize(destination)
         guard copied == size else { throw CocoaError(.fileWriteUnknown) }
         control.report(copied)
