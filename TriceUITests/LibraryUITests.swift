@@ -23,7 +23,7 @@ final class LibraryUITests: XCTestCase {
         app.launch()
 
         let download = app.buttons.matching(identifier: "download-video").firstMatch
-        XCTAssertTrue(download.waitForExistence(timeout: 20))
+        XCTAssertTrue(download.waitForExistence(timeout: 60))
         download.tap()
         XCTAssertTrue(app.staticTexts["YouTube downloads are for personal use"].waitForExistence(timeout: 10))
         app.buttons["accept-notice"].tap()
@@ -34,7 +34,7 @@ final class LibraryUITests: XCTestCase {
         link.typeText("https://youtu.be/UiTestVideo")
         app.buttons["find-video"].tap()
         let quality = app.buttons["quality-360p"]
-        XCTAssertTrue(quality.waitForExistence(timeout: 20))
+        XCTAssertTrue(quality.waitForExistence(timeout: 90))
         XCTAssertTrue(app.buttons["quality-720p"].exists)
         XCTAssertTrue(app.staticTexts["Sunrise over the bay"].exists)
         quality.tap()

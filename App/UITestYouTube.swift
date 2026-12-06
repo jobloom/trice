@@ -4,8 +4,9 @@ import Foundation
 
 /// Stands in for YouTube while the UI tests run with `TRICE_UI_TEST_YOUTUBE=1`, in debug builds
 /// only, so that no test ever reaches the real site. It answers the player API for one invented
-/// video in two qualities, and serves picture and sound generated when the app starts, each after
-/// a short wait so that the download's progress stays on screen long enough to check.
+/// video in two qualities, and serves picture and sound generated in the background when the app
+/// starts, each after a short wait so that the download's progress stays on screen long enough to
+/// check. A request that arrives before the media is ready waits for it.
 final class UITestYouTube: URLProtocol {
     static let environmentKey = "TRICE_UI_TEST_YOUTUBE"
     static let videoID = "UiTestVideo"
@@ -13,13 +14,42 @@ final class UITestYouTube: URLProtocol {
 
     static var isEnabled: Bool { ProcessInfo.processInfo.environment[environmentKey] == "1" }
 
+    private enum Media {
+        case idle, preparing
+        /// The generated files, by itag: 136 and 134 are the 720p and 360p picture, 140 the sound.
+        case ready([Int: Data])
+        case failed(String)
+    }
+
     private static let lock = NSLock()
-    /// The generated files, by itag: 136 and 134 are the 720p and 360p picture, 140 the sound.
-    private static var streams: [Int: Data] = [:]
+    private static var media = Media.idle
     private var timer: Timer?
 
-    /// Generates two seconds of picture (H.264) and sound (AAC). Called before the engine exists.
-    static func prepare() async throws {
+    /// Starts generating two seconds of picture (H.264) and sound (AAC) in the background, trying
+    /// again if a busy simulator makes the writers fail.
+    static func startPreparing() {
+        let start: Bool = lock.withLock {
+            guard case .idle = media else { return false }
+            media = .preparing
+            return true
+        }
+        guard start else { return }
+        Task.detached(priority: .userInitiated) {
+            var problem = ""
+            for _ in 1...3 {
+                do {
+                    let streams = try await makeStreams()
+                    lock.withLock { media = .ready(streams) }
+                    return
+                } catch {
+                    problem = String(describing: error)
+                }
+            }
+            lock.withLock { media = .failed(problem) }
+        }
+    }
+
+    private static func makeStreams() async throws -> [Int: Data] {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("UITestYouTube-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -28,18 +58,39 @@ final class UITestYouTube: URLProtocol {
         try await writePicture(to: picture)
         try await writeSound(to: sound)
         let video = try Data(contentsOf: picture)
-        let audio = try Data(contentsOf: sound)
-        lock.withLock { streams = [136: video, 134: video, 140: audio] }
+        return [136: video, 134: video, 140: try Data(contentsOf: sound)]
+    }
+
+    private static var streams: [Int: Data]? {
+        lock.withLock {
+            if case let .ready(streams) = media { return streams }
+            return nil
+        }
     }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
-    override func startLoading() {
-        let reply = Self.reply(to: request)
+    override func startLoading() { respond() }
+
+    /// Answers once the media is ready; until then it checks again every fifth of a second. Replies
+    /// are delivered on this protocol's own thread, and never after the request was cancelled.
+    private func respond() {
+        let reply: Reply
+        switch Self.lock.withLock({ Self.media }) {
+        case .ready:
+            reply = Self.reply(to: request)
+        case let .failed(problem):
+            reply = Reply(status: 500, body: Data("The stand-in YouTube has no media: \(problem)".utf8))
+        case .idle, .preparing:
+            return schedule(after: 0.2) { [weak self] in self?.respond() }
+        }
         guard reply.delay > 0 else { return deliver(reply) }
-        // Delivered on this protocol's own thread, and never after the request was cancelled.
-        let timer = Timer(timeInterval: reply.delay, repeats: false) { [weak self] _ in self?.deliver(reply) }
+        schedule(after: reply.delay) { [weak self] in self?.deliver(reply) }
+    }
+
+    private func schedule(after delay: TimeInterval, _ action: @escaping () -> Void) {
+        let timer = Timer(timeInterval: delay, repeats: false) { _ in action() }
         RunLoop.current.add(timer, forMode: .common)
         self.timer = timer
     }
@@ -72,7 +123,7 @@ final class UITestYouTube: URLProtocol {
         }
         let itag = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
             .first { $0.name == "itag" }?.value.flatMap(Int.init)
-        guard let itag, let bytes = lock.withLock({ streams[itag] }) else { return Reply(status: 404) }
+        guard let itag, let bytes = streams?[itag] else { return Reply(status: 404) }
         guard let header = request.value(forHTTPHeaderField: "Range"), header.hasPrefix("bytes=") else {
             return Reply(headers: ["Content-Length": String(bytes.count)], body: bytes, delay: 1.5)
         }
@@ -90,7 +141,7 @@ final class UITestYouTube: URLProtocol {
     /// A player answer in YouTube's shape for the invented video. Its addresses are on a domain
     /// that can never resolve, in case anything ever bypassed this stand-in.
     private static func playerAnswer() -> Data {
-        let sizes = lock.withLock { streams.mapValues(\.count) }
+        let sizes = (streams ?? [:]).mapValues(\.count)
         func stream(_ itag: Int, _ mime: String, extra: [String: Any]) -> [String: Any] {
             ["itag": itag, "mimeType": mime, "url": "https://media.uitest.invalid/videoplayback?itag=\(itag)",
              "contentLength": String(sizes[itag] ?? 0), "approxDurationMs": "2000"].merging(extra) { $1 }
@@ -203,7 +254,8 @@ final class UITestYouTube: URLProtocol {
     }
 
     private static func waitUntilReady(_ input: AVAssetWriterInput, writer: AVAssetWriter) async throws {
-        let deadline = Date().addingTimeInterval(10)
+        // Generous: a simulator that has just booted can be slow to start its encoders.
+        let deadline = Date().addingTimeInterval(60)
         while !input.isReadyForMoreMediaData {
             guard writer.status == .writing, Date() < deadline else {
                 writer.cancelWriting()

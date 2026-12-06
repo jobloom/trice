@@ -88,7 +88,7 @@ final class DownloadsModel: ObservableObject {
                      report: @escaping (String) -> Void) async throws -> DownloadsModel {
         #if DEBUG
         if UITestYouTube.isEnabled {
-            try await UITestYouTube.prepare()
+            UITestYouTube.startPreparing()
             let settings = DownloadSettings(persistent: false)
             let engine = try DownloadEngine(library: library, routingRequestsThrough: UITestYouTube.self,
                                             noticeAccepted: { settings.isNoticeAccepted })

@@ -39,7 +39,7 @@ final class MacLibraryUITests: XCTestCase {
 
         XCTAssertTrue(app.staticTexts["Make room for your favorites"].waitForExistence(timeout: 20))
         let download = app.buttons.matching(identifier: "download-video").firstMatch
-        XCTAssertTrue(download.waitForExistence(timeout: 10))
+        XCTAssertTrue(download.waitForExistence(timeout: 60))
         download.click()
         XCTAssertTrue(app.staticTexts["YouTube downloads are for personal use"].waitForExistence(timeout: 10))
         app.buttons["accept-notice"].click()
@@ -50,14 +50,16 @@ final class MacLibraryUITests: XCTestCase {
         link.typeText("https://youtu.be/UiTestVideo")
         app.buttons["find-video"].click()
         let quality = app.buttons["quality-360p"]
-        XCTAssertTrue(quality.waitForExistence(timeout: 20))
+        XCTAssertTrue(quality.waitForExistence(timeout: 90))
         XCTAssertTrue(app.buttons["quality-720p"].exists)
         quality.click()
         app.buttons["start-download"].click()
 
         let progress = app.descendants(matching: .any)["download-progress"]
         XCTAssertTrue(progress.waitForExistence(timeout: 10), "the download's progress shows")
-        XCTAssertTrue(app.staticTexts["Sunrise over the bay"].waitForExistence(timeout: 60), "the video is in the library")
+        // A sidebar row reads as one cell: "Sunrise over the bay, 0:00:02 · 13 KB".
+        let row = app.cells.matching(NSPredicate(format: "label BEGINSWITH %@", "Sunrise over the bay")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 60), "the video is in the library")
         XCTAssertTrue(progress.waitForNonExistence(timeout: 30))
     }
 
