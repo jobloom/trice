@@ -2,18 +2,32 @@ import AVKit
 import SwiftUI
 import TriceCore
 
-/// The detail of the window while an item plays: AVKit's player view with its Picture in Picture
-/// and full-screen buttons, plus 10-second skips and Close in the toolbar.
+/// The detail of the window while an item is in the player: the video in AVKit's view, or for an
+/// item without a picture its artwork and position, with the transport bar below, Up Next over it
+/// and 10-second skips and Close in the toolbar. It stays on screen from one item to the next, so
+/// full screen and Picture in Picture carry over.
 struct MacPlayerView: View {
-    let video: Video
+    @ObservedObject var model: LibraryModel
     @ObservedObject var playback: Playback
-    /// Closes the player, as Controls > Stop does.
-    let close: () -> Void
+    let video: Video
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        PlayerViewHost(playback: playback)
-            .background(.black)
+        VStack(spacing: 0) {
+            ZStack {
+                PlayerViewHost(playback: playback)
+                    .background(.black)
+                    // An item without a picture keeps the player's view, which plays it, out of sight.
+                    .opacity(video.isAudio ? 0 : 1)
+                if video.isAudio { MusicPanel(model: model, playback: playback, video: video) }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if let upNext = model.upNext {
+                    UpNextCard(model: model, upNext: upNext)
+                } else if model.reachedEnd {
+                    EndOfQueueCard(model: model)
+                }
+            }
             .overlay(alignment: .bottom) {
                 if let problem = playback.problem {
                     Label(problem, systemImage: "exclamationmark.triangle")
@@ -22,20 +36,22 @@ struct MacPlayerView: View {
                         .padding()
                 }
             }
-            .navigationTitle(video.title)
-            .toolbar {
-                ToolbarItemGroup {
-                    Button("Back 10 Seconds", systemImage: "gobackward.10") { playback.skip(-10) }
-                        .help("Back 10 seconds (\(Shortcuts.skipBack.press.symbols))")
-                    Button("Forward 10 Seconds", systemImage: "goforward.10") { playback.skip(10) }
-                        .help("Forward 10 seconds (\(Shortcuts.skipForward.press.symbols))")
-                    Button("Close Player", systemImage: "xmark.circle", action: close)
-                        .help("Close the player (\(Shortcuts.stop.press.symbols))")
-                }
+            TransportBar(model: model, playback: playback, video: video)
+        }
+        .navigationTitle(video.title)
+        .toolbar {
+            ToolbarItemGroup {
+                Button("Back 10 Seconds", systemImage: "gobackward.10") { playback.skip(-10) }
+                    .help("Back 10 seconds (\(Shortcuts.skipBack.press.symbols))")
+                Button("Forward 10 Seconds", systemImage: "goforward.10") { playback.skip(10) }
+                    .help("Forward 10 seconds (\(Shortcuts.skipForward.press.symbols))")
+                Button("Close Player", systemImage: "xmark.circle") { model.stop() }
+                    .help("Close the player (\(Shortcuts.stop.press.symbols))")
             }
-            .onChange(of: scenePhase) { _, phase in if phase != .active { playback.persist() } }
-            .onAppear { playback.screenAppeared() }
-            .onDisappear { playback.screenDisappeared() }
+        }
+        .onChange(of: scenePhase) { _, phase in if phase != .active { playback.persist() } }
+        .onAppear { playback.screenAppeared() }
+        .onDisappear { playback.screenDisappeared() }
     }
 }
 

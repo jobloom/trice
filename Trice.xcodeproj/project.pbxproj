@@ -129,6 +129,8 @@
 				44F79C877E01AEF3CF5C90B7,
 				15AC9F95F84665771657C108,
 				C56818484E70BD550C26CBE3,
+				0E6B65ADB2159BFE5EDB0EB0,
+				C1AE12214DBDD99C8A4E7768,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -281,6 +283,8 @@
 				0D543ED5963078E1707031FE,
 				5F06A40EDF2DE70481465A50,
 				E4BCC76B2B24E025C8EA5A09,
+				57DDC0FE979DE7AC34149325,
+				D613CE7ED37D14CB0B7DA6D6,
 			);
 			sourceTree = "<group>";
 		};
@@ -653,6 +657,7 @@
 				01ACF68605B47F79DC6C2DFC,
 				FEAAF5A0DABABAD1535DA38A,
 				3182CD2FF85D47E98CF7B4C5,
+				64E0268DBC488243DC665A16,
 			);
 			path = Mac;
 			sourceTree = "<group>";
@@ -732,6 +737,9 @@
 				3F6E76AA86E6B09AC9EE2E6F,
 				002EAB0CE8E9E1F4BD1A7381,
 				9816D89055DDF2F744FD16B4,
+				C7F8EDDA9D25F047C2E4D229,
+				FE34B41D68AA7160EB21061B,
+				399DEA93B404123D2742EA0D,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -867,6 +875,7 @@
 				6740B14ED3068BF97C25C6CA,
 				882B8181A43093CE32F431DC,
 				F6D379C42912A77BEDC959A8,
+				B5F80881A96E66E1FF7A5FAB,
 			);
 			path = TriceMacTests;
 			sourceTree = "<group>";
@@ -916,6 +925,7 @@
 				5A914BED184E73AB4BFD62BE,
 				078F8F68FE684BAD37BC1444,
 				E3163FD947AC7D5A3EC545F6,
+				54AB00681389FB4CE53B1BE7,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1457,6 +1467,54 @@
 		9816D89055DDF2F744FD16B4 = {
 			isa = PBXBuildFile;
 			fileRef = 3182CD2FF85D47E98CF7B4C5;
+		};
+		57DDC0FE979DE7AC34149325 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = NowPlaying.swift;
+			sourceTree = "<group>";
+		};
+		0E6B65ADB2159BFE5EDB0EB0 = {
+			isa = PBXBuildFile;
+			fileRef = 57DDC0FE979DE7AC34149325;
+		};
+		C7F8EDDA9D25F047C2E4D229 = {
+			isa = PBXBuildFile;
+			fileRef = 57DDC0FE979DE7AC34149325;
+		};
+		D613CE7ED37D14CB0B7DA6D6 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = PlayerViews.swift;
+			sourceTree = "<group>";
+		};
+		C1AE12214DBDD99C8A4E7768 = {
+			isa = PBXBuildFile;
+			fileRef = D613CE7ED37D14CB0B7DA6D6;
+		};
+		FE34B41D68AA7160EB21061B = {
+			isa = PBXBuildFile;
+			fileRef = D613CE7ED37D14CB0B7DA6D6;
+		};
+		64E0268DBC488243DC665A16 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = MiniPlayer.swift;
+			sourceTree = "<group>";
+		};
+		399DEA93B404123D2742EA0D = {
+			isa = PBXBuildFile;
+			fileRef = 64E0268DBC488243DC665A16;
+		};
+		B5F80881A96E66E1FF7A5FAB = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = PlaybackFlowTests.swift;
+			sourceTree = "<group>";
+		};
+		54AB00681389FB4CE53B1BE7 = {
+			isa = PBXBuildFile;
+			fileRef = B5F80881A96E66E1FF7A5FAB;
 		};
 	};
 	rootObject = 98F54143AB4E86B28C3AFEE0;

@@ -17,7 +17,14 @@ struct TriceMacApp: App {
                 }
         }
         .defaultSize(width: 1240, height: 760)
-        .commands { LibraryCommands(model: delegate.library) }
+        .commands { LibraryCommands(model: delegate.library, state: delegate.window) }
+        Window("Mini Player", id: "mini") {
+            MiniPlayerView(model: delegate.library, playback: delegate.library.playback, state: delegate.window)
+                .tint(.indigo)
+        }
+        .windowResizability(.contentSize)
+        // LibraryCommands has Window > Mini Player (⇧⌘M) in place of the scene's own item.
+        .commandsRemoved()
     }
 }
 

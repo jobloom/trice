@@ -58,6 +58,8 @@ final class DownloadsModel: ObservableObject {
     /// The folder the next download goes into, nil for Unfiled: the folder on screen when the sheet
     /// opens, or another one chosen in it.
     @Published var destination: UUID?
+    /// Download the sound alone, as M4A. A Music folder starts with it on.
+    @Published var audioOnly = false
     @Published private(set) var active: ActiveDownload?
     @Published private(set) var interrupted: [InterruptedDownload] = []
     /// iPhone and iPad only: without it, downloads wait for Wi-Fi.
@@ -109,6 +111,18 @@ final class DownloadsModel: ObservableObject {
 
     var isDownloading: Bool { active != nil }
     var chosenQuality: DownloadQuality? { found?.qualities.first { $0.id == chosenQualityID } }
+    /// Whether Download has something to download: the chosen quality, or the sound alone.
+    var canStart: Bool { audioOnly ? found?.audioOnly != nil : chosenQuality != nil }
+
+    /// The video quality chosen last, kept as its label ("1080p"): the next video starts with it,
+    /// or with the best one when it doesn't have it.
+    static let lastQualityKey = "downloadQuality"
+
+    /// Sets the sheet up for a folder: where the download goes, and sound only for a Music folder.
+    func prepare(destination folderID: UUID?, kind: Folder.Kind?) {
+        destination = folderID
+        audioOnly = kind == .music
+    }
 
     func acceptNotice() {
         settings.acceptNotice()
@@ -129,7 +143,10 @@ final class DownloadsModel: ObservableObject {
                 let video = try await engine.resolve(text)
                 guard !Task.isCancelled else { return }
                 self?.found = video
-                self?.chosenQualityID = video.qualities.first?.id
+                let last = UserDefaults.standard.string(forKey: Self.lastQualityKey)
+                self?.chosenQualityID = (video.qualities.first { $0.label == last } ?? video.qualities.first)?.id
+                // Without an AAC stream there is no sound-only choice.
+                if video.audioOnly == nil { self?.audioOnly = false }
             } catch {
                 guard !Task.isCancelled else { return }
                 self?.lookupProblem = error.localizedDescription
@@ -151,12 +168,22 @@ final class DownloadsModel: ObservableObject {
 
     /// Downloads the chosen quality into `destination`.
     func startDownload() {
-        guard running == nil, let video = found, let quality = chosenQuality else { return }
+        guard running == nil, let video = found else { return }
         let folderID = destination
-        active = ActiveDownload(title: video.title, qualityLabel: quality.label, folderName: folderID.flatMap(folderName))
-        running = Task { [weak self] in
-            await self?.run { engine, progress in
-                try await engine.download(video, quality: quality, into: folderID, progress: progress)
+        if audioOnly {
+            guard let sound = video.audioOnly else { return }
+            active = ActiveDownload(title: video.title, qualityLabel: sound.label, folderName: folderID.flatMap(folderName))
+            running = Task { [weak self] in
+                await self?.run { engine, progress in try await engine.downloadAudio(video, into: folderID, progress: progress) }
+            }
+        } else {
+            guard let quality = chosenQuality else { return }
+            UserDefaults.standard.set(quality.label, forKey: Self.lastQualityKey)
+            active = ActiveDownload(title: video.title, qualityLabel: quality.label, folderName: folderID.flatMap(folderName))
+            running = Task { [weak self] in
+                await self?.run { engine, progress in
+                    try await engine.download(video, quality: quality, into: folderID, progress: progress)
+                }
             }
         }
     }

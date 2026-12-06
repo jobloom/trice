@@ -9,7 +9,7 @@ import TriceCore
 struct MenuBarTests {
     @Test func theMenuBarHasTheStandardMenusPlusVideoAndControls() async throws {
         let titles = try await mainMenu().items.map(\.title)
-        for title in ["File", "Edit", "View", "Video", "Controls", "Window", "Help"] {
+        for title in ["File", "Edit", "View", "Item", "Controls", "Window", "Help"] {
             #expect(titles.contains(title), "\(title) is in the menu bar: \(titles)")
         }
     }
@@ -20,16 +20,21 @@ struct MenuBarTests {
         let menu = try await mainMenu()
         for shortcut in Shortcuts.all {
             let top = try #require(menu.items.first { $0.title == shortcut.menu }?.submenu, "the \(shortcut.menu) menu")
-            // Controls shows Play or Pause in place of Play/Pause.
-            let title = shortcut == Shortcuts.playPause ? "Play" : shortcut.title
-            let found = try #require(self.item(titled: title, in: top), "\(title) is in the \(shortcut.menu) menu")
-            #expect(found.keyEquivalent == String(shortcut.press.menuCharacter), "\(title)")
+            // Some titles say the state: Play or Pause, the repeat mode, or what Esc does.
+            let title = switch shortcut {
+            case Shortcuts.playPause: "Play"
+            case Shortcuts.repeatMode: "Repeat: Off"
+            default: shortcut.title
+            }
             var mask: NSEvent.ModifierFlags = []
             if shortcut.press.modifiers.contains(.command) { mask.insert(.command) }
             if shortcut.press.modifiers.contains(.option) { mask.insert(.option) }
             if shortcut.press.modifiers.contains(.control) { mask.insert(.control) }
             if shortcut.press.modifiers.contains(.shift) { mask.insert(.shift) }
-            #expect(found.keyEquivalentModifierMask == mask, "\(title)")
+            let found = items(titled: title, in: top)
+            #expect(!found.isEmpty, "\(title) is in the \(shortcut.menu) menu")
+            #expect(found.contains { $0.keyEquivalent == String(shortcut.press.menuCharacter)
+                        && $0.keyEquivalentModifierMask == mask }, "\(title) has \(shortcut.press.symbols)")
         }
         let remove = try #require(item(titled: "Remove from Library…", in: menu))
         #expect(remove.keyEquivalent == "\u{8}")
@@ -43,6 +48,13 @@ struct MenuBarTests {
             try await Task.sleep(for: .milliseconds(50))
         }
         return try #require(NSApp.mainMenu)
+    }
+
+    /// Every item titled `title`, in `menu` and its submenus.
+    private func items(titled title: String, in menu: NSMenu) -> [NSMenuItem] {
+        menu.items.flatMap { item in
+            (item.title == title ? [item] : []) + (item.submenu.map { items(titled: title, in: $0) } ?? [])
+        }
     }
 
     private func item(titled title: String, in menu: NSMenu) -> NSMenuItem? {

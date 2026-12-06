@@ -37,6 +37,8 @@ struct MissingVideoView: View {
 struct VideoRow: View {
     let video: Video
     let url: URL?
+    /// A downloaded item's thumbnail, shown in place of a frame of the video.
+    var artwork: URL? = nil
     let isMissing: Bool
     /// The item in the player: marked, so it can be found while browsing.
     var isPlaying = false
@@ -58,6 +60,8 @@ struct VideoRow: View {
                 RoundedRectangle(cornerRadius: 10).fill(.indigo.opacity(0.12))
                 if isMissing {
                     Image(systemName: "exclamationmark.icloud").foregroundStyle(.orange)
+                } else if artwork != nil || video.isAudio {
+                    ArtworkThumbnail(url: artwork, placeholder: video.isAudio ? "music.note" : "play.fill")
                 } else if let thumbnail {
                     Image(decorative: thumbnail, scale: 1).resizable().scaledToFill()
                 } else {
@@ -77,7 +81,7 @@ struct VideoRow: View {
                 if isMissing {
                     Text("Not on \(ThisDevice.name). Re-import or remove it.").font(.caption).foregroundStyle(.orange)
                 } else {
-                    Text(([folderName, Duration.seconds(video.duration).formatted(.time(pattern: .hourMinuteSecond)),
+                    Text(([video.channel, folderName, Duration.seconds(video.duration).formatted(.time(pattern: .hourMinuteSecond)),
                            ByteCountFormatter.string(fromByteCount: video.byteCount, countStyle: .file)] as [String?])
                         .compactMap { $0 }.joined(separator: " · "))
                         .font(.caption).foregroundStyle(.secondary)
@@ -94,11 +98,13 @@ struct VideoRow: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spokenDescription)
         .task(id: isMissing ? nil : video.id) {
-            guard !isMissing, let url else { return }
+            guard !isMissing, artwork == nil, !video.isAudio, let url else { return }
             let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
             generator.appliesPreferredTrackTransform = true
             generator.maximumSize = CGSize(width: 320, height: 180)
-            if let frame = try? await generator.image(at: .zero), !Task.isCancelled {
+            // A tenth of the way in, up to half a minute: the first frame is often black.
+            let time = CMTime(seconds: min(video.duration / 10, 30), preferredTimescale: 600)
+            if let frame = try? await generator.image(at: time), !Task.isCancelled {
                 thumbnail = frame.image
             }
         }
@@ -115,8 +121,8 @@ extension VideoRow {
         if isMissing {
             parts.append("not on \(ThisDevice.name)")
         } else {
-            parts += [folderName, length, ByteCountFormatter.string(fromByteCount: video.byteCount, countStyle: .file)]
-                .compactMap { $0 }
+            parts += [video.channel, folderName, length,
+                      ByteCountFormatter.string(fromByteCount: video.byteCount, countStyle: .file)].compactMap { $0 }
         }
         if video.position > 0 {
             let pattern: Duration.TimeFormatStyle.Pattern = video.position >= 3600 ? .hourMinuteSecond : .minuteSecond

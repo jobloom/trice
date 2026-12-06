@@ -92,11 +92,11 @@ struct TextEditingKeysTests {
         let player = AVPlayerView()
         window.window.contentView?.addSubview(player)
         window.window.makeFirstResponder(player)
-        // ⌘→ is no shortcut, so it goes AppKit's usual way. (→ is one: the menus get it first, and
-        // AppKit keeps the key of a disabled item too.)
-        #expect(!TextEditingKeys.handle(keyDown(.rightArrow, .command, in: window.window)))
+        // ⌥⌘→ is no shortcut, so it goes AppKit's usual way. (→ and ⌘→ are: the menus get them
+        // first, and AppKit keeps the key of a disabled item too.)
+        #expect(!TextEditingKeys.handle(keyDown(.rightArrow, [.command, .option], in: window.window)))
         window.window.makeFirstResponder(nil)
-        #expect(!TextEditingKeys.handle(keyDown(.leftArrow, .command, in: window.window)))
+        #expect(!TextEditingKeys.handle(keyDown(.leftArrow, [.command, .option], in: window.window)))
     }
 
     /// A key-down event as the keyboard sends it: arrow keys also carry the numeric-pad and

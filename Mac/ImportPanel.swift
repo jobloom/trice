@@ -11,7 +11,7 @@ enum ImportPanel {
     static func run(folders: [Folder], destination: UUID?, allowsMultipleSelection: Bool, showsDestination: Bool,
                     completion: @escaping ([URL], UUID?) -> Void) {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.movie]
+        panel.allowedContentTypes = [.movie, .audio]
         panel.allowsMultipleSelection = allowsMultipleSelection
         panel.canChooseDirectories = false
         panel.canChooseFiles = true

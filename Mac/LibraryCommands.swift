@@ -47,14 +47,18 @@ extension Shortcut {
 }
 
 /// The menu bar next to the standard App, Edit, View, Window and Help menus: File has New Folder,
-/// Import Videos… and Download from YouTube…, Edit has Find…, View has Sort By, a Video menu acts
-/// on the selected items and a Controls menu on the one that is playing. Every shortcut is in
-/// `Shortcuts`; `TextEditingKeys` keeps those that are also text-editing keys with a text field
-/// that is being edited, and gives the others to these menus wherever the focus is.
+/// Import… and Download from YouTube…, Edit has Find…, View has Sort By, an Item menu acts on the
+/// selected items and a Controls menu, like Music's, on the one that is playing; Window has Trice
+/// (⌘0), which brings the library window back, and Mini Player (⇧⌘M), which opens or closes the
+/// mini player. Every shortcut is in `Shortcuts`; `TextEditingKeys`
+/// keeps those that are also text-editing keys with a text field that is being edited, and gives the
+/// others to these menus wherever the focus is.
 struct LibraryCommands: Commands {
     @ObservedObject var model: LibraryModel
+    let state: LibraryWindowState
     @FocusedValue(\.libraryActions) private var actions
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismissWindow) private var dismissWindow
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
@@ -73,7 +77,7 @@ struct LibraryCommands: Commands {
             }
             .disabled(actions?.order == nil)
         }
-        CommandMenu("Video") {
+        CommandMenu("Item") {
             item(Shortcuts.play, actions?.playSelected)
             Divider()
             item(Shortcuts.rename, actions?.renameSelected)
@@ -88,29 +92,17 @@ struct LibraryCommands: Commands {
             item(Shortcuts.remove, actions?.removeSelected)
         }
         CommandMenu("Controls") {
-            if let playback = model.playback {
-                PlaybackControls(model: model, playback: playback)
-            } else {
-                Button("Play") { actions?.playSelected?() }
-                    .keyboardShortcut(Shortcuts.playPause.keyboardShortcut)
-                    .disabled(actions?.playSelected == nil)
-                Group {
-                    Button(Shortcuts.stop.title) {}.keyboardShortcut(Shortcuts.stop.keyboardShortcut)
-                    Divider()
-                    Button(Shortcuts.skipBack.title) {}.keyboardShortcut(Shortcuts.skipBack.keyboardShortcut)
-                    Button(Shortcuts.skipForward.title) {}.keyboardShortcut(Shortcuts.skipForward.keyboardShortcut)
-                    Divider()
-                    Button(Shortcuts.volumeUp.title) {}.keyboardShortcut(Shortcuts.volumeUp.keyboardShortcut)
-                    Button(Shortcuts.volumeDown.title) {}.keyboardShortcut(Shortcuts.volumeDown.keyboardShortcut)
-                    Button(Shortcuts.mute.title) {}.keyboardShortcut(Shortcuts.mute.keyboardShortcut)
-                }
-                .disabled(true)
-            }
+            PlaybackControls(model: model, playback: model.playback, state: state, playSelected: actions?.playSelected,
+                             goToCurrent: goToCurrent, escape: escape)
         }
-        // Brings the window back after it was closed; Trice keeps running without it.
         CommandGroup(before: .windowList) {
+            // Brings the window back after it was closed; Trice keeps running without it.
             Button(Shortcuts.showLibrary.title) { openWindow(id: "library") }
                 .keyboardShortcut(Shortcuts.showLibrary.keyboardShortcut)
+            Button(Shortcuts.miniPlayer.title) {
+                if state.isMiniPlayerOpen { dismissWindow(id: "mini") } else { openWindow(id: "mini") }
+            }
+            .keyboardShortcut(Shortcuts.miniPlayer.keyboardShortcut)
             Divider()
         }
         // There is no help book; the Help menu keeps its search field.
@@ -122,31 +114,91 @@ struct LibraryCommands: Commands {
             .keyboardShortcut(shortcut.keyboardShortcut)
             .disabled(action == nil)
     }
+
+    /// Shows the item playing in its list, and selects it.
+    private func goToCurrent() {
+        guard let id = model.nowPlaying else { return }
+        openWindow(id: "library")
+        state.scope = model.queue?.scope ?? .all
+        state.search = ""
+        // After the list has changed to that scope.
+        Task { @MainActor in
+            state.selection = [id]
+            state.reveal = id
+        }
+    }
+
+    /// Esc: stops Up Next's countdown, or leaves full screen.
+    private func escape() {
+        if model.upNext?.startsAt != nil {
+            model.cancelUpNext()
+        } else if let window = NSApp.windows.first(where: { $0.identifier == LibraryWindowState.windowIdentifier }),
+                  window.styleMask.contains(.fullScreen) {
+            window.toggleFullScreen(nil)
+        }
+    }
 }
 
-/// The Controls menu while an item is in the player.
+/// The Controls menu: Play or Pause, Stop, Previous and Next, the skips, Shuffle and Repeat, "Play
+/// Next Automatically", the speed, the volume, Go to Current Item and Esc. Each is disabled while
+/// nothing is in the player, except Play, which then plays the selected item.
 private struct PlaybackControls: View {
     @ObservedObject var model: LibraryModel
     @ObservedObject var playback: Playback
+    let state: LibraryWindowState
+    let playSelected: (() -> Void)?
+    let goToCurrent: () -> Void
+    let escape: () -> Void
+
+    private var isLoaded: Bool { playback.videoID != nil }
 
     var body: some View {
-        Button(playback.isPlaying ? "Pause" : "Play") { playback.togglePlayback() }
+        Button(playback.isPlaying ? "Pause" : "Play") { model.togglePlayback(orPlay: playSelected) }
             .keyboardShortcut(Shortcuts.playPause.keyboardShortcut)
-        Button(Shortcuts.stop.title) { model.stop() }
-            .keyboardShortcut(Shortcuts.stop.keyboardShortcut)
+            .disabled(!isLoaded && playSelected == nil)
+        control(Shortcuts.stop) { model.stop() }
         Divider()
-        Button(Shortcuts.skipBack.title) { playback.skip(-10) }
-            .keyboardShortcut(Shortcuts.skipBack.keyboardShortcut)
-        Button(Shortcuts.skipForward.title) { playback.skip(10) }
-            .keyboardShortcut(Shortcuts.skipForward.keyboardShortcut)
+        control(Shortcuts.previous) { model.previous() }
+        control(Shortcuts.next) { model.next() }
+            .disabled(!model.canGoNext)
+        control(Shortcuts.skipBack) { playback.skip(-10) }
+        control(Shortcuts.skipForward) { playback.skip(10) }
         Divider()
-        Button(Shortcuts.volumeUp.title) { model.changeVolume(by: 0.1) }
-            .keyboardShortcut(Shortcuts.volumeUp.keyboardShortcut)
-            .disabled(model.volume >= 1 && !model.isMuted)
-        Button(Shortcuts.volumeDown.title) { model.changeVolume(by: -0.1) }
-            .keyboardShortcut(Shortcuts.volumeDown.keyboardShortcut)
-            .disabled(model.volume <= 0)
+        Toggle("Shuffle", isOn: Binding(get: { model.playbackSettings.shuffle }, set: { model.setShuffle($0) }))
+            .disabled(!isLoaded)
+        Button("Repeat: \(model.playbackSettings.repeatMode.title)") { model.cycleRepeat() }
+            .keyboardShortcut(Shortcuts.repeatMode.keyboardShortcut)
+            .disabled(!isLoaded)
+        Toggle("Play Next Automatically", isOn: Binding(get: { model.playbackSettings.playsNextAutomatically },
+                                                         set: { model.setPlaysNextAutomatically($0) }))
+            .disabled(!isLoaded)
+        Divider()
+        control(Shortcuts.faster) { model.setSpeed(playback.speed + 0.25) }
+            .disabled(!isLoaded || playback.speed >= 2)
+        control(Shortcuts.slower) { model.setSpeed(playback.speed - 0.25) }
+            .disabled(!isLoaded || playback.speed <= 0.5)
+        Button("Normal Speed") { model.setSpeed(1) }
+            .disabled(!isLoaded || playback.speed == 1)
+        Divider()
+        control(Shortcuts.volumeUp) { model.changeVolume(by: 0.1) }
+            .disabled(!isLoaded || (model.volume >= 1 && !model.isMuted))
+        control(Shortcuts.volumeDown) { model.changeVolume(by: -0.1) }
+            .disabled(!isLoaded || model.volume <= 0)
         Button(model.isMuted ? "Unmute" : Shortcuts.mute.title) { model.toggleMute() }
             .keyboardShortcut(Shortcuts.mute.keyboardShortcut)
+            .disabled(!isLoaded)
+        Divider()
+        control(Shortcuts.goToCurrent, goToCurrent)
+            .disabled(model.nowPlaying == nil)
+        Button(model.upNext?.startsAt != nil ? "Cancel Up Next" : Shortcuts.escape.title, action: escape)
+            .keyboardShortcut(Shortcuts.escape.keyboardShortcut)
+            .disabled(model.upNext?.startsAt == nil && !state.isFullScreen)
+    }
+
+    /// A command on the item in the player, disabled while there is none.
+    private func control(_ shortcut: Shortcut, _ action: @escaping () -> Void) -> some View {
+        Button(shortcut.title, action: action)
+            .keyboardShortcut(shortcut.keyboardShortcut)
+            .disabled(!isLoaded)
     }
 }
