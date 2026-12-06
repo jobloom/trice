@@ -2,7 +2,11 @@ import AVFoundation
 import Combine
 import Foundation
 import TriceCore
+#if os(macOS)
+import AppKit
+#else
 import UIKit
+#endif
 
 struct ImportStatus: Equatable {
     var name: String
@@ -50,6 +54,15 @@ final class LibraryModel: ObservableObject {
 
     func localURL(for video: Video) -> URL? { library?.mediaURL(for: video) }
 
+    /// The videos a list shows for a search, either all of them or only the ones to continue,
+    /// most recently played first.
+    func videos(matching search: String, continueOnly: Bool) -> [Video] {
+        let filtered = videos.filter {
+            (!continueOnly || $0.position > 0) && (search.isEmpty || $0.title.localizedStandardContains(search))
+        }
+        return continueOnly ? filtered.sorted { ($0.lastPlayedAt ?? .distantPast) > ($1.lastPlayedAt ?? .distantPast) } : filtered
+    }
+
     static let uiTestLibraryKey = "TRICE_UI_TEST_LIBRARY"
 
     /// True when the app only hosts unit tests. Those tests make their own libraries, and the host
@@ -85,7 +98,8 @@ final class LibraryModel: ObservableObject {
     func importFiles(_ urls: [URL], replacing target: Video? = nil) async {
         guard let library, importing == nil else { return }
         // iOS gives a backgrounded import a little more time; if that runs out the import is
-        // cancelled and its partial copy removed (or swept at the next launch).
+        // cancelled and its partial copy removed (or swept at the next launch). On the Mac this
+        // keeps App Nap from slowing the copy down.
         let activity = BackgroundActivity(name: "Import videos") { [weak self] in self?.cancelImport() }
         defer { activity.end() }
         var failures: [String] = []
@@ -221,7 +235,12 @@ final class LibraryModel: ObservableObject {
     private func announce(imported: Int, of count: Int, cancelled: Bool) {
         let text = cancelled ? "Import cancelled. \(imported) of \(count) imported."
             : imported == count ? "Import finished." : "Imported \(imported) of \(count) videos."
+        #if os(macOS)
+        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
+                             userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+        #else
         UIAccessibility.post(notification: .announcement, argument: text)
+        #endif
     }
 
     /// Checks the library's own copy, which is complete and local, rather than the picked file.
@@ -241,6 +260,24 @@ final class LibraryModel: ObservableObject {
     }
 }
 
+#if os(macOS)
+/// Keeps App Nap from slowing an import down while Trice is in the background, and ends that
+/// exactly once. A Mac does not stop an import early, so `onExpiry` is never called.
+@MainActor
+private final class BackgroundActivity {
+    private var activity: NSObjectProtocol?
+
+    init(name: String, onExpiry: @escaping @MainActor @Sendable () -> Void) {
+        activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: name)
+    }
+
+    func end() {
+        guard let activity else { return }
+        ProcessInfo.processInfo.endActivity(activity)
+        self.activity = nil
+    }
+}
+#else
 /// Asks iOS for extra time while an import runs, and ends that request exactly once.
 @MainActor
 private final class BackgroundActivity {
@@ -261,3 +298,4 @@ private final class BackgroundActivity {
         identifier = .invalid
     }
 }
+#endif

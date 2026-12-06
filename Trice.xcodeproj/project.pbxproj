@@ -92,6 +92,8 @@
 				A14311EBBCBA27F4D31AE92D,
 				0CFBEBF3E82F8CAFDD299718,
 				2EB5D3874F500BCEA91B2BDA,
+				32AA5F2E374EF02ECE2606AC,
+				3AA88D351B927E3633A4F8C8,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -228,6 +230,8 @@
 				64256F2715024F9C0303024B,
 				7761F420BEEFBB737F2126CB,
 				053DA1BC142754EBCC52F9A1,
+				316F0A2EED93637945E538C8,
+				AE5E0C36C492E8E0DE50B776,
 				0112DAE3F84CB4DF5179BE01,
 				30908B49B49141C0C1DEE7E9,
 				C5FDD4F27EEAE115D2D2591D,
@@ -524,6 +528,26 @@
 			);
 			path = Config;
 			sourceTree = "<group>";
+		};
+		316F0A2EED93637945E538C8 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = Playback.swift;
+			sourceTree = "<group>";
+		};
+		AE5E0C36C492E8E0DE50B776 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = LibraryParts.swift;
+			sourceTree = "<group>";
+		};
+		32AA5F2E374EF02ECE2606AC = {
+			isa = PBXBuildFile;
+			fileRef = 316F0A2EED93637945E538C8;
+		};
+		3AA88D351B927E3633A4F8C8 = {
+			isa = PBXBuildFile;
+			fileRef = AE5E0C36C492E8E0DE50B776;
 		};
 	};
 	rootObject = 98F54143AB4E86B28C3AFEE0;
