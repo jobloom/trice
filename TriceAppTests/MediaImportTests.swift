@@ -43,8 +43,7 @@ final class MediaImportTests: XCTestCase {
         let renameError = await reopened.rename(video, to: "Renamed video")
         XCTAssertNil(renameError)
         XCTAssertEqual(reopened.videos.first?.title, "Renamed video")
-        let excluded = try URL(fileURLWithPath: local.path).resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup
-        XCTAssertEqual(excluded, true, "imported copies stay out of backups")
+        XCTAssertTrue(try isExcludedFromBackup(local), "imported copies stay out of backups")
 
         // After restoring a backup the catalog is back but the copy is not.
         try FileManager.default.removeItem(at: local)

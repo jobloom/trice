@@ -1,4 +1,3 @@
-import Darwin
 import Foundation
 import Testing
 @testable import Trice
@@ -40,20 +39,10 @@ struct SandboxTests {
         let copy = try #require(model.localURL(for: video))
         let media = copy.deletingLastPathComponent()
         let catalog = directory.appendingPathComponent("library.json")
-        for url in [media, copy] {
-            #expect(try isExcludedFromBackup(url), "\(url.lastPathComponent) is excluded")
-            #expect(hasTimeMachineExclusion(url), "\(url.lastPathComponent) carries Time Machine's exclusion")
-        }
-        #expect(try !isExcludedFromBackup(catalog))
-        #expect(!hasTimeMachineExclusion(catalog))
-    }
-
-    private func isExcludedFromBackup(_ url: URL) throws -> Bool {
-        try URL(fileURLWithPath: url.path).resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup ?? false
-    }
-
-    /// The attribute Time Machine checks to skip an item; `isExcludedFromBackup` sets it on macOS.
-    private func hasTimeMachineExclusion(_ url: URL) -> Bool {
-        getxattr(url.path, "com.apple.metadata:com_apple_backup_excludeItem", nil, 0, 0, 0) > 0
+        // TriceCore sets `isExcludedFromBackup`, which on macOS writes Time Machine's sticky
+        // exclusion. The attribute is checked directly; see `isExcludedFromBackup(_:)`.
+        #expect(timeMachineExclusion(of: media) == "com.apple.backupd")
+        #expect(timeMachineExclusion(of: copy) == "com.apple.backupd")
+        #expect(timeMachineExclusion(of: catalog) == nil)
     }
 }

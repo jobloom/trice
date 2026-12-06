@@ -418,6 +418,7 @@
 			children = (
 				17B479929624884183D2346D,
 				2EAA9C5E6314AF299A8557B6,
+				2115B0509D530CFF63E2E3BF,
 			);
 			path = TriceAppTests;
 			sourceTree = "<group>";
@@ -432,6 +433,7 @@
 			files = (
 				48140828A9168FD0E065AF34,
 				44F79C877E01AEF3CF5C90B7,
+				70177614C226B908E887AA57,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -868,6 +870,10 @@
 			isa = PBXBuildFile;
 			fileRef = 2EAA9C5E6314AF299A8557B6;
 		};
+		E3163FD947AC7D5A3EC545F6 = {
+			isa = PBXBuildFile;
+			fileRef = 2115B0509D530CFF63E2E3BF;
+		};
 		8D1EA3EC053E7BB2E65CE6C5 = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -878,6 +884,7 @@
 				5A914BED184E73AB4BFD62BE,
 				078F8F68FE684BAD37BC1444,
 				6C9F3B3EA89DDCAB877C8FDF,
+				E3163FD947AC7D5A3EC545F6,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1097,6 +1104,16 @@
 			productName = TriceMacUITests;
 			productReference = 135C395EC098C95AE90DCC5E;
 			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		2115B0509D530CFF63E2E3BF = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = BackupExclusion.swift;
+			sourceTree = "<group>";
+		};
+		70177614C226B908E887AA57 = {
+			isa = PBXBuildFile;
+			fileRef = 2115B0509D530CFF63E2E3BF;
 		};
 	};
 	rootObject = 98F54143AB4E86B28C3AFEE0;
