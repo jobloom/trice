@@ -23,9 +23,9 @@ struct MenuBarTests {
             ("Remove from Library…", "\u{7F}"),
         ]
         for (title, key) in expected {
-            let item = try #require(item(titled: title, in: menu), "\(title) is in a menu")
-            #expect(item.keyEquivalent == key, "\(title)")
-            #expect(item.keyEquivalentModifierMask == .command, "\(title)")
+            let found = try #require(self.item(titled: title, in: menu), "\(title) is in a menu")
+            #expect(found.keyEquivalent == key, "\(title)")
+            #expect(found.keyEquivalentModifierMask == .command, "\(title)")
         }
     }
 

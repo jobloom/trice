@@ -36,7 +36,8 @@ Tests:
   opens and cancels the Files picker.
 - The TriceMac scheme's tests run the same media test on the Mac, inside the App Sandbox. They also
   check that quitting saves the position of the video that is playing, that the search and rename
-  fields keep ⌘←, ⌘→ and ⌘⌫, where the library lives and that its copies stay out of Time Machine.
+  fields keep ⌘←, ⌘→ and ⌘⌫, that each menu shortcut uses the character its key sends, where the
+  library lives and that its copies stay out of Time Machine.
   A UI test opens and cancels the Open panel from the toolbar, the File menu and ⌘O.
 - Test runs never open the real library.
 - CI runs all of them with Xcode 26.3, on iPhone and iPad simulators and on macOS. It also builds a
