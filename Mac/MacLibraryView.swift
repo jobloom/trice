@@ -110,6 +110,8 @@ struct MacLibraryView: View {
                             VideoRow(video: video, url: model.localURL(for: video), isMissing: isMissing)
                         }
                         .contextMenu { rowActions(for: video, isMissing: isMissing) }
+                        .accessibilityHint(isMissing ? "Not on this Mac. Select it to re-import or remove it."
+                                                     : "Select it to play. Rename and remove are in the Video menu.")
                     }
                 }
                 .listStyle(.sidebar)
