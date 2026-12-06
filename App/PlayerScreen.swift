@@ -3,54 +3,72 @@ import AVKit
 import SwiftUI
 import TriceCore
 
+/// One video's playback. It belongs to `LibraryModel` rather than to the player screen, so a video
+/// in Picture in Picture keeps playing after the screen is left and can come back to it.
 @MainActor
-final class Playback: ObservableObject {
+final class Playback: NSObject, ObservableObject {
+    let videoID: UUID
     let player: AVPlayer
-    @Published var problem: String?
-    @Published var speed: Float = 1
-    private var observer: Any?
-    private var status: NSKeyValueObservation?
+    @Published private(set) var problem: String?
+    @Published private(set) var isInPictureInPicture = false
+    /// Asked to show this video's player screen again, when Picture in Picture restores.
+    var onRestore: (() -> Void)?
+    /// Called after Picture in Picture closes.
+    var onPictureInPictureEnded: (() -> Void)?
+
+    private let save: (Double) async -> Void
+    private var timeObserver: Any?
+    private var observations: [NSKeyValueObservation] = []
     private var ready = false
     private var preparing = false
-    private let save: (Double) async -> Void
+    private var ended = false
+    private var isOnScreen = false
+    private var pendingRestore: ((Bool) -> Void)?
+    private var loadedController: AVPlayerViewController?
 
     init(video: Video, url: URL, save: @escaping (Double) async -> Void) {
+        videoID = video.id
         self.save = save
         player = AVPlayer(url: url)
-        do {
-            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
-            try AVAudioSession.sharedInstance().setActive(true)
-        } catch { problem = "Audio playback could not start. \(error.localizedDescription)" }
-        status = player.currentItem?.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
-            Task { @MainActor in
-                guard let self else { return }
-                if item.status == .failed {
-                    self.problem = "This video could not be played. It may use an unsupported codec or be damaged."
-                } else if item.status == .readyToPlay && !self.preparing {
-                    self.preparing = true
-                    await self.player.seek(to: CMTime(seconds: video.position, preferredTimescale: 600),
-                                           toleranceBefore: .zero, toleranceAfter: .zero)
-                    self.ready = true
-                }
-            }
+        super.init()
+        // Choosing the category does not interrupt other audio; the session is only activated
+        // once playback starts.
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        let resumeAt = video.position
+        if let item = player.currentItem {
+            observations.append(item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
+                let status = item.status
+                Task { @MainActor in self?.statusChanged(status, resumeAt: resumeAt) }
+            })
         }
-        observer = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 5, preferredTimescale: 600), queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.persist() }
+        observations.append(player.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
+            let status = player.timeControlStatus
+            Task { @MainActor in self?.timeControlStatusChanged(status) }
+        })
+        timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 5, preferredTimescale: 600),
+                                                      queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.persist() }
         }
     }
 
+    /// Kept with the session, so Picture in Picture returns to the same controller.
+    var controller: AVPlayerViewController {
+        if let loadedController { return loadedController }
+        let controller = AVPlayerViewController()
+        controller.player = player
+        controller.allowsPictureInPicturePlayback = true
+        controller.canStartPictureInPictureAutomaticallyFromInline = true
+        controller.delegate = self
+        loadedController = controller
+        return controller
+    }
+
     func persist() {
-        guard ready else { return }
+        guard ready, !ended else { return }
         let time = player.currentTime().seconds
         guard time.isFinite else { return }
         let save = save
         Task { await save(time) }
-    }
-
-    func changeSpeed(_ value: Float) {
-        speed = value
-        player.defaultRate = value
-        if player.rate != 0 { player.playImmediately(atRate: value) }
     }
 
     func skip(_ seconds: Double) {
@@ -59,27 +77,99 @@ final class Playback: ObservableObject {
         player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
     }
 
-    func stop() { player.pause(); persist() }
+    func screenAppeared() {
+        isOnScreen = true
+        if let pendingRestore {
+            self.pendingRestore = nil
+            pendingRestore(true)
+        }
+    }
 
-    deinit {
-        if let observer { player.removeTimeObserver(observer) }
-        status?.invalidate()
+    /// Leaving the player screen pauses, except while the video is in Picture in Picture.
+    func screenDisappeared() {
+        isOnScreen = false
+        guard !isInPictureInPicture, !ended else { return }
+        player.pause()
+        persist()
+    }
+
+    /// Ends the session for good: saves the position, closes Picture in Picture and lets other
+    /// apps' audio resume.
+    func end() {
+        guard !ended else { return }
+        player.pause()
+        persist()
+        ended = true
+        if let timeObserver { player.removeTimeObserver(timeObserver) }
+        timeObserver = nil
+        observations.forEach { $0.invalidate() }
+        observations = []
+        if let pendingRestore {
+            self.pendingRestore = nil
+            pendingRestore(false)
+        }
+        loadedController?.player = nil
+        player.replaceCurrentItem(with: nil)
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    private func statusChanged(_ status: AVPlayerItem.Status, resumeAt position: Double) {
+        guard !ended else { return }
+        if status == .failed {
+            problem = "This video could not be played. It may use an unsupported codec or be damaged."
+        } else if status == .readyToPlay, !preparing {
+            preparing = true
+            Task {
+                await player.seek(to: CMTime(seconds: position, preferredTimescale: 600),
+                                  toleranceBefore: .zero, toleranceAfter: .zero)
+                ready = true
+            }
+        }
+    }
+
+    private func timeControlStatusChanged(_ status: AVPlayer.TimeControlStatus) {
+        // Activated only when something plays, so opening a video does not stop other audio.
+        guard status == .playing, !ended else { return }
+        try? AVAudioSession.sharedInstance().setActive(true)
+    }
+}
+
+// AVKit calls these on the main thread; @preconcurrency checks that at run time.
+extension Playback: @preconcurrency AVPlayerViewControllerDelegate {
+    func playerViewControllerWillStartPictureInPicture(_ playerViewController: AVPlayerViewController) {
+        isInPictureInPicture = true
+    }
+
+    func playerViewControllerDidStopPictureInPicture(_ playerViewController: AVPlayerViewController) {
+        isInPictureInPicture = false
+        onPictureInPictureEnded?()
+    }
+
+    func playerViewController(
+        _ playerViewController: AVPlayerViewController,
+        restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void
+    ) {
+        guard !isOnScreen else { return completionHandler(true) }
+        pendingRestore = completionHandler
+        onRestore?()
+        // If the screen does not come back (say the video was removed), let Picture in Picture close.
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard let self, let pending = self.pendingRestore else { return }
+            self.pendingRestore = nil
+            pending(false)
+        }
     }
 }
 
 struct PlayerScreen: View {
     let video: Video
-    @StateObject private var playback: Playback
+    @ObservedObject var playback: Playback
     @Environment(\.scenePhase) private var scenePhase
-
-    init(video: Video, url: URL, save: @escaping (Double) async -> Void) {
-        self.video = video
-        _playback = StateObject(wrappedValue: Playback(video: video, url: url, save: save))
-    }
 
     var body: some View {
         VStack(spacing: 0) {
-            NativePlayer(player: playback.player)
+            NativePlayer(controller: playback.controller)
                 .background(.black)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             if let problem = playback.problem {
@@ -88,40 +178,25 @@ struct PlayerScreen: View {
             HStack(spacing: 28) {
                 Button("Back 10 seconds", systemImage: "gobackward.10") { playback.skip(-10) }
                     .labelStyle(.iconOnly)
-                Menu {
-                    ForEach([Float(0.5), 0.75, 1, 1.25, 1.5, 2], id: \.self) { speed in
-                        Button("\(speed.formatted())×") { playback.changeSpeed(speed) }
-                    }
-                } label: {
-                    Text("\(playback.speed.formatted())×").monospacedDigit().frame(minWidth: 44, minHeight: 44)
-                }
-                .accessibilityLabel("Playback speed, \(playback.speed.formatted()) times")
                 Button("Forward 10 seconds", systemImage: "goforward.10") { playback.skip(10) }
                     .labelStyle(.iconOnly)
             }
             .buttonStyle(.bordered).controlSize(.large).padding()
-            Text("Playback controls include available audio tracks, subtitles and Picture in Picture.")
+            Text("Playback speed, audio tracks, subtitles and Picture in Picture are in the player controls.")
                 .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 .padding(.horizontal).padding(.bottom)
         }
         .navigationTitle(video.title).navigationBarTitleDisplayMode(.inline)
         .onChange(of: scenePhase) { _, phase in if phase != .active { playback.persist() } }
-        .onDisappear { playback.stop() }
+        .onAppear { playback.screenAppeared() }
+        .onDisappear { playback.screenDisappeared() }
     }
 }
 
 private struct NativePlayer: UIViewControllerRepresentable {
-    let player: AVPlayer
+    let controller: AVPlayerViewController
 
-    func makeUIViewController(context: Context) -> AVPlayerViewController {
-        let controller = AVPlayerViewController()
-        controller.player = player
-        controller.allowsPictureInPicturePlayback = true
-        controller.canStartPictureInPictureAutomaticallyFromInline = true
-        return controller
-    }
+    func makeUIViewController(context: Context) -> AVPlayerViewController { controller }
 
-    func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
-        controller.player = player
-    }
+    func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {}
 }

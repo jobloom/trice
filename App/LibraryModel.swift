@@ -16,7 +16,9 @@ final class LibraryModel: ObservableObject {
     @Published var videos: [Video] = []
     /// Videos whose copy is not on this device, for example after restoring a backup.
     @Published private(set) var missing: Set<UUID> = []
-    @Published var selected: UUID?
+    @Published var selected: UUID? { didSet { if selected != oldValue { syncPlayback() } } }
+    /// The selected video's playback, or a video still playing in Picture in Picture.
+    @Published private(set) var playback: Playback?
     @Published var isLoading = true
     @Published private(set) var importing: ImportStatus?
     @Published var problem: String?
@@ -125,15 +127,44 @@ final class LibraryModel: ObservableObject {
         catch { problem = error.localizedDescription }
     }
 
-    func saveProgress(_ video: Video, seconds: Double) async {
-        do { try await library?.recordPlayback(video.id, at: seconds); await refresh() }
+    func saveProgress(_ video: Video, seconds: Double) async { await saveProgress(id: video.id, seconds: seconds) }
+
+    private func saveProgress(id: UUID, seconds: Double) async {
+        do { try await library?.recordPlayback(id, at: seconds); await refresh() }
         catch LibraryError.missingVideo { /* The user may have just removed the playing item. */ }
         catch { problem = "Playback progress could not be saved. \(error.localizedDescription)" }
+    }
+
+    /// Keeps one playback for the selected video. Choosing another video ends the old one;
+    /// leaving the player ends it too, unless it is in Picture in Picture.
+    private func syncPlayback() {
+        if let current = playback {
+            let gone = !videos.contains { $0.id == current.videoID } || missing.contains(current.videoID)
+            let keptInPictureInPicture = selected == nil && current.isInPictureInPicture
+            if gone || (current.videoID != selected && !keptInPictureInPicture) { end(current) }
+        }
+        guard playback == nil, let id = selected, !missing.contains(id),
+              let video = videos.first(where: { $0.id == id }), let library else { return }
+        let session = Playback(video: video, url: library.mediaURL(for: video)) { [weak self] seconds in
+            await self?.saveProgress(id: id, seconds: seconds)
+        }
+        session.onRestore = { [weak self] in self?.selected = id }
+        session.onPictureInPictureEnded = { [weak self, weak session] in
+            guard let self, let session, self.playback === session, self.selected != id else { return }
+            self.end(session)
+        }
+        playback = session
+    }
+
+    private func end(_ session: Playback) {
+        session.end()
+        if playback === session { playback = nil }
     }
 
     private func refresh() async {
         videos = await library?.allVideos() ?? []
         missing = await library?.missingVideoIDs() ?? []
+        syncPlayback()
     }
 
     /// Adds back copies whose catalog entries were lost, as "Recovered video". A copy that cannot

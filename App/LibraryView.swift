@@ -115,10 +115,10 @@ struct LibraryView: View {
                     if model.missing.contains(video.id) {
                         MissingVideoView(video: video, canChange: !model.isReadOnly,
                                          reimport: { reimport(video) }, remove: { removing = video })
-                    } else if let url = model.localURL(for: video) {
-                        PlayerScreen(video: video, url: url) { seconds in
-                            await model.saveProgress(video, seconds: seconds)
-                        }
+                    } else if let playback = model.playback, playback.videoID == video.id {
+                        PlayerScreen(video: video, playback: playback)
+                    } else {
+                        ProgressView()
                     }
                 }
                 .id(video.id)
