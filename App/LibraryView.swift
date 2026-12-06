@@ -38,6 +38,12 @@ struct LibraryView: View {
                     Text("Continue watching").tag(true)
                 }
                 .pickerStyle(.segmented).padding(.horizontal).padding(.bottom, 8)
+                if model.isReadOnly {
+                    Label("This library was saved by a newer version of Trice. You can watch your videos; "
+                          + "update Trice to import, rename or remove them, or to save progress.", systemImage: "lock")
+                        .font(.footnote).foregroundStyle(.secondary)
+                        .padding(.horizontal).padding(.bottom, 8)
+                }
 
                 if model.isLoading {
                     ProgressView("Opening library").frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -65,11 +71,15 @@ struct LibraryView: View {
                                 VideoRow(video: video, url: model.localURL(for: video))
                             }
                             .contextMenu {
-                                Button("Rename", systemImage: "pencil") { renaming = video }
-                                Button("Remove from library", systemImage: "trash", role: .destructive) { removing = video }
+                                if !model.isReadOnly {
+                                    Button("Rename", systemImage: "pencil") { renaming = video }
+                                    Button("Remove from library", systemImage: "trash", role: .destructive) { removing = video }
+                                }
                             }
                             .swipeActions {
-                                Button("Remove", role: .destructive) { removing = video }
+                                if !model.isReadOnly {
+                                    Button("Remove", role: .destructive) { removing = video }
+                                }
                             }
                             .accessibilityHint("Open video. More actions include rename and remove.")
                         }
@@ -100,9 +110,11 @@ struct LibraryView: View {
                 }
                 .id(video.id)
                 .toolbar {
-                    Menu("Video actions", systemImage: "ellipsis.circle") {
-                        Button("Rename", systemImage: "pencil") { renaming = video }
-                        Button("Remove from library", systemImage: "trash", role: .destructive) { removing = video }
+                    if !model.isReadOnly {
+                        Menu("Video actions", systemImage: "ellipsis.circle") {
+                            Button("Rename", systemImage: "pencil") { renaming = video }
+                            Button("Remove from library", systemImage: "trash", role: .destructive) { removing = video }
+                        }
                     }
                 }
             } else {
@@ -139,7 +151,7 @@ struct LibraryView: View {
 
     private var importButton: some View {
         Button("Import video", systemImage: "plus") { showImporter = true }
-            .disabled(!model.isAvailable || model.importing != nil)
+            .disabled(!model.isAvailable || model.isReadOnly || model.importing != nil)
             .accessibilityIdentifier("import-video")
     }
 }

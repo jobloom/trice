@@ -18,6 +18,8 @@ final class LibraryModel: ObservableObject {
     @Published private(set) var importing: ImportStatus?
     @Published var problem: String?
     @Published var isAvailable = false
+    /// The library was saved by a newer version of Trice: watch only, nothing is written.
+    @Published private(set) var isReadOnly = false
     private var library: VideoLibrary?
     private var importTask: Task<Void, Never>?
     private let suppliedDirectory: URL?
@@ -36,9 +38,14 @@ final class LibraryModel: ObservableObject {
                                                           in: .userDomainMask, appropriateFor: nil, create: true)
                 folder = support.appendingPathComponent("Trice", isDirectory: true)
             }
-            library = try VideoLibrary(directory: folder)
+            // Opening reads, repairs and sweeps files, so it runs off the main actor.
+            let library = try await Task.detached { try VideoLibrary(directory: folder) }.value
+            self.library = library
+            isReadOnly = library.health.isReadOnly
             await refresh()
             isAvailable = true
+            let recovered = await adoptUnlistedMedia(of: library)
+            if let summary = Self.summary(of: library.health, recovered: recovered) { problem = summary }
         } catch { problem = error.localizedDescription }
     }
 
@@ -120,6 +127,38 @@ final class LibraryModel: ObservableObject {
     }
 
     private func refresh() async { videos = await library?.allVideos() ?? [] }
+
+    /// Adds back copies whose catalog entries were lost, as "Recovered video". A copy that cannot
+    /// be played stays where it is.
+    private func adoptUnlistedMedia(of library: VideoLibrary) async -> Int {
+        var recovered = 0
+        for file in await library.unlistedMedia() {
+            guard let duration = try? await Self.playableDuration(of: file),
+                  (try? await library.adopt(file, duration: duration, title: "Recovered video")) != nil else { continue }
+            recovered += 1
+        }
+        if recovered > 0 { await refresh() }
+        return recovered
+    }
+
+    private static func summary(of health: LibraryHealth, recovered: Int) -> String? {
+        var parts: [String] = []
+        if health.catalogWasUnreadable {
+            parts.append("Trice's list of videos could not be read, so it was rebuilt from the videos on this device.")
+        } else if health.droppedEntries + health.repairedEntries > 0 {
+            parts.append("Trice repaired its list of videos.")
+        }
+        if recovered > 0 {
+            parts.append(recovered == 1 ? "1 video was added back as “Recovered video”."
+                                        : "\(recovered) videos were added back as “Recovered video”.")
+        }
+        if health.repairedEntries > 0 {
+            parts.append(health.repairedEntries == 1 ? "1 name or saved position was reset."
+                                                     : "\(health.repairedEntries) names or saved positions were reset.")
+        }
+        if health.preservedCatalog != nil { parts.append("A copy of the original list is kept with Trice's files.") }
+        return parts.isEmpty ? nil : parts.joined(separator: " ")
+    }
 
     private func announce(imported: Int, of count: Int, cancelled: Bool) {
         let text = cancelled ? "Import cancelled. \(imported) of \(count) imported."

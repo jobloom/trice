@@ -259,16 +259,6 @@ import Testing
         #expect(try !excluded(directory.appendingPathComponent("library.json")))
     }
 
-    @Test func corruptCatalogIsNotReplaced() throws {
-        let directory = temporary.appendingPathComponent("Library")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let file = directory.appendingPathComponent("library.json")
-        let corrupt = Data("broken catalog".utf8)
-        try corrupt.write(to: file)
-        #expect(throws: (any Error).self) { try VideoLibrary(directory: directory) }
-        #expect(try Data(contentsOf: file) == corrupt)
-    }
-
     @Test func reopenRecoversInterruptedRemoval() async throws {
         let directory = temporary.appendingPathComponent("Library")
         let library = try VideoLibrary(directory: directory)
@@ -282,6 +272,83 @@ import Testing
         #expect(try mediaContents(directory) == [video.fileName])
     }
 
+
+    private func catalogObject(_ directory: URL) throws -> [String: Any] {
+        let data = try Data(contentsOf: directory.appendingPathComponent("library.json"))
+        return try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+
+    @Test func unreadableCatalogIsMovedAsideAndItsCopiesCanBeAdoptedBack() async throws {
+        let directory = temporary.appendingPathComponent("Library")
+        let library = try VideoLibrary(directory: directory)
+        let first = try await library.importVideo(from: source("One.mp4"), duration: 100)
+        let second = try await library.importVideo(from: source("Two.mov"), duration: 50)
+        let corrupt = Data("broken catalog".utf8)
+        try corrupt.write(to: directory.appendingPathComponent("library.json"))
+        let leftover = ".importing-" + UUID().uuidString.lowercased() + ".mp4"
+        try Data([1]).write(to: directory.appendingPathComponent("Media").appendingPathComponent(leftover))
+
+        let reopened = try VideoLibrary(directory: directory)
+        #expect(reopened.health.catalogWasUnreadable)
+        let preserved = try #require(reopened.health.preservedCatalog)
+        #expect(preserved.deletingLastPathComponent().path == directory.path)
+        #expect(try Data(contentsOf: preserved) == corrupt)
+        var saved = await reopened.allVideos()
+        #expect(saved.isEmpty)
+        // Nothing is deleted while it is unknown what the lost catalog listed.
+        #expect(Set(try mediaContents(directory)) == [first.fileName, second.fileName, leftover])
+        let unlisted = await reopened.unlistedMedia()
+        #expect(Set(unlisted.map(\.lastPathComponent)) == [first.fileName, second.fileName])
+        for url in unlisted { _ = try await reopened.adopt(url, duration: 10, title: "Recovered video") }
+        saved = await reopened.allVideos()
+        #expect(Set(saved.map(\.id)) == [first.id, second.id])
+        #expect(saved.allSatisfy { $0.title == "Recovered video" && $0.position == 0 && $0.byteCount == 4 })
+
+        // The rebuilt catalog opens cleanly, and that launch sweeps the leftover.
+        let again = try VideoLibrary(directory: directory)
+        #expect(again.health == LibraryHealth())
+        #expect(Set(try mediaContents(directory)) == [first.fileName, second.fileName])
+        let reopenedAgain = await again.allVideos()
+        #expect(reopenedAgain.count == 2)
+    }
+
+    @Test func invalidEntriesAreDroppedOrRepairedAndTheRestKept() async throws {
+        let directory = temporary.appendingPathComponent("Library")
+        let library = try VideoLibrary(directory: directory)
+        let keep = try await library.importVideo(from: source("Keep.mp4"), duration: 100)
+        let repair = try await library.importVideo(from: source("Repair.mp4"), duration: 100)
+        let drop = try await library.importVideo(from: source("Drop.mp4"), duration: 100)
+        var catalog = try catalogObject(directory)
+        var entries = try #require(catalog["videos"] as? [[String: Any]])
+        for index in entries.indices {
+            let id = entries[index]["id"] as? String
+            if id == repair.id.uuidString {
+                entries[index]["title"] = "   "
+                entries[index]["position"] = 500
+            } else if id == drop.id.uuidString {
+                entries[index]["fileName"] = "../../outside.mp4"
+            }
+        }
+        entries.append(["id": "not-a-uuid"])
+        catalog["videos"] = entries
+        let damaged = try JSONSerialization.data(withJSONObject: catalog)
+        try damaged.write(to: directory.appendingPathComponent("library.json"))
+
+        let reopened = try VideoLibrary(directory: directory)
+        #expect(reopened.health.droppedEntries == 2)
+        #expect(reopened.health.repairedEntries == 1)
+        #expect(!reopened.health.catalogWasUnreadable && !reopened.health.isReadOnly)
+        #expect(try Data(contentsOf: #require(reopened.health.preservedCatalog)) == damaged)
+        let saved = await reopened.allVideos()
+        #expect(Set(saved.map(\.id)) == [keep.id, repair.id])
+        let repaired = try #require(saved.first { $0.id == repair.id })
+        #expect(repaired.title == "Untitled video" && repaired.position == 0)
+        // The dropped entry's copy is kept and can be added back.
+        let unlisted = await reopened.unlistedMedia()
+        #expect(unlisted.map(\.lastPathComponent) == [drop.fileName])
+        #expect(try VideoLibrary(directory: directory).health == LibraryHealth())
+    }
+
     @Test func catalogCannotPointOutsideOwnedMedia() async throws {
         let directory = temporary.appendingPathComponent("Library")
         let library = try VideoLibrary(directory: directory)
@@ -289,11 +356,46 @@ import Testing
         // A real file where a path-traversing entry would point: <temporary>/outside.mp4.
         let outside = try source("outside.mp4", bytes: [9, 9, 9])
         let file = directory.appendingPathComponent("library.json")
-        let data = try String(contentsOf: file, encoding: .utf8)
-        try data.replacingOccurrences(of: video.fileName, with: "../../outside.mp4").write(to: file, atomically: true, encoding: .utf8)
-        #expect(throws: (any Error).self) { try VideoLibrary(directory: directory) }
+        let text = try String(contentsOf: file, encoding: .utf8)
+        try text.replacingOccurrences(of: video.fileName, with: "../../outside.mp4")
+            .write(to: file, atomically: true, encoding: .utf8)
+        let reopened = try VideoLibrary(directory: directory)
+        #expect(reopened.health.droppedEntries == 1)
+        let saved = await reopened.allVideos()
+        #expect(saved.isEmpty)
+        await #expect(throws: LibraryError.missingVideo) { try await reopened.remove(video.id) }
         #expect(try Data(contentsOf: outside) == Data([9, 9, 9]))
         #expect(try mediaContents(directory) == [video.fileName])
+        let unlisted = await reopened.unlistedMedia()
+        #expect(unlisted.map(\.lastPathComponent) == [video.fileName])
+    }
+
+    @Test func newerCatalogOpensReadOnlyAndIsNeverRewritten() async throws {
+        let directory = temporary.appendingPathComponent("Library")
+        let library = try VideoLibrary(directory: directory)
+        let video = try await library.importVideo(from: source(), duration: 100)
+        var catalog = try catalogObject(directory)
+        catalog["version"] = 2
+        catalog["playlists"] = [["name": "Later"]]
+        let newer = try JSONSerialization.data(withJSONObject: catalog)
+        let file = directory.appendingPathComponent("library.json")
+        try newer.write(to: file)
+        let staging = ".importing-" + UUID().uuidString.lowercased() + ".mp4"
+        try Data([1]).write(to: directory.appendingPathComponent("Media").appendingPathComponent(staging))
+
+        let reopened = try VideoLibrary(directory: directory)
+        #expect(reopened.health.isReadOnly)
+        let saved = await reopened.allVideos()
+        #expect(saved.map(\.id) == [video.id])
+        try await reopened.recordPlayback(video.id, at: 30)
+        await #expect(throws: LibraryError.newerLibrary) { try await reopened.rename(video.id, to: "New name") }
+        await #expect(throws: LibraryError.newerLibrary) { try await reopened.remove(video.id) }
+        let other = try source("Other.mp4")
+        await #expect(throws: LibraryError.newerLibrary) { try await reopened.stageImport(from: other) }
+        let unlisted = await reopened.unlistedMedia()
+        #expect(unlisted.isEmpty)
+        #expect(try Data(contentsOf: file) == newer)
+        #expect(Set(try mediaContents(directory)) == [video.fileName, staging])
     }
 }
 
