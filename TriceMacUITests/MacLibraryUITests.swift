@@ -57,8 +57,8 @@ final class MacLibraryUITests: XCTestCase {
 
         let progress = app.descendants(matching: .any)["download-progress"]
         XCTAssertTrue(progress.waitForExistence(timeout: 10), "the download's progress shows")
-        // A sidebar row reads as one cell: "Sunrise over the bay, 0:00:02 · 13 KB".
-        let row = app.cells.matching(NSPredicate(format: "label BEGINSWITH %@", "Sunrise over the bay")).firstMatch
+        // A sidebar row reads as one button: "Sunrise over the bay, 0:00:02 · 13 KB".
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Sunrise over the bay")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 60), "the video is in the library")
         XCTAssertTrue(progress.waitForNonExistence(timeout: 30))
     }
