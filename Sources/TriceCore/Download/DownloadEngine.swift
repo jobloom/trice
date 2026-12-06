@@ -56,10 +56,13 @@ public struct InterruptedDownload: Sendable, Identifiable, Hashable {
 /// lives in `Downloads/<id>/` next to `Media/`, also out of backups. A download that stops keeps
 /// its finished segments: `interruptedDownloads()` lists it and `resume` continues it.
 ///
-/// Nothing here signs in, sends cookies or a visitor identity, runs YouTube's JavaScript or
-/// deciphers stream addresses. DRM-protected, paid, Premium-only, private, members-only and
-/// age-restricted videos are refused with a plain message, and so is any video behind a content
-/// warning or bot check. Keep one engine per library, for the life of the process.
+/// Nothing here signs in, sends cookies or tokens, runs YouTube's JavaScript or deciphers stream
+/// addresses. Like a browser, it uses the anonymous visitor ID YouTube issues on its first
+/// answer: when YouTube answers with its bot check and issues one, that request is made once more
+/// with it, and the ID is kept in memory for the rest of the run, never on disk. A second bot
+/// check is final. DRM-protected, paid, Premium-only, private, members-only and age-restricted
+/// videos are refused with a plain message, and so is any video behind a content warning; none of
+/// those is ever asked again. Keep one engine per library, for the life of the process.
 public actor DownloadEngine {
     struct Options: Sendable {
         var apiConfiguration: @Sendable () -> URLSessionConfiguration = {
@@ -93,6 +96,7 @@ public actor DownloadEngine {
     nonisolated let options: Options
     private nonisolated let api: URLSession
     private nonisolated let downloader: SegmentDownloader
+    private nonisolated let visitor = VisitorSession()
     private var running: Set<UUID> = []
 
     /// `sessionIdentifier` names the background session on iOS. Use the default unless the app
@@ -500,14 +504,28 @@ public actor DownloadEngine {
         }
         var refusal: DownloadError?
         for client in clients {
-            let data = try await send(client.playerRequest(videoID: videoID))
-            switch PlayerAnswer.read(data, videoID: videoID, client: client, receivedAt: options.now()) {
+            switch try await ask(client, videoID: videoID) {
             case let .playable(answer): return answer
             case let .refused(error): throw error
             case let .clientRefused(error): refusal = refusal ?? error
             }
         }
         throw refusal ?? DownloadError.extractionChanged(detail: "No player client is configured.")
+    }
+
+    /// One player request, with this run's visitor ID if YouTube has issued one. When YouTube
+    /// answers with its bot check and issues a new visitor ID, the same client is asked once more
+    /// with it; whatever that answer is, it is final. Nothing else is ever asked again.
+    private nonisolated func ask(_ client: InnerTubeClient, videoID: String) async throws -> PlayerVerdict {
+        let sent = visitor.current
+        let data = try await send(client.playerRequest(videoID: videoID, visitorData: sent))
+        let verdict = PlayerAnswer.read(data, videoID: videoID, client: client, receivedAt: options.now())
+        guard case .refused(.botCheck) = verdict, let issued = PlayerAnswer.visitorData(in: data), issued != sent else {
+            return verdict
+        }
+        visitor.adopt(issued)
+        let retried = try await send(client.playerRequest(videoID: videoID, visitorData: issued))
+        return PlayerAnswer.read(retried, videoID: videoID, client: client, receivedAt: options.now())
     }
 
     private nonisolated func send(_ request: URLRequest) async throws -> Data {
@@ -640,6 +658,17 @@ public actor DownloadEngine {
         downloader.invalidate()
         api.invalidateAndCancel()
     }
+}
+
+/// The anonymous visitor ID YouTube issued during this run, as a browser keeps it for its session.
+/// Only in memory: each launch starts without one, and it is never written anywhere.
+final class VisitorSession: @unchecked Sendable {
+    private let lock = NSLock()
+    private var id: String?
+
+    var current: String? { lock.withLock { id } }
+
+    func adopt(_ value: String) { lock.withLock { id = value } }
 }
 
 extension YouTubeLink {

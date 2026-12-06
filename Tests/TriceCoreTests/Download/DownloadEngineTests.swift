@@ -128,23 +128,86 @@ import Testing
     @Test func refusalsAreFinalAndFetchNoMedia() async throws {
         let engine = try makeEngine(try library())
         defer { engine.shutDown() }
+        // Each of these answers also issues a visitor ID; only a bot check is ever asked again.
         let cases: [(String, String, DownloadError)] = [
-            ("player-bot-check", "SkVqJ1SGeL0", .botCheck),
             ("player-drm", "Drm_Movie_0", .drmProtected),
+            ("player-payment", "Paid_Film_0", .drmProtected),
             ("player-age", "Age_Gated_0", .ageRestricted),
             ("player-private", "Private_000", .privateVideo),
             ("player-members", "Members_000", .membersOnly),
             ("player-region", "Region_0000", .regionBlocked),
+            ("player-content-check", "Warning_000", .contentWarning),
         ]
         for (fixture, videoID, expected) in cases {
             StubServer.shared.install(fake.handle)
+            #expect(PlayerAnswer.visitorData(in: try Fixture.data(fixture)) != nil, "\(fixture)")
             fake.answers.value = ["101": [try Fixture.data(fixture)], "92": [try Fixture.data("player-kids-producer")]]
             await #expect(throws: expected) { try await engine.resolve("https://www.youtube.com/watch?v=\(videoID)") }
             // Asked once, of one client: a refusal is never retried another way.
             #expect(StubServer.shared.playerRequests.map { $0.value(forHTTPHeaderField: "X-YouTube-Client-Name") } == ["101"],
                     "\(fixture)")
+            #expect(StubServer.shared.playerRequests.allSatisfy { $0.value(forHTTPHeaderField: "X-Goog-Visitor-Id") == nil })
             #expect(StubServer.shared.mediaRequests.isEmpty)
         }
+    }
+
+    private func visitorHeaders() -> [String?] {
+        StubServer.shared.playerRequests.map { $0.value(forHTTPHeaderField: "X-Goog-Visitor-Id") }
+    }
+
+    @Test func aBotCheckThatIssuesAVisitorIDIsAskedOnceMoreWithItAndTheIDIsKeptForTheRun() async throws {
+        let samples = try await SampleMedia.files.value
+        let files = [137: samples.video, 140: samples.audio, 18: samples.movie]
+        fake.answers.value = ["101": [try Fixture.data("player-bot-check"),
+                                      try FakeYouTube.answer("player-ok", files: files)]]
+        fake.media.value = files
+        let library = try library()
+        let engine = try makeEngine(library)
+        defer { engine.shutDown() }
+        let video = try await engine.resolve("https://youtu.be/Fx7_q2Lr9aZ")
+        #expect(video.title == "Llamas at dawn (fixture)")
+        #expect(visitorHeaders() == [nil, "FIXTURE_VISITOR"])
+        #expect(StubServer.shared.playerRequests.allSatisfy { $0.httpShouldHandleCookies == false })
+
+        // Later requests in the same run carry it from the start.
+        _ = try await engine.resolve("https://youtu.be/Fx7_q2Lr9aZ")
+        #expect(visitorHeaders() == [nil, "FIXTURE_VISITOR", "FIXTURE_VISITOR"])
+        let saved = try await engine.download(video, quality: video.qualities[0])
+        #expect(await library.allVideos() == [saved])
+        #expect(StubServer.shared.mediaRequests.allSatisfy { $0.value(forHTTPHeaderField: "X-Goog-Visitor-Id") == nil })
+
+        // A new run starts without one: nothing was stored.
+        let nextRun = try makeEngine(library)
+        defer { nextRun.shutDown() }
+        StubServer.shared.install(fake.handle)
+        _ = try await nextRun.resolve("https://youtu.be/Fx7_q2Lr9aZ")
+        #expect(visitorHeaders() == [nil])
+    }
+
+    @Test func aBotCheckAfterTheRetryIsFinal() async throws {
+        let engine = try makeEngine(try library())
+        defer { engine.shutDown() }
+        fake.answers.value = ["101": [try Fixture.data("player-bot-check")], "92": [try Fixture.data("player-kids-producer")]]
+        await #expect(throws: DownloadError.botCheck) { try await engine.resolve("https://youtu.be/SkVqJ1SGeL0") }
+        #expect(visitorHeaders() == [nil, "FIXTURE_VISITOR"])
+        #expect(StubServer.shared.playerRequests.allSatisfy { $0.value(forHTTPHeaderField: "X-YouTube-Client-Name") == "101" })
+        #expect(DownloadError.botCheck.errorDescription?.contains("confirm this isn't a bot") == true)
+
+        // With that ID already sent, a bot check that issues the same ID again is final at once.
+        StubServer.shared.install(fake.handle)
+        await #expect(throws: DownloadError.botCheck) { try await engine.resolve("https://youtu.be/SkVqJ1SGeL0") }
+        #expect(visitorHeaders() == ["FIXTURE_VISITOR"])
+    }
+
+    @Test func aBotCheckWithoutAVisitorIDIsFinalAtOnce() async throws {
+        let engine = try makeEngine(try library())
+        defer { engine.shutDown() }
+        var object = try Fixture.object("player-bot-check")
+        object["responseContext"] = ["maxAgeSeconds": 0]
+        fake.answers.value = ["101": [try JSONSerialization.data(withJSONObject: object)],
+                              "92": [try Fixture.data("player-kids-producer")]]
+        await #expect(throws: DownloadError.botCheck) { try await engine.resolve("https://youtu.be/SkVqJ1SGeL0") }
+        #expect(visitorHeaders() == [nil])
     }
 
     @Test func madeForKidsVideosAreAskedOfTheProducerClient() async throws {
