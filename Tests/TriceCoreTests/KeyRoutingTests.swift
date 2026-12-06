@@ -1,0 +1,76 @@
+import Foundation
+import Testing
+@testable import TriceCore
+
+/// The Mac shortcuts and where a key goes: to the text field being edited, to the menus first,
+/// or AppKit's usual way.
+@Suite struct KeyRoutingTests {
+    @Test func removeAnswersTheDeleteKeyNotForwardDelete() {
+        // U+007F in a menu item means ⌦; with it, ⌘⌫ did nothing and only fn-⌘-Delete removed.
+        #expect(Shortcuts.remove.press == KeyPress(.delete, .command))
+        #expect(Shortcuts.remove.press.menuCharacter == "\u{8}")
+        #expect(KeyPress(.forwardDelete).menuCharacter == "\u{7F}")
+        #expect(Shortcuts.remove.press.symbols == "⌘⌫")
+    }
+
+    @Test func noTwoCommandsShareAKey() {
+        let presses = Shortcuts.all.map(\.press)
+        #expect(Set(presses).count == presses.count)
+        #expect(Set(Shortcuts.all.map(\.title)).count == Shortcuts.all.count)
+    }
+
+    @Test func theKeysThePlayerAndListsNeed() {
+        #expect(Shortcuts.playPause.press == KeyPress(.character(" ")))
+        #expect(Shortcuts.play.press == KeyPress(.returnKey))
+        #expect(Shortcuts.skipBack.press == KeyPress(.leftArrow) && Shortcuts.skipForward.press == KeyPress(.rightArrow))
+        #expect(Shortcuts.volumeUp.press.symbols == "⌘↑" && Shortcuts.volumeDown.press.symbols == "⌘↓")
+        #expect(Shortcuts.mute.press.symbols == "⌥⌘↓")
+        #expect(Shortcuts.newFolder.press.symbols == "⇧⌘N" && Shortcuts.rename.press.symbols == "⇧⌘R")
+        #expect(Shortcuts.find.press.symbols == "⌘F" && Shortcuts.importFiles.press.symbols == "⌘O")
+        #expect(Shortcuts.download.press.symbols == "⇧⌘D" && Shortcuts.showLibrary.press.symbols == "⌘0")
+        // ↑ and ↓ move through lists; they are no shortcut.
+        #expect(!Shortcuts.all.contains { $0.press == KeyPress(.upArrow) || $0.press == KeyPress(.downArrow) })
+    }
+
+    @Test func whileTextIsEditedItsKeysStayWithTheField() {
+        let typed: [KeyPress] = [
+            KeyPress(.character(" ")), KeyPress(.character("m")), KeyPress(.character("F"), .shift),
+            KeyPress(.character("e"), .option), KeyPress(.leftArrow), KeyPress(.rightArrow), KeyPress(.upArrow),
+            KeyPress(.downArrow), KeyPress(.leftArrow, .shift), KeyPress(.delete), KeyPress(.forwardDelete),
+            KeyPress(.returnKey), KeyPress(.escape), KeyPress(.tab),
+            KeyPress(.leftArrow, .command), KeyPress(.rightArrow, .command), KeyPress(.upArrow, .command),
+            KeyPress(.downArrow, .command), KeyPress(.delete, .command),
+        ]
+        for press in typed {
+            #expect(KeyRouting.route(press, editingText: true, inSheet: false) == .textField, "\(press.symbols)")
+        }
+        // Commands that are no text editing still reach the menus.
+        let commands = [Shortcuts.find, Shortcuts.importFiles, Shortcuts.newFolder, Shortcuts.rename, Shortcuts.mute]
+        let others = [KeyPress(.character("f"), [.control, .command]), KeyPress(.character("v"), .command)]
+        for press in commands.map(\.press) + others {
+            #expect(KeyRouting.route(press, editingText: true, inSheet: false) == .usual, "\(press.symbols)")
+        }
+    }
+
+    @Test func inASheetReturnAndEscapeStillPressItsButtons() {
+        #expect(KeyRouting.route(KeyPress(.returnKey), editingText: true, inSheet: true) == .usual)
+        #expect(KeyRouting.route(KeyPress(.escape), editingText: true, inSheet: true) == .usual)
+        #expect(KeyRouting.route(KeyPress(.character(" ")), editingText: true, inSheet: true) == .textField)
+        #expect(KeyRouting.route(KeyPress(.delete, .command), editingText: true, inSheet: true) == .textField)
+        // With no field in use, a sheet keeps every key: Return presses its default button.
+        for shortcut in Shortcuts.all {
+            #expect(KeyRouting.route(shortcut.press, editingText: false, inSheet: true) == .usual, "\(shortcut.title)")
+        }
+    }
+
+    @Test func outsideTextEveryShortcutGoesToTheMenusFirst() {
+        for shortcut in Shortcuts.all {
+            #expect(KeyRouting.route(shortcut.press, editingText: false, inSheet: false) == .menusFirst, "\(shortcut.title)")
+        }
+        // The rest goes the usual way: ↑ and ↓ select in lists, letters jump to a title.
+        for press in [KeyPress(.upArrow), KeyPress(.downArrow), KeyPress(.character("m")), KeyPress(.tab),
+                      KeyPress(.character("a"), .command), KeyPress(.escape)] {
+            #expect(KeyRouting.route(press, editingText: false, inSheet: false) == .usual, "\(press.symbols)")
+        }
+    }
+}

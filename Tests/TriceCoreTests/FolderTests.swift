@@ -416,6 +416,17 @@ import Testing
         #expect(ItemOrder.lastPlayed.sorted(all) == ItemOrder.lastPlayed.sorted(all.reversed()))
     }
 
+    @Test func aDragCarriesTheWholeSelectionAndIsToldApartFromFiles() throws {
+        let ids = [UUID(), UUID(), UUID()]
+        let url = ItemDrag.url(for: ids)
+        #expect(url.scheme == "trice-items")
+        #expect(ItemDrag.ids(in: url) == ids)
+        #expect(ItemDrag.ids(in: URL(fileURLWithPath: "/tmp/Film.mp4")) == nil)
+        #expect(ItemDrag.ids(in: URL(string: "https://www.youtube.com/watch?v=Fx7_q2Lr9aZ")!) == nil)
+        #expect(ItemDrag.ids(in: URL(string: "trice-items:")!) == nil)
+        #expect(ItemDrag.ids(in: URL(string: "trice-items:\(ids[0].uuidString),nope")!) == nil)
+    }
+
     @Test func eachListKeepsItsOwnOrder() throws {
         let suite = "trice.tests." + UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: suite))
