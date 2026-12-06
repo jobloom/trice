@@ -59,7 +59,7 @@ import Testing
         return data
     }
 
-    @Test func aVersionOneCatalogLoadsEveryItemUnfiledAndIsUpgradedWithACopyKept() async throws {
+    @Test func aVersionOneCatalogIsFiledIntoVideosNextToAnEmptyMusicFolderWithACopyKept() async throws {
         let original = try writeVersionOne()
         let library = try VideoLibrary(directory: directory)
         #expect(library.health.upgradedFromVersion == 1)
@@ -70,7 +70,13 @@ import Testing
         #expect(backup.lastPathComponent.hasPrefix("library-v1-"))
         #expect(try Data(contentsOf: backup) == original)
 
-        // Nothing is lost: every field of every item is as it was, and each item is Unfiled.
+        // Nothing is lost: every field of every item is as it was, and each item is in Videos,
+        // next to an empty Music folder.
+        let folders = await library.allFolders()
+        #expect(folders.map(\.name) == ["Music", "Videos"] && folders.map(\.kind) == [.music, .video])
+        let created: Set<UUID> = Set(library.health.createdFolders.map(\.id))
+        #expect(created == Set(folders.map(\.id)))
+        let videosFolder = try #require(folders.last)
         let videos = await library.allVideos()
         #expect(videos.count == 3)
         let film = try #require(videos.first { $0.title == "A long film" })
@@ -83,24 +89,44 @@ import Testing
         let music = try #require(videos.first { $0.title == "A music video" })
         #expect(music.sourceURL?.absoluteString == "https://www.youtube.com/watch?v=Fx7_q2Lr9aZ")
         #expect(music.lastPlayedAt == nil && music.position == 0)
-        #expect(videos.allSatisfy { $0.folderID == nil })
-        #expect(await library.allFolders().isEmpty)
+        #expect(videos.allSatisfy { $0.folderID == videosFolder.id })
         #expect(await library.missingVideoIDs().isEmpty)
 
         // The catalog is now version 2, which an older Trice opens read-only.
         let catalog = try catalogObject()
         #expect(catalog["version"] as? Int == 2)
-        #expect((catalog["folders"] as? [Any])?.isEmpty == true)
+        #expect((catalog["folders"] as? [Any])?.count == 2)
         #expect((catalog["videos"] as? [Any])?.count == 3)
 
-        // The next launch has nothing to upgrade, and the items keep everything.
+        // The next launch has nothing to upgrade and makes no second pair of folders.
         let reopened = try VideoLibrary(directory: directory)
         #expect(reopened.health == LibraryHealth())
         #expect(await reopened.allVideos() == videos)
-        // Folders work on the upgraded library.
-        let folder = try await reopened.createFolder(named: "Films", kind: .video)
-        try await reopened.move([film.id], to: folder.id)
-        #expect(await reopened.allVideos().first { $0.id == film.id }?.folderID == folder.id)
+        #expect(await reopened.allFolders() == folders)
+        // Folders work on the upgraded library: the music video moves to Music.
+        let musicFolder = try #require(folders.first)
+        try await reopened.move([music.id], to: musicFolder.id)
+        let inMusic = await reopened.allVideos().filter { $0.folderID == musicFolder.id }
+        #expect(inMusic.map(\.id) == [music.id])
+    }
+
+    @Test func aLibraryWhoseFoldersWereAllDeletedGetsNoNewOnes() async throws {
+        _ = try writeVersionOne()
+        let library = try VideoLibrary(directory: directory)
+        for folder in await library.allFolders() { try await library.deleteFolder(folder.id, deletingItems: false) }
+        let reopened = try VideoLibrary(directory: directory)
+        #expect(reopened.health == LibraryHealth())
+        #expect(await reopened.allFolders().isEmpty)
+        #expect(await reopened.allVideos().allSatisfy { $0.folderID == nil })
+    }
+
+    @Test func aNewLibraryStartsWithoutFolders() async throws {
+        let library = try VideoLibrary(directory: directory)
+        #expect(library.health == LibraryHealth())
+        #expect(await library.allFolders().isEmpty)
+        _ = try await library.importVideo(from: source("Clip.mp4"), duration: 10)
+        #expect(try VideoLibrary(directory: directory).health == LibraryHealth())
+        #expect(try await VideoLibrary(directory: directory).allFolders().isEmpty)
     }
 
     @Test func aDamagedVersionOneEntryIsDroppedAndTheRestUpgraded() async throws {
@@ -117,7 +143,8 @@ import Testing
         #expect(try Data(contentsOf: preserved) == original)
         let videos = await library.allVideos()
         #expect(Set(videos.map(\.title)) == ["A long film", "Untitled video"])
-        #expect(videos.allSatisfy { $0.folderID == nil })
+        let videosFolder = try #require(await library.allFolders().first { $0.name == "Videos" })
+        #expect(videos.allSatisfy { $0.folderID == videosFolder.id })
         // The dropped entry's copy stays and can be added back.
         let unlisted = await library.unlistedMedia()
         #expect(unlisted.map(\.lastPathComponent) == ["2b3c4d5e-6f7a-4b2c-8d3e-4f5a6b7c8d9e.mov"])

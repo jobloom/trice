@@ -73,10 +73,13 @@ public struct LibraryHealth: Sendable, Equatable {
     /// Items whose folder is not in the catalog. They are Unfiled now.
     public var unfiledEntries = 0
     /// The catalog was saved by an older version of Trice, in this format version, and has been
-    /// brought up to date. Nothing in it is lost: an item without a folder is Unfiled.
+    /// brought up to date. Nothing in it is lost.
     public var upgradedFromVersion: Int?
     /// Where the catalog was kept as the older version saved it, before it was upgraded.
     public var upgradeBackup: URL?
+    /// The folders the upgrade from a catalog without folders made: an empty Music folder and a
+    /// Videos folder with every item, so music can be dragged apart from films.
+    public var createdFolders: [Folder] = []
 
     public init() {}
 }
@@ -219,6 +222,9 @@ public actor VideoLibrary {
                     health.upgradeBackup = try health.preservedCatalog
                         ?? Self.preserve(catalog, in: directory, as: "library-v\(version)", moving: false)
                     needsWrite = true
+                    if version < 2, contents.folders.isEmpty {
+                        health.createdFolders = Self.fileIntoFirstFolders(&contents)
+                    }
                 }
             case let .newer(loaded):
                 contents = loaded
@@ -593,6 +599,16 @@ public actor VideoLibrary {
             number += 1
         }
         return candidate
+    }
+
+    /// Gives a library from before folders its first two: Videos, with every item in it, and an
+    /// empty Music folder to drag music videos into. Returns them.
+    private static func fileIntoFirstFolders(_ contents: inout Contents) -> [Folder] {
+        let music = Folder(name: "Music", kind: .music)
+        let videos = Folder(name: "Videos", kind: .video)
+        contents.folders = [music, videos]
+        for index in contents.videos.indices { contents.videos[index].folderID = videos.id }
+        return [music, videos]
     }
 
     /// Keeps the original catalog next to `library.json` before it is moved aside or rewritten.
