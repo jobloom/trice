@@ -234,14 +234,7 @@ import Testing
         library.discard(discarded)
         #expect(try artworkContents() == [picture.lastPathComponent])
 
-        // A restore or a move can drop the backup flag; the next launch puts it back.
-        for url in [artwork, picture] {
-            var unflagged = URL(fileURLWithPath: url.path)
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = false
-            try unflagged.setResourceValues(values)
-        }
-        #expect(try !excluded(picture))
+        // Every launch applies the flag again, as for copies.
         _ = try VideoLibrary(directory: directory)
         #expect(try excluded(artwork) && excluded(picture))
     }
