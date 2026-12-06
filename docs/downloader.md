@@ -122,10 +122,11 @@ let engine = try DownloadEngine(library: library)        // one per library, for
 DownloadNotice.accept()                                  // after the user accepts the notice
 let video = try await engine.resolve(link)               // YouTubeVideo: title, author, duration,
                                                          // sourceURL, qualities (best first), formats
-let saved = try await engine.download(video, quality: video.qualities[0]) { progress in
+let saved = try await engine.download(video, quality: video.qualities[0], into: folderID) { progress in
     // progress.phase: .waiting(until:) / .downloading / .combining / .importing
     // progress.fraction, receivedBytes, totalBytes
-}                                                        // returns the library's Video
+}                                                        // returns the library's Video, in that
+                                                         // folder (nil: Unfiled)
 let stopped = await engine.interruptedDownloads()        // cancelled, failed or cut off by a quit
 let resumed = try await engine.resume(stopped[0])        // fetches only the missing segments
 await engine.discard(stopped[0])
@@ -144,9 +145,16 @@ The library's toolbar has **Download from YouTube** (on the Mac also File > Down
    the sheet.
 3. The video's title, channel and length appear, with its qualities: label, codecs and size, best
    first and chosen by default.
-4. Download closes the sheet. The download's phase and progress show below the list, with Cancel.
+4. **Save to** offers Unfiled and the library's folders, starting with the folder on screen. A
+   YouTube link on the clipboard is filled in when the sheet opens, if macOS lets Trice read the
+   clipboard without asking (always before macOS 15.4, afterwards once Trice is allowed in System
+   Settings); otherwise the Paste button next to the link fills it in without a prompt.
+5. Download closes the sheet. The download's phase, folder and progress show below the list, with
+   Cancel.
 
-A cancelled or failed download stays below the list with Resume and Remove. Any other failure
+A cancelled or failed download stays below the list with Resume and Remove. Its folder is kept in
+its record (`job.json`), so a download that resumes after Trice was relaunched still lands there,
+or in Unfiled if that folder was deleted meanwhile. Any other failure
 shows in the library's alert. On iPhone and iPad the sheet also has **Download over cellular**:
 off at first, kept in the app's preferences, and applied to segments started or resumed after a
 change.
