@@ -156,10 +156,19 @@ import Testing
 
         // When the second client refuses too, the first refusal is reported.
         StubServer.shared.install(fake.handle)
-        fake.answers.value = ["101": [try Fixture.data("player-removed")], "92": [try Fixture.data("player-kids-visionos")]]
+        fake.answers.value = ["101": [try Fixture.data("player-kids-visionos")], "92": [try Fixture.data("player-kids-visionos")]]
+        await #expect(throws: DownloadError.unavailable(reason: "Video unavailable")) {
+            try await engine.resolve("https://www.youtube.com/watch?v=Kids_Song_7")
+        }
+        #expect(StubServer.shared.playerRequests.count == 2)
+
+        // A refusal with a reason is final.
+        StubServer.shared.install(fake.handle)
+        fake.answers.value = ["101": [try Fixture.data("player-removed")], "92": [try Fixture.data("player-kids-producer")]]
         await #expect(throws: DownloadError.unavailable(reason: "This video has been removed by the uploader")) {
             try await engine.resolve("https://www.youtube.com/watch?v=Removed_000")
         }
+        #expect(StubServer.shared.playerRequests.count == 1)
     }
 
     @Test func notEnoughSpaceStopsBeforeAnythingIsWritten() async throws {
@@ -234,6 +243,12 @@ import Testing
             }
             try await Task.sleep(for: .milliseconds(10))
         }
+        // The same download can't run twice.
+        let running = try #require(try FileManager.default.contentsOfDirectory(atPath: engine.directory.path).first)
+        let twice = InterruptedDownload(id: try #require(UUID(uuidString: running)), videoID: video.videoID,
+                                        title: video.title, sourceURL: video.sourceURL, qualityLabel: "1080p",
+                                        receivedBytes: 0, totalBytes: 0, startedAt: now)
+        await #expect(throws: DownloadError.alreadyDownloading) { try await engine.resume(twice) }
         task.cancel()
         await #expect(throws: CancellationError.self) { _ = try await task.value }
         let videoBytes = Int64(samples.video.count)
@@ -243,6 +258,19 @@ import Testing
         await engine.discard(pending)
         #expect(await engine.interruptedDownloads().isEmpty)
         #expect(try contents(library, "Downloads").isEmpty)
+        #expect(await library.allVideos().isEmpty)
+    }
+
+    @Test func aStreamThatChangesSizeStopsTheDownload() async throws {
+        let samples = try await SampleMedia.files.value
+        try serveOK(samples)
+        let library = try library()
+        let engine = try makeEngine(library)
+        defer { engine.shutDown() }
+        let video = try await engine.resolve("https://youtu.be/Fx7_q2Lr9aZ")
+        // The server now states a longer sound stream than the answer did.
+        fake.media.update { $0[140] = samples.audio + Data(count: 100) }
+        await #expect(throws: DownloadError.streamChanged) { try await engine.download(video, quality: video.qualities[0]) }
         #expect(await library.allVideos().isEmpty)
     }
 
@@ -322,8 +350,8 @@ import Testing
         _ = try folder(unreadable.uuidString.lowercased())
         let pendingFolder = try folder(pending.uuidString.lowercased())
         try encoder.encode(job(pending)).write(to: pendingFolder.appendingPathComponent("job.json"))
-        try Data(count: Int(segmentSize)).write(to: pendingFolder.appendingPathComponent("single-000000.part"))
-        try Data(count: 10).write(to: pendingFolder.appendingPathComponent("single-000001.part"))
+        try Data(count: Int(segmentSize)).write(to: pendingFolder.appendingPathComponent("single-0-1023.part"))
+        try Data(count: 10).write(to: pendingFolder.appendingPathComponent("single-1024-2047.part"))
         try Data(#"{"version":99}"#.utf8).write(to: folder(newer.uuidString.lowercased()).appendingPathComponent("job.json"))
         _ = try folder("Notes")
 

@@ -20,6 +20,10 @@ public enum DownloadError: LocalizedError, Equatable, Sendable {
     case network(code: Int)
     case notEnoughSpace(needed: Int64, available: Int64)
     case couldNotCombine(detail: String)
+    /// The stream being downloaded changed on YouTube, so the parts already downloaded don't fit.
+    case streamChanged
+    case alreadyDownloading
+    case downloadNotFound
     /// YouTube answered in a way this version of Trice doesn't understand. Nothing is retried in
     /// another way: the fix is an update to Trice.
     case extractionChanged(detail: String)
@@ -63,6 +67,12 @@ public enum DownloadError: LocalizedError, Equatable, Sendable {
                 + "\(Self.size(available)) is free."
         case .couldNotCombine:
             "The downloaded picture and sound couldn't be combined into one video."
+        case .streamChanged:
+            "This video changed on YouTube while it was downloading. Remove the download and start it again."
+        case .alreadyDownloading:
+            "This video is already downloading."
+        case .downloadNotFound:
+            "This download can't be continued. Remove it and download the video again."
         case .extractionChanged:
             "YouTube changed how it delivers videos, so this version of Trice can't download them. "
                 + "An update to Trice is needed."

@@ -42,8 +42,9 @@ import Testing
         #expect(try Fixture.verdict("player-payment", videoID: "Paid_Film_0").refusal == .drmProtected)
         #expect(try Fixture.verdict("player-premium", videoID: "Premium_Mx0").refusal == .drmProtected)
 
-        // One protected stream in an otherwise ordinary answer is enough to refuse the video.
-        for mark in ["drmFamilies", "licenseInfos", "drmParams"] {
+        // One protected stream in an otherwise ordinary answer is enough to refuse the video,
+        // whatever the type of the field that says so.
+        for mark in ["drmFamilies", "licenseInfos", "drmParams", "licenseObject", "drmParamsList", "nested", "otherLicense"] {
             var object = try Fixture.object("player-ok")
             var streaming = try #require(object["streamingData"] as? [String: Any])
             switch mark {
@@ -53,6 +54,16 @@ import Testing
                 streaming["adaptiveFormats"] = adaptive
             case "licenseInfos":
                 streaming["licenseInfos"] = [["drmFamily": "FAIRPLAY", "url": "https://example.invalid/fps"]]
+            case "licenseObject":
+                streaming["licenseInfos"] = ["widevine": "https://example.invalid/wv"]
+            case "drmParamsList":
+                streaming["drmParams"] = ["FIXTURE"]
+            case "nested":
+                var adaptive = try #require(streaming["adaptiveFormats"] as? [[String: Any]])
+                adaptive[0]["protection"] = ["drmTrackType": "DRM_TRACK_TYPE_HD"]
+                streaming["adaptiveFormats"] = adaptive
+            case "otherLicense":
+                streaming["playreadyLicenseUrl"] = "https://example.invalid/pr"
             default:
                 streaming["drmParams"] = "FIXTURE"
             }
@@ -61,6 +72,15 @@ import Testing
             let verdict = PlayerAnswer.read(data, videoID: Fixture.okVideo, client: .visionOS, receivedAt: Date())
             #expect(verdict.refusal == .drmProtected, "\(mark)")
         }
+        // Fields that say there is no DRM, or are empty, are not a sign of it.
+        var object = try Fixture.object("player-ok")
+        var streaming = try #require(object["streamingData"] as? [String: Any])
+        streaming["drmFree"] = false
+        streaming["licenseInfos"] = []
+        object["streamingData"] = streaming
+        let clear = PlayerAnswer.read(try JSONSerialization.data(withJSONObject: object), videoID: Fixture.okVideo,
+                                      client: .visionOS, receivedAt: Date())
+        #expect(clear.refusal == nil)
     }
 
     @Test func everyGateIsFinal() throws {
@@ -81,11 +101,43 @@ import Testing
         }
     }
 
-    @Test func refusalsWithoutAGeneralReasonMayBeAskedOfAnotherClient() throws {
+    @Test func onlyARefusalWithoutAReasonMayBeAskedOfAnotherClient() throws {
         #expect(try Fixture.verdict("player-kids-visionos", videoID: Fixture.kidsVideo).clientRefusal
             == .unavailable(reason: "Video unavailable"))
-        #expect(try Fixture.verdict("player-removed", videoID: "Removed_000").clientRefusal
+        #expect(try Fixture.verdict("player-removed", videoID: "Removed_000").refusal
             == .unavailable(reason: "This video has been removed by the uploader"))
+        func verdict(_ playability: String) -> PlayerVerdict {
+            PlayerAnswer.read(Data(#"{"playabilityStatus":\#(playability)}"#.utf8), videoID: "Abc_def-123",
+                              client: .visionOS, receivedAt: Date())
+        }
+        #expect(verdict(#"{"status":"UNPLAYABLE","reason":"The following content is not available on this app.","messages":["Watch this content on the latest version of YouTube."]}"#)
+            .clientRefusal == .unavailable(reason: "The following content is not available on this app."))
+        #expect(verdict(#"{"status":"ERROR"}"#).clientRefusal == .unavailable(reason: nil))
+        // Any further reason is final, and so is any gate, however it is worded.
+        #expect(verdict(#"{"status":"UNPLAYABLE","reason":"Video unavailable","messages":["This video has been removed for violating YouTube's Terms of Service."]}"#)
+            .refusal == .unavailable(reason: "Video unavailable"))
+        #expect(verdict(#"{"status":"UNPLAYABLE","reason":"Sign in to view this video."}"#).refusal == .signInRequired)
+        #expect(verdict(#"{"status":"ERROR","reason":"You must be signed in to watch this."}"#).refusal == .signInRequired)
+    }
+
+    @Test func answersThatPlayButMarkTheVideoForAdultsAreRefused() throws {
+        for mark in ["isFamilySafe", "desktopLegacyAgeGateReason"] {
+            var object = try Fixture.object("player-ok")
+            if mark == "isFamilySafe" {
+                var microformat = try #require(object["microformat"] as? [String: Any])
+                var renderer = try #require(microformat["playerMicroformatRenderer"] as? [String: Any])
+                renderer["isFamilySafe"] = false
+                microformat["playerMicroformatRenderer"] = renderer
+                object["microformat"] = microformat
+            } else {
+                var playability = try #require(object["playabilityStatus"] as? [String: Any])
+                playability["desktopLegacyAgeGateReason"] = 1
+                object["playabilityStatus"] = playability
+            }
+            let data = try JSONSerialization.data(withJSONObject: object)
+            #expect(PlayerAnswer.read(data, videoID: Fixture.okVideo, client: .visionOS, receivedAt: Date()).refusal
+                == .ageRestricted, "\(mark)")
+        }
     }
 
     @Test func moreStatusesAndReasons() {

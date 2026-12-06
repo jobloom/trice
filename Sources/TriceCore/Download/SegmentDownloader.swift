@@ -16,30 +16,35 @@ struct Segment: Sendable, Hashable {
     let role: StreamRole
     let index: Int
     let range: ClosedRange<Int64>
+    /// The whole stream's length, which the server's `Content-Range` must state.
+    let streamLength: Int64
 
     var length: Int64 { range.upperBound - range.lowerBound + 1 }
-    var fileName: String { "\(role.rawValue)-\(String(format: "%06d", index)).part" }
+    /// Named by its byte range, so a file is never taken for another range of the stream.
+    var fileName: String { "\(role.rawValue)-\(range.lowerBound)-\(range.upperBound).part" }
 
     /// Travels with the task, so a task that finishes after Trice was suspended or relaunched can
     /// still be filed into its download's folder.
     var taskDescription: String {
-        "\(job.uuidString.lowercased())/\(role.rawValue)/\(index)/\(range.lowerBound)-\(range.upperBound)"
+        "\(job.uuidString.lowercased())/\(role.rawValue)/\(index)/\(range.lowerBound)-\(range.upperBound)/\(streamLength)"
     }
 
-    init(job: UUID, role: StreamRole, index: Int, range: ClosedRange<Int64>) {
+    init(job: UUID, role: StreamRole, index: Int, range: ClosedRange<Int64>, streamLength: Int64) {
         self.job = job
         self.role = role
         self.index = index
         self.range = range
+        self.streamLength = streamLength
     }
 
     init?(taskDescription: String) {
-        let parts = taskDescription.split(separator: "/").map(String.init)
-        guard parts.count == 4, let job = UUID(uuidString: parts[0]), job.uuidString.lowercased() == parts[0],
-              let role = StreamRole(rawValue: parts[1]), let index = Int(parts[2]), index >= 0 else { return nil }
+        let parts = taskDescription.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 5, let job = UUID(uuidString: parts[0]), job.uuidString.lowercased() == parts[0],
+              let role = StreamRole(rawValue: parts[1]), let index = Int(parts[2]), index >= 0,
+              let streamLength = Int64(parts[4]) else { return nil }
         let bounds = parts[3].split(separator: "-").compactMap { Int64($0) }
-        guard bounds.count == 2, bounds[0] >= 0, bounds[0] <= bounds[1] else { return nil }
-        self.init(job: job, role: role, index: index, range: bounds[0]...bounds[1])
+        guard bounds.count == 2, bounds[0] >= 0, bounds[0] <= bounds[1], bounds[1] < streamLength else { return nil }
+        self.init(job: job, role: role, index: index, range: bounds[0]...bounds[1], streamLength: streamLength)
     }
 
     /// The segments of a stream of `length` bytes.
@@ -49,7 +54,7 @@ struct Segment: Sendable, Hashable {
         var start: Int64 = 0
         while start < length {
             let end = min(start + segmentSize, length) - 1
-            segments.append(Segment(job: job, role: role, index: segments.count, range: start...end))
+            segments.append(Segment(job: job, role: role, index: segments.count, range: start...end, streamLength: length))
             start = end + 1
         }
         return segments
@@ -62,6 +67,8 @@ enum SegmentFailure: Error, Sendable, Equatable {
     case notFound
     /// The server did not send the bytes that were asked for.
     case wrongRange
+    /// The server states another length for the stream than when the download started.
+    case changed
     case rateLimited
     case server(status: Int)
     case network(code: Int)
@@ -75,12 +82,16 @@ final class SegmentDownloader: NSObject, URLSessionDownloadDelegate, @unchecked 
     let root: URL
     private let lock = NSLock()
     private var session: URLSession?
-    private var waiters: [String: [CheckedContinuation<Void, any Error>]] = [:]
+    /// The running task for each segment, by task description.
     private var tasks: [String: URLSessionDownloadTask] = [:]
+    /// Everything below is kept by task identifier, so a finished task can never answer for a
+    /// newer task of the same segment.
+    private var waiters: [Int: [CheckedContinuation<Void, any Error>]] = [:]
     private var outcomes: [Int: Result<Void, SegmentFailure>] = [:]
-    private var written: [String: Int64] = [:]
+    private var written: [Int: (job: UUID, bytes: Int64)] = [:]
     private var observers: [UUID: @Sendable () -> Void] = [:]
     private var eventsFinished: (@Sendable () -> Void)?
+    private var eventsFinishedBeforeHandler = false
     private var restored = false
 
     init(root: URL, configuration: URLSessionConfiguration) {
@@ -92,18 +103,35 @@ final class SegmentDownloader: NSObject, URLSessionDownloadDelegate, @unchecked 
         session = URLSession(configuration: configuration, delegate: self, delegateQueue: queue)
     }
 
-    /// Adopts tasks a background session kept running while Trice was not, so they are joined
-    /// instead of being requested twice.
+    /// Adopts the tasks a background session kept running while Trice was not, so they are joined
+    /// instead of being requested twice, and cancels those whose download no longer exists.
     func restoreRunningTasks() async {
         guard let session, !lock.withLock({ restored }) else { return }
-        let running = await session.allTasks
+        let all = await session.allTasks
+        var orphans: [URLSessionTask] = []
+        var suspended: [URLSessionTask] = []
         lock.withLock {
+            guard !restored else { return }
             restored = true
-            for case let task as URLSessionDownloadTask in running {
-                guard let key = task.taskDescription, Segment(taskDescription: key) != nil, tasks[key] == nil else { continue }
+            for case let task as URLSessionDownloadTask in all {
+                // A task that already finished is about to report it; it must not be joined.
+                guard task.state == .running || task.state == .suspended,
+                      let key = task.taskDescription, let segment = Segment(taskDescription: key) else { continue }
+                guard FileManager.default.fileExists(atPath: folder(for: segment.job).path) else {
+                    orphans.append(task)
+                    continue
+                }
+                // A segment already requested again in this launch: the older copy is not needed.
+                guard tasks[key] == nil else {
+                    orphans.append(task)
+                    continue
+                }
                 tasks[key] = task
+                if task.state == .suspended { suspended.append(task) }
             }
         }
+        orphans.forEach { $0.cancel() }
+        suspended.forEach { $0.resume() }
     }
 
     /// Downloads one segment into its download's folder. Throws `SegmentFailure`, or
@@ -112,13 +140,15 @@ final class SegmentDownloader: NSObject, URLSessionDownloadDelegate, @unchecked 
         let key = segment.taskDescription
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-                let started: URLSessionDownloadTask? = lock.withLock {
+                let (created, joined): (URLSessionDownloadTask?, URLSessionDownloadTask?) = lock.withLock {
                     guard let session else {
                         continuation.resume(throwing: CancellationError())
-                        return nil
+                        return (nil, nil)
                     }
-                    waiters[key, default: []].append(continuation)
-                    if tasks[key] != nil { return nil }
+                    if let running = tasks[key], running.state == .running || running.state == .suspended {
+                        waiters[running.taskIdentifier, default: []].append(continuation)
+                        return (nil, running)
+                    }
                     var request = URLRequest(url: url, timeoutInterval: 60)
                     request.setValue("bytes=\(segment.range.lowerBound)-\(segment.range.upperBound)",
                                      forHTTPHeaderField: "Range")
@@ -127,11 +157,12 @@ final class SegmentDownloader: NSObject, URLSessionDownloadDelegate, @unchecked 
                     let task = session.downloadTask(with: request)
                     task.taskDescription = key
                     tasks[key] = task
-                    return task
+                    waiters[task.taskIdentifier, default: []].append(continuation)
+                    return (task, nil)
                 }
-                started?.resume()
-                // A cancellation that arrived before the task existed found nothing to cancel.
-                if Task.isCancelled { started?.cancel() }
+                created?.resume()
+                // A cancellation that arrived before the task was known found nothing to cancel.
+                if Task.isCancelled { (created ?? joined)?.cancel() }
             }
         } onCancel: {
             lock.withLock { tasks[key] }?.cancel()
@@ -140,23 +171,37 @@ final class SegmentDownloader: NSObject, URLSessionDownloadDelegate, @unchecked 
 
     /// Bytes received so far by the unfinished segments of one download.
     func bytesInFlight(job: UUID) -> Int64 {
-        let prefix = job.uuidString.lowercased() + "/"
-        return lock.withLock { written.filter { $0.key.hasPrefix(prefix) }.values.reduce(0, +) }
+        lock.withLock { written.values.filter { $0.job == job }.reduce(0) { $0 + $1.bytes } }
     }
 
     func observe(job: UUID, _ observer: (@Sendable () -> Void)?) {
         lock.withLock { observers[job] = observer }
     }
 
-    /// Cancels every running segment of one download; finished segments stay.
-    func cancel(job: UUID) {
+    /// Cancels every running segment of one download, including tasks a background session kept
+    /// from before a relaunch; finished segments stay.
+    func cancel(job: UUID) async {
         let prefix = job.uuidString.lowercased() + "/"
-        lock.withLock { tasks.filter { $0.key.hasPrefix(prefix) }.map(\.value) }.forEach { $0.cancel() }
+        let (known, session) = lock.withLock { (tasks.filter { $0.key.hasPrefix(prefix) }.map(\.value), self.session) }
+        known.forEach { $0.cancel() }
+        guard let session else { return }
+        for task in await session.allTasks where task.taskDescription?.hasPrefix(prefix) == true {
+            task.cancel()
+        }
     }
 
     /// Hands over the completion handler iOS passes when it wakes Trice for finished transfers.
+    /// If the session already delivered everything, the handler is called right away.
     func setEventsFinishedHandler(_ handler: @escaping @Sendable () -> Void) {
-        lock.withLock { eventsFinished = handler }
+        let callNow: Bool = lock.withLock {
+            if eventsFinishedBeforeHandler {
+                eventsFinishedBeforeHandler = false
+                return true
+            }
+            eventsFinished = handler
+            return false
+        }
+        if callNow { DispatchQueue.main.async { handler() } }
     }
 
     func invalidate() {
@@ -165,6 +210,10 @@ final class SegmentDownloader: NSObject, URLSessionDownloadDelegate, @unchecked 
             session = nil
             return current
         }?.invalidateAndCancel()
+    }
+
+    private func folder(for job: UUID) -> URL {
+        root.appendingPathComponent(job.uuidString.lowercased(), isDirectory: true)
     }
 
     // MARK: URLSessionDownloadDelegate
@@ -179,7 +228,7 @@ final class SegmentDownloader: NSObject, URLSessionDownloadDelegate, @unchecked 
                     totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
         guard let key = downloadTask.taskDescription, let segment = Segment(taskDescription: key) else { return }
         let observer = lock.withLock {
-            written[key] = min(totalBytesWritten, segment.length)
+            written[downloadTask.taskIdentifier] = (segment.job, min(totalBytesWritten, segment.length))
             return observers[segment.job]
         }
         observer?()
@@ -189,9 +238,8 @@ final class SegmentDownloader: NSObject, URLSessionDownloadDelegate, @unchecked 
         guard let key = task.taskDescription else { return }
         let (continuations, outcome, observer) = lock.withLock {
             if tasks[key] === task { tasks[key] = nil }
-            written[key] = nil
-            let job = Segment(taskDescription: key)?.job
-            return (waiters.removeValue(forKey: key) ?? [], outcomes.removeValue(forKey: task.taskIdentifier),
+            let job = written.removeValue(forKey: task.taskIdentifier)?.job ?? Segment(taskDescription: key)?.job
+            return (waiters.removeValue(forKey: task.taskIdentifier) ?? [], outcomes.removeValue(forKey: task.taskIdentifier),
                     job.flatMap { observers[$0] })
         }
         let result: Result<Void, any Error>
@@ -208,15 +256,20 @@ final class SegmentDownloader: NSObject, URLSessionDownloadDelegate, @unchecked 
     }
 
     func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
-        let handler = lock.withLock {
-            defer { eventsFinished = nil }
-            return eventsFinished
+        let handler: (@Sendable () -> Void)? = lock.withLock {
+            guard let handler = eventsFinished else {
+                eventsFinishedBeforeHandler = true
+                return nil
+            }
+            eventsFinished = nil
+            return handler
         }
         if let handler { DispatchQueue.main.async { handler() } }
     }
 
-    /// Checks that the server sent exactly the requested bytes and moves them into place. Runs
-    /// before the delegate method returns, as the system deletes `location` afterwards.
+    /// Checks that the server sent exactly the requested bytes of a stream of the expected length
+    /// and moves them into place. Runs before the delegate method returns, as the system deletes
+    /// `location` afterwards.
     private func file(_ location: URL, as segment: Segment, response: URLResponse?) -> Result<Void, SegmentFailure> {
         guard let http = response as? HTTPURLResponse else { return .failure(.network(code: URLError.Code.badServerResponse.rawValue)) }
         switch http.statusCode {
@@ -229,13 +282,14 @@ final class SegmentDownloader: NSObject, URLSessionDownloadDelegate, @unchecked 
         }
         if http.statusCode == 206 {
             guard let header = http.value(forHTTPHeaderField: "Content-Range"),
-                  Self.contentRange(header) == segment.range else { return .failure(.wrongRange) }
-        } else if segment.range.lowerBound != 0 {
+                  let stated = Self.contentRange(header), stated.range == segment.range else { return .failure(.wrongRange) }
+            if let total = stated.total, total != segment.streamLength { return .failure(.changed) }
+        } else if segment.range != 0...(segment.streamLength - 1) {
             // A 200 carries the whole file, which is only right for a single-segment stream.
             return .failure(.wrongRange)
         }
         guard VideoLibrary.fileSize(location) == segment.length else { return .failure(.wrongRange) }
-        let folder = root.appendingPathComponent(segment.job.uuidString.lowercased(), isDirectory: true)
+        let folder = folder(for: segment.job)
         // The download was discarded while this segment was on its way.
         guard FileManager.default.fileExists(atPath: folder.path) else { return .failure(.disk) }
         let destination = folder.appendingPathComponent(segment.fileName)
@@ -244,13 +298,14 @@ final class SegmentDownloader: NSObject, URLSessionDownloadDelegate, @unchecked 
         return .success(())
     }
 
-    /// The byte range in `bytes 100-199/1000`.
-    static func contentRange(_ header: String) -> ClosedRange<Int64>? {
+    /// The byte range and total length in `bytes 100-199/1000`; the total is nil when it is `*`.
+    static func contentRange(_ header: String) -> (range: ClosedRange<Int64>, total: Int64?)? {
         let value = header.trimmingCharacters(in: .whitespaces)
         guard value.lowercased().hasPrefix("bytes ") else { return nil }
-        let span = value.dropFirst(6).split(separator: "/").first ?? ""
-        let bounds = span.split(separator: "-").compactMap { Int64($0.trimmingCharacters(in: .whitespaces)) }
+        let parts = value.dropFirst(6).split(separator: "/", omittingEmptySubsequences: false)
+        let bounds = (parts.first ?? "").split(separator: "-").compactMap { Int64($0.trimmingCharacters(in: .whitespaces)) }
         guard bounds.count == 2, bounds[0] <= bounds[1] else { return nil }
-        return bounds[0]...bounds[1]
+        let total = parts.count == 2 ? Int64(parts[1].trimmingCharacters(in: .whitespaces)) : nil
+        return (bounds[0]...bounds[1], total)
     }
 }

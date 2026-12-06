@@ -102,8 +102,8 @@ struct PlayerAnswer: Sendable {
 enum PlayerVerdict: Sendable {
     case playable(PlayerAnswer)
     case refused(DownloadError)
-    /// Refused without a reason that applies to every client, as happens with "made for kids"
-    /// videos on the visionOS client. Another client may serve the video.
+    /// Refused without giving any reason, as the visionOS client is refused "made for kids"
+    /// videos. Only this lets another client be asked.
     case clientRefused(DownloadError)
 }
 
@@ -132,7 +132,11 @@ extension PlayerAnswer {
             || says("confirm your age", "age-restricted", "inappropriate")
         switch status {
         case "OK":
-            break
+            // An answer that plays but marks the video as for adults only is still refused.
+            if playability?["desktopLegacyAgeGateReason"] != nil
+                || json["microformat"]?["playerMicroformatRenderer"]?["isFamilySafe"]?.bool == false {
+                return .refused(.ageRestricted)
+            }
         case "LOGIN_REQUIRED":
             if says("not a bot") || errorScreen?["playerCaptchaViewModel"] != nil { return .refused(.botCheck) }
             if says("private") { return .refused(.privateVideo) }
@@ -151,8 +155,15 @@ extension PlayerAnswer {
             if ageGated { return .refused(.ageRestricted) }
             if says("members-only", "join this channel") { return .refused(.membersOnly) }
             if says("not a bot") || errorScreen?["playerCaptchaViewModel"] != nil { return .refused(.botCheck) }
+            if says("sign in", "signed in", "log in") { return .refused(.signInRequired) }
             if says("try again later") { return .refused(.rateLimited) }
             if says("live event", "premieres in", "premiere will begin") { return .refused(.liveStream) }
+            // Any reason beyond "unavailable" is final; only a refusal that says nothing more may be
+            // asked of another client.
+            let bare = texts.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " .")) }
+            guard bare.allSatisfy(refusalsWithoutReason.contains) else {
+                return .refused(.unavailable(reason: reasons.first))
+            }
             return .clientRefused(.unavailable(reason: reasons.first))
         default:
             return .refused(.extractionChanged(detail: "Unknown playability status \(status ?? "(none)")."))
@@ -198,18 +209,43 @@ extension PlayerAnswer {
             expiresAt: receivedAt.addingTimeInterval(expiresIn)))
     }
 
-    /// Any sign of DRM anywhere in the streaming data: a license server, DRM parameters or a stream
-    /// that names a DRM system. One protected stream is enough to refuse the whole video.
+    /// What YouTube says when it refuses one client without a reason, lower-cased and without the
+    /// final full stop.
+    static let refusalsWithoutReason: Set<String> = [
+        "video unavailable", "this video is unavailable", "this video isn't available", "this video is not available",
+        "this video is unavailable on this device", "this video isn't available on this device",
+        "the following content is not available on this app",
+        "watch this content on the latest version of youtube",
+    ]
+
+    /// Any sign of DRM anywhere in the streaming data: a license server, DRM parameters, a stream
+    /// that names a DRM system, or any other field about DRM or licenses that is set, whatever its
+    /// type. One protected stream is enough to refuse the whole video.
     static func isProtected(_ streaming: JSONValue?) -> Bool {
         guard let streaming else { return false }
-        if let licenses = streaming["licenseInfos"]?.array, !licenses.isEmpty { return true }
-        if let params = streaming["drmParams"]?.string, !params.isEmpty { return true }
-        if let types = streaming["initialAuthorizedDrmTrackTypes"]?.array, !types.isEmpty { return true }
-        let entries = (streaming["formats"]?.array ?? []) + (streaming["adaptiveFormats"]?.array ?? [])
-        return entries.contains { entry in
-            if let families = entry["drmFamilies"]?.array, !families.isEmpty { return true }
-            return entry["drmFamily"] != nil || entry["drmTrackType"] != nil
+        func isSet(_ value: JSONValue) -> Bool {
+            switch value {
+            case .null, .bool(false): false
+            case let .string(text): !text.isEmpty
+            case let .array(items): !items.isEmpty
+            case let .object(members): !members.isEmpty
+            default: true
+            }
         }
+        func scan(_ value: JSONValue) -> Bool {
+            switch value {
+            case let .object(members):
+                members.contains { key, member in
+                    let name = key.lowercased()
+                    return ((name.contains("drm") || name.contains("license")) && isSet(member)) || scan(member)
+                }
+            case let .array(items):
+                items.contains(where: scan)
+            default:
+                false
+            }
+        }
+        return scan(streaming)
     }
 
     /// Everything YouTube says about why a video can't play, most specific first.

@@ -109,6 +109,9 @@ public actor DownloadEngine {
         VideoLibrary.excludeFromBackup(directory)
         api = URLSession(configuration: options.apiConfiguration())
         downloader = SegmentDownloader(root: directory, configuration: options.mediaConfiguration(sessionIdentifier))
+        // Adopts what a background session kept running while Trice was not, and stops transfers
+        // of downloads that were discarded.
+        Task { [downloader] in await downloader.restoreRunningTasks() }
     }
 
     /// Passes on the completion handler iOS gives `application(_:handleEventsForBackgroundURLSession:
@@ -134,22 +137,30 @@ public actor DownloadEngine {
     public func download(_ video: YouTubeVideo, quality: DownloadQuality,
                          progress: @escaping @Sendable (DownloadProgress) -> Void = { _ in }) async throws -> Video {
         guard options.noticeAccepted() else { throw DownloadError.noticeNotAccepted }
+        guard !library.health.isReadOnly else { throw LibraryError.newerLibrary }
         guard video.qualities.contains(quality) else { throw DownloadError.noPlayableFormat }
+        var answer = video.answer
+        if answer.expiresAt.timeIntervalSince(options.now()) < 600 {
+            answer = try await playerAnswer(videoID: video.videoID, preferring: answer.client.name)
+        }
         let parts = [(quality.audio == nil ? StreamRole.single : .video, quality.video)]
             + (quality.audio.map { [(StreamRole.audio, $0)] } ?? [])
         var streams: [DownloadJob.Stream] = []
-        for (role, format) in parts {
+        for (role, chosen) in parts {
+            guard let format = answer.formats.first(where: { $0.itag == chosen.itag && $0.audioTrack?.id == chosen.audioTrack?.id }) else {
+                throw DownloadError.streamChanged
+            }
             var length = format.contentLength ?? 0
-            if length == 0 { length = try await probeLength(format.url, userAgent: video.answer.client.userAgent) }
+            if length == 0 { length = try await probeLength(format.url, userAgent: answer.client.userAgent) }
             streams.append(DownloadJob.Stream(role: role, itag: format.itag, contentLength: length,
                                               audioTrackID: format.audioTrack?.id))
         }
-        let job = DownloadJob(id: UUID(), videoID: video.videoID, title: video.title, client: video.answer.client.name,
+        let job = DownloadJob(id: UUID(), videoID: video.videoID, title: video.title, client: answer.client.name,
                               qualityLabel: quality.label, createdAt: options.now(), streams: streams)
         try checkSpace(for: job)
         try FileManager.default.createDirectory(at: folder(for: job.id), withIntermediateDirectories: false)
         try save(job)
-        return try await run(job, answer: video.answer, progress: progress)
+        return try await run(job, answer: answer, progress: progress)
     }
 
     /// Downloads that stopped before reaching the library, oldest first. Finished leftovers and
@@ -162,11 +173,15 @@ public actor DownloadEngine {
             guard let id = UUID(uuidString: name), id.uuidString.lowercased() == name, !running.contains(id) else { continue }
             let folder = folder(for: id)
             guard let job = loadJob(id) else {
-                if !hasNewerRecord(id) { try? FileManager.default.removeItem(at: folder) }
+                if !hasNewerRecord(id) {
+                    try? FileManager.default.removeItem(at: folder)
+                    await downloader.cancel(job: id)
+                }
                 continue
             }
             if let staged = job.stagedID, inLibrary.contains(staged) {
                 try? FileManager.default.removeItem(at: folder)
+                await downloader.cancel(job: id)
                 continue
             }
             found.append(InterruptedDownload(
@@ -181,17 +196,17 @@ public actor DownloadEngine {
     public func resume(_ interrupted: InterruptedDownload,
                        progress: @escaping @Sendable (DownloadProgress) -> Void = { _ in }) async throws -> Video {
         guard options.noticeAccepted() else { throw DownloadError.noticeNotAccepted }
-        guard let job = loadJob(interrupted.id) else {
-            throw DownloadError.extractionChanged(detail: "The download's record is missing or unreadable.")
-        }
+        guard !library.health.isReadOnly else { throw LibraryError.newerLibrary }
+        guard let job = loadJob(interrupted.id) else { throw DownloadError.downloadNotFound }
         return try await run(job, answer: nil, progress: progress)
     }
 
-    /// Deletes an interrupted download and everything it downloaded. Does nothing while it runs.
-    public func discard(_ interrupted: InterruptedDownload) {
+    /// Deletes an interrupted download and everything it downloaded, and stops any of its transfers
+    /// a background session still runs. Does nothing while it runs here; cancel it first.
+    public func discard(_ interrupted: InterruptedDownload) async {
         guard !running.contains(interrupted.id) else { return }
-        downloader.cancel(job: interrupted.id)
         try? FileManager.default.removeItem(at: folder(for: interrupted.id))
+        await downloader.cancel(job: interrupted.id)
     }
 
     // MARK: Steps
@@ -199,9 +214,7 @@ public actor DownloadEngine {
     /// Runs the steps a job still needs, skipping those already done: transfer, join, combine, import.
     private func run(_ job: DownloadJob, answer: PlayerAnswer?,
                      progress: @escaping @Sendable (DownloadProgress) -> Void) async throws -> Video {
-        guard running.insert(job.id).inserted else {
-            throw DownloadError.extractionChanged(detail: "This download is already running.")
-        }
+        guard running.insert(job.id).inserted else { throw DownloadError.alreadyDownloading }
         defer { running.remove(job.id) }
         let folder = folder(for: job.id)
         if let staged = job.stagedID, let video = await library.allVideos().first(where: { $0.id == staged }) {
@@ -225,7 +238,7 @@ public actor DownloadEngine {
                     current = try await playerAnswer(videoID: job.videoID, preferring: job.client)
                 }
                 try await transfer(job, streams: pending, answer: current!, reporter: reporter)
-                for stream in pending { try join(stream, of: job) }
+                for stream in pending { try await join(stream, of: job) }
             }
             reporter.setPhase(.combining)
             output = try await combine(job)
@@ -281,6 +294,8 @@ public actor DownloadEngine {
                 throw DownloadError.unavailable(reason: nil)
             case .wrongRange:
                 throw DownloadError.extractionChanged(detail: "YouTube sent other bytes than were asked for.")
+            case .changed:
+                throw DownloadError.streamChanged
             case .disk:
                 try checkSpace(for: job)
                 throw CocoaError(.fileWriteUnknown)
@@ -303,7 +318,8 @@ public actor DownloadEngine {
     /// Final failures first: a refused address is handled before a retry for a network error.
     private static func severity(_ failure: SegmentFailure) -> Int {
         switch failure {
-        case .disk: 6
+        case .disk: 7
+        case .changed: 6
         case .wrongRange: 5
         case .notFound: 4
         case .refused: 3
@@ -355,19 +371,18 @@ public actor DownloadEngine {
         var sources: [StreamRole: URL] = [:]
         for stream in streams {
             guard let format = answer.formats.first(where: { $0.itag == stream.itag && $0.audioTrack?.id == stream.audioTrackID }) else {
-                throw DownloadError.extractionChanged(detail: "YouTube no longer offers the chosen stream (itag \(stream.itag)).")
+                throw DownloadError.streamChanged
             }
-            if let length = format.contentLength, length != stream.contentLength {
-                throw DownloadError.extractionChanged(detail: "The chosen stream changed on YouTube; download it again.")
-            }
+            if let length = format.contentLength, length != stream.contentLength { throw DownloadError.streamChanged }
             sources[stream.role] = format.url
         }
         return sources
     }
 
-    /// Joins a stream's segments into one file. The segments are deleted only once the whole file
-    /// is written, so an interruption here loses nothing.
-    private nonisolated func join(_ stream: DownloadJob.Stream, of job: DownloadJob) throws {
+    /// Joins a stream's segments into one file, away from the actor. The segments are deleted only
+    /// once the whole file is written, so an interruption or a cancel here loses nothing.
+    @concurrent
+    private nonisolated func join(_ stream: DownloadJob.Stream, of job: DownloadJob) async throws {
         let folder = folder(for: job.id)
         let target = folder.appendingPathComponent(stream.fileName)
         let partial = folder.appendingPathComponent(stream.fileName + ".joining")
@@ -381,6 +396,7 @@ public actor DownloadEngine {
                 let input = try FileHandle(forReadingFrom: folder.appendingPathComponent(segment.fileName))
                 defer { try? input.close() }
                 while let chunk = try input.read(upToCount: 4 * 1024 * 1024), !chunk.isEmpty {
+                    try Task.checkCancellation()
                     try output.write(contentsOf: chunk)
                 }
             }
