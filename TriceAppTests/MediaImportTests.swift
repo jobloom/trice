@@ -42,8 +42,8 @@ final class MediaImportTests: XCTestCase {
         let reopened = LibraryModel(directory: directory)
         await reopened.load()
         XCTAssertEqual(try XCTUnwrap(reopened.videos.first).position, 0.5, accuracy: 0.05)
-        let renamed = await reopened.rename(video, to: "Renamed video")
-        XCTAssertTrue(renamed)
+        let renameError = await reopened.rename(video, to: "Renamed video")
+        XCTAssertNil(renameError)
         XCTAssertEqual(reopened.videos.first?.title, "Renamed video")
 
         let invalid = root.appendingPathComponent("Broken.mp4")

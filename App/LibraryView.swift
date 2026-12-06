@@ -83,7 +83,8 @@ struct LibraryView: View {
                             }
                             .swipeActions {
                                 if !model.isReadOnly {
-                                    Button("Remove", role: .destructive) { removing = video }
+                                    // Not .destructive: that role animates the row away before Remove is confirmed.
+                                    Button("Remove", systemImage: "trash") { removing = video }.tint(.red)
                                 }
                             }
                             .accessibilityHint(isMissing ? "Not on this device. Open it to re-import or remove it."
@@ -254,6 +255,8 @@ private struct RenameVideo: View {
     @ObservedObject var model: LibraryModel
     @Environment(\.dismiss) private var dismiss
     @State private var title: String
+    /// Shown in the sheet: an alert from the library screen cannot appear over it.
+    @State private var error: String?
 
     init(video: Video, model: LibraryModel) {
         self.video = video
@@ -263,12 +266,20 @@ private struct RenameVideo: View {
 
     var body: some View {
         NavigationStack {
-            Form { TextField("Video name", text: $title) }
+            Form {
+                TextField("Video name", text: $title)
+                if let error { Text(error).font(.footnote).foregroundStyle(.red) }
+            }
                 .navigationTitle("Rename video")
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Save") { Task { if await model.rename(video, to: title) { dismiss() } } }
+                        Button("Save") {
+                            Task {
+                                error = await model.rename(video, to: title)
+                                if error == nil { dismiss() }
+                            }
+                        }
                             .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || title.count > 200)
                     }
                 }

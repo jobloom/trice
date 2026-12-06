@@ -114,17 +114,22 @@ final class LibraryModel: ObservableObject {
         if !failures.isEmpty { problem = failures.joined(separator: "\n\n") }
     }
 
-    func rename(_ video: Video, to title: String) async -> Bool {
+    /// Returns a message to show next to the name field, or nil once the name is saved.
+    func rename(_ video: Video, to title: String) async -> String? {
         do {
             try await library?.rename(video.id, to: title)
             await refresh()
-            return true
-        } catch { problem = error.localizedDescription; return false }
+            return nil
+        } catch { return error.localizedDescription }
     }
 
     func remove(_ video: Video) async {
-        do { try await library?.remove(video.id); await refresh() }
-        catch { problem = error.localizedDescription }
+        do {
+            try await library?.remove(video.id)
+            // Otherwise an iPhone stays on an empty page for the removed video.
+            if selected == video.id { selected = nil }
+            await refresh()
+        } catch { problem = error.localizedDescription }
     }
 
     func saveProgress(_ video: Video, seconds: Double) async { await saveProgress(id: video.id, seconds: seconds) }
