@@ -64,3 +64,43 @@ jobs:
           name: test-results-${{ matrix.device }}
           path: TestResults.xcresult
           if-no-files-found: ignore
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build and test the Mac app
+        run: |
+          xcodebuild -version
+          xcodebuild test -project Trice.xcodeproj -scheme TriceMac -destination 'platform=macOS' \
+            -parallel-testing-enabled NO -resultBundlePath TestResults
+      - name: Build a universal Release app and check its signature and version
+        run: |
+          set -euo pipefail
+          xcodebuild build -project Trice.xcodeproj -scheme TriceMac -configuration Release \
+            -destination 'generic/platform=macOS' -derivedDataPath "$RUNNER_TEMP/release" -quiet
+          app="$RUNNER_TEMP/release/Build/Products/Release/Trice.app"
+          archs=$(lipo -archs "$app/Contents/MacOS/Trice")
+          echo "Architectures: $archs"
+          [[ " $archs " == *" arm64 "* && " $archs " == *" x86_64 "* ]]
+          codesign --verify --strict --verbose=2 "$app"
+          # CI signs to run locally, and Xcode leaves the hardened runtime off for that ad-hoc
+          # signature; a build signed with a team gets it. So check the setting itself.
+          xcodebuild -project Trice.xcodeproj -scheme TriceMac -configuration Release -showBuildSettings \
+            | grep -E '^ *ENABLE_HARDENED_RUNTIME = YES$'
+          codesign --display --entitlements - --xml "$app" > "$RUNNER_TEMP/entitlements.plist"
+          plutil -p "$RUNNER_TEMP/entitlements.plist"
+          for key in com.apple.security.app-sandbox com.apple.security.files.user-selected.read-only; do
+            [ "$(/usr/libexec/PlistBuddy -c "Print :$key" "$RUNNER_TEMP/entitlements.plist")" = true ]
+          done
+          version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")
+          build=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist")
+          echo "Version $version ($build)"
+          [ "$version" = "$(sed -n 's/^MARKETING_VERSION = //p' Config/Version.xcconfig)" ]
+          [ "$build" = "$(sed -n 's/^CURRENT_PROJECT_VERSION = //p' Config/Version.xcconfig)" ]
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: test-results-mac
+          path: TestResults.xcresult
+          if-no-files-found: ignore

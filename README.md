@@ -1,22 +1,48 @@
 # Trice
 
-A local-video library and player for iPhone and iPad.
+A local-video library and player for iPhone, iPad and Mac.
 
 The first milestone is importing files, organizing a private on-device library and resuming
 playback with native controls. Development is tracked in [issue #1](https://github.com/jobloom/trice/issues/1).
 
+## Platforms
+
+| | Requires | Xcode scheme |
+| --- | --- | --- |
+| iPhone and iPad | iOS and iPadOS 17 or later | **Trice** |
+| Mac (Apple silicon and Intel) | macOS 14 or later | **TriceMac** |
+
+The Mac app is its own SwiftUI app, not the iPad app running on a Mac. Both use the library core in
+`Sources/TriceCore`. `App/` holds the iPhone and iPad app, including the library model, playback
+session and list rows that the Mac app builds too; `Mac/` holds the Mac window, menus and player.
+
 ## Build and test
 
-Open `Trice.xcodeproj` in Xcode 26 or later, choose an iPhone or iPad simulator and run the
-**Trice** scheme. For a physical device, choose your development team in Signing & Capabilities.
-Requires iOS/iPadOS 17 or later. No server, account, API key or network permission is needed.
-The version is set in `Config/Version.xcconfig`; the icon in `App/Assets.xcassets` is a placeholder.
+Open `Trice.xcodeproj` in Xcode 26 or later. No server, account, API key or network permission is
+needed. The version of both apps is set in `Config/Version.xcconfig`; the icons in
+`App/Assets.xcassets` are placeholders.
+
+- **iPhone and iPad:** choose the Trice scheme and a simulator, then run. For a physical device,
+  choose your development team in Signing & Capabilities.
+- **Mac:** choose the TriceMac scheme and My Mac, then run. It signs to run locally, so no team is
+  needed; to sign with your team, choose it in Signing & Capabilities for the TriceMac target.
+  Product > Archive makes a universal build.
+
+Tests:
 
 - `swift test` runs the library core's tests (`Sources/TriceCore`) on macOS with Xcode's toolchain.
 - The Trice scheme's tests run on a simulator. One generates a real H.264 movie and imports,
   decodes, plays, resumes, renames, re-imports after its copy is lost and removes it; a UI test
-  opens and cancels the Files picker. Test runs never open the real library.
-- CI runs both with Xcode 26.3 on iPhone and iPad simulators.
+  opens and cancels the Files picker.
+- The TriceMac scheme's tests run the same media test on the Mac, inside the App Sandbox. They also
+  check that quitting saves the position of the video that is playing, that the search and rename
+  fields keep ⌘←, ⌘→ and ⌘⌫, that each menu shortcut uses the character its key sends, where the
+  library lives and that its copies stay out of Time Machine.
+  A UI test opens and cancels the Open panel from the toolbar, the File menu and ⌘O.
+- Test runs never open the real library.
+- CI runs all of them with Xcode 26.3, on iPhone and iPad simulators and on macOS. It also builds a
+  universal Release Mac app and checks its architectures, signature, entitlements and version, and
+  that the hardened runtime is on in its settings.
 
 ## Library
 
@@ -40,6 +66,29 @@ show "Not on this device": re-import the file to keep its name and progress, or 
   from its copies, which return as "Recovered video". Unusable entries are dropped the same way,
   and the original catalog is kept before it is rewritten.
 - A catalog saved by a newer version of Trice opens read-only: videos play, nothing is written.
+
+## Mac app
+
+- **Window:** the videos are in the sidebar, with search and All Videos or Continue Watching. The
+  selected video plays in the rest of the window.
+- **Import:** File > Import Videos… (⌘O), the toolbar button, or drop videos on the window. Import
+  works as on iPhone: progress and Cancel at the bottom of the sidebar.
+- **Player:** AVKit's player. Click the video to use its keyboard controls, such as Space to play or
+  pause. Picture in Picture and full screen are in its controls; View > Enter Full Screen shows the
+  whole window full screen.
+- **Menus:** Controls has Play or Pause and Skip Back or Forward 10 Seconds (⌘← and ⌘→). Video has
+  Rename…, Re-import… and Remove from Library… (⌘⌫). While you type in the search or rename field,
+  those three keys edit the text instead.
+- **Quitting:** ⌘Q, closing the window or logging out saves the position of the video that is
+  playing, in the window or in Picture in Picture, and cancels a running import. When macOS restores
+  windows, the window comes back with its size, position and selected video.
+- **Sandbox:** Trice runs in the App Sandbox with the hardened runtime. It can read only the files
+  you pick or drop, and has no network access. A build signed to run locally, without a team, has
+  no hardened runtime: Xcode leaves it off for that ad-hoc signature. The library is in the app's
+  container, at
+  `~/Library/Containers/com.jobloom.trice/Data/Library/Application Support/Trice/` (`library.json`
+  and the `Media` folder). Copies are kept out of Time Machine, like iCloud backups on iPhone; the
+  list of videos is backed up.
 
 ## Player
 
@@ -81,6 +130,28 @@ Simulators and the core tests do not cover these. Run them from Xcode on an iPho
 11. iPad: rotation, Split View, Slide Over, Stage Manager and a hardware keyboard.
 12. VoiceOver: rows read the title, duration and progress, missing videos say so, and finished
     imports are announced.
+
+## Mac checklist before release
+
+The Mac tests do not cover these. Run them from Xcode on a Mac, ideally on both Apple silicon and
+Intel.
+
+1. Import with ⌘O and by dropping files from Finder: from your home folder, an external drive and
+   iCloud Drive with the file not yet downloaded. Drop a file that is not a video: Trice says so.
+2. Click the video, then try its keyboard controls and ⌘← and ⌘→. Type in the search field and in
+   Rename: ⌘←, ⌘→ and ⌘⌫ move the caret or delete there, and the video does not skip.
+3. Picture in Picture: start it, switch to another app, then restore it; also close it from its
+   window. Continue Watching shows the saved time.
+4. Full screen: the green window button (or ⌃⌘F) and the player's own full-screen button; leave
+   both and keep watching.
+5. Play to a known time and press ⌘Q; relaunch: playback resumes at that time. Do the same by
+   closing the window, and with a video in Picture in Picture and nothing selected.
+6. Turn off System Settings > Desktop & Dock > Close windows when quitting an application, quit and
+   relaunch: the window keeps its size, position and selected video.
+7. Run `tmutil isexcluded` on the `Media` folder in the container: it is excluded; `library.json`
+   is not.
+8. VoiceOver: sidebar rows read the title, duration and progress, and finished imports are
+   announced.
 
 This milestone covers the local-video workflow selected for #1. Downloads, transfer/sync and
 external subtitle import need separate design and device validation.

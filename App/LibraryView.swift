@@ -1,4 +1,3 @@
-import AVFoundation
 import SwiftUI
 import TriceCore
 import UniformTypeIdentifiers
@@ -13,12 +12,7 @@ struct LibraryView: View {
     @State private var renaming: Video?
     @State private var removing: Video?
 
-    private var visible: [Video] {
-        let filtered = model.videos.filter {
-            (!continueOnly || $0.position > 0) && (search.isEmpty || $0.title.localizedStandardContains(search))
-        }
-        return continueOnly ? filtered.sorted { ($0.lastPlayedAt ?? .distantPast) > ($1.lastPlayedAt ?? .distantPast) } : filtered
-    }
+    private var visible: [Video] { model.videos(matching: search, continueOnly: continueOnly) }
 
     var body: some View {
         NavigationSplitView {
@@ -94,17 +88,7 @@ struct LibraryView: View {
                     .listStyle(.plain)
                 }
                 if let status = model.importing {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(alignment: .firstTextBaseline) {
-                            Text(status.count > 1 ? "Importing \(status.index) of \(status.count): \(status.name)"
-                                                  : "Importing \(status.name)")
-                                .font(.footnote).lineLimit(2)
-                            Spacer()
-                            Button("Cancel") { model.cancelImport() }.font(.footnote)
-                        }
-                        ProgressView(value: status.fraction).accessibilityLabel("Import progress")
-                    }
-                    .padding().background(.bar)
+                    ImportProgressBar(status: status) { model.cancelImport() }
                 }
             }
             .navigationTitle("Trice")
@@ -177,76 +161,6 @@ struct LibraryView: View {
     private func reimport(_ video: Video) {
         relinking = video
         showImporter = true
-    }
-}
-
-/// Shown instead of the player when Trice's copy of a video is not on this device.
-private struct MissingVideoView: View {
-    let video: Video
-    let canChange: Bool
-    let reimport: () -> Void
-    let remove: () -> Void
-
-    var body: some View {
-        ContentUnavailableView {
-            Label("Not on this device", systemImage: "exclamationmark.icloud")
-        } description: {
-            Text("Trice’s copy of “\(video.title)” isn’t on this device. Copies aren’t included in backups, "
-                 + "so this happens after restoring one. Re-import the file to keep its name and progress, or remove it.")
-        } actions: {
-            if canChange {
-                Button("Re-import…", action: reimport).buttonStyle(.borderedProminent)
-                Button("Remove from library", role: .destructive, action: remove)
-            }
-        }
-        .navigationTitle(video.title)
-    }
-}
-
-private struct VideoRow: View {
-    let video: Video
-    let url: URL?
-    let isMissing: Bool
-    @State private var thumbnail: UIImage?
-
-    var body: some View {
-        HStack(spacing: 14) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 10).fill(.indigo.opacity(0.12))
-                if isMissing {
-                    Image(systemName: "exclamationmark.icloud").foregroundStyle(.orange)
-                } else if let thumbnail {
-                    Image(uiImage: thumbnail).resizable().scaledToFill()
-                } else {
-                    Image(systemName: "play.fill").foregroundStyle(.indigo)
-                }
-            }
-            .frame(width: 96, height: 64).clipShape(RoundedRectangle(cornerRadius: 10)).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 5) {
-                Text(video.title).font(.headline).lineLimit(2)
-                if isMissing {
-                    Text("Not on this device. Re-import or remove it.").font(.caption).foregroundStyle(.orange)
-                } else {
-                    Text("\(Duration.seconds(video.duration).formatted(.time(pattern: .hourMinuteSecond))) · \(ByteCountFormatter.string(fromByteCount: video.byteCount, countStyle: .file))")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                if video.position > 0 {
-                    ProgressView(value: video.progress).accessibilityLabel("Playback progress")
-                    Text("Resume at \(Duration.seconds(video.position).formatted(.time(pattern: .hourMinuteSecond)))")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-            }
-        }
-        .padding(.vertical, 6)
-        .task(id: isMissing ? nil : video.id) {
-            guard !isMissing, let url else { return }
-            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
-            generator.appliesPreferredTrackTransform = true
-            generator.maximumSize = CGSize(width: 320, height: 180)
-            if let frame = try? await generator.image(at: .zero), !Task.isCancelled {
-                thumbnail = UIImage(cgImage: frame.image)
-            }
-        }
     }
 }
 

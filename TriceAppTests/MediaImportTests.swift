@@ -1,6 +1,4 @@
 import AVFoundation
-import CoreVideo
-import Darwin
 import XCTest
 @testable import Trice
 
@@ -11,7 +9,7 @@ final class MediaImportTests: XCTestCase {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let source = root.appendingPathComponent("Test video.mp4")
-        try await makeMovie(at: source)
+        try await makeTestMovie(at: source)
         let directory = root.appendingPathComponent("Library")
         let model = LibraryModel(directory: directory)
         await model.load()
@@ -45,8 +43,7 @@ final class MediaImportTests: XCTestCase {
         let renameError = await reopened.rename(video, to: "Renamed video")
         XCTAssertNil(renameError)
         XCTAssertEqual(reopened.videos.first?.title, "Renamed video")
-        let excluded = try URL(fileURLWithPath: local.path).resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup
-        XCTAssertEqual(excluded, true, "imported copies stay out of backups")
+        XCTAssertTrue(try isExcludedFromBackup(local), "imported copies stay out of backups")
 
         // After restoring a backup the catalog is back but the copy is not.
         try FileManager.default.removeItem(at: local)
@@ -73,46 +70,5 @@ final class MediaImportTests: XCTestCase {
         XCTAssertTrue(restored.videos.isEmpty)
         XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: relinkedLocal.path))
-    }
-
-    /// A two-second, silent H.264 fixture generated locally on the simulator; no download.
-    private func makeMovie(at url: URL) async throws {
-        let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
-        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
-            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 64, AVVideoHeightKey: 64
-        ])
-        input.expectsMediaDataInRealTime = false
-        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-            kCVPixelBufferWidthKey as String: 64, kCVPixelBufferHeightKey as String: 64
-        ])
-        writer.add(input)
-        guard writer.startWriting() else { throw writer.error ?? NSError(domain: "fixture", code: 1) }
-        writer.startSession(atSourceTime: .zero)
-        var buffer: CVPixelBuffer?
-        let status = CVPixelBufferCreate(kCFAllocatorDefault, 64, 64, kCVPixelFormatType_32BGRA, nil, &buffer)
-        XCTAssertEqual(status, kCVReturnSuccess)
-        let frame = try XCTUnwrap(buffer)
-        CVPixelBufferLockBaseAddress(frame, [])
-        if let base = CVPixelBufferGetBaseAddress(frame) {
-            memset(base, 255, CVPixelBufferGetBytesPerRow(frame) * CVPixelBufferGetHeight(frame))
-        }
-        CVPixelBufferUnlockBaseAddress(frame, [])
-        for index in 0..<60 {
-            let deadline = Date().addingTimeInterval(10)
-            while !input.isReadyForMoreMediaData {
-                guard writer.status == .writing, Date() < deadline else {
-                    writer.cancelWriting()
-                    throw writer.error ?? NSError(domain: "fixture", code: 2)
-                }
-                try await Task.sleep(for: .milliseconds(5))
-            }
-            guard adaptor.append(frame, withPresentationTime: CMTime(value: Int64(index), timescale: 30)) else {
-                throw writer.error ?? NSError(domain: "fixture", code: 3)
-            }
-        }
-        input.markAsFinished()
-        await writer.finishWriting()
-        guard writer.status == .completed else { throw writer.error ?? NSError(domain: "fixture", code: 4) }
     }
 }

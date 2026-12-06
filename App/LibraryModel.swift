@@ -2,7 +2,11 @@ import AVFoundation
 import Combine
 import Foundation
 import TriceCore
+#if os(macOS)
+import AppKit
+#else
 import UIKit
+#endif
 
 struct ImportStatus: Equatable {
     var name: String
@@ -27,6 +31,8 @@ final class LibraryModel: ObservableObject {
     @Published private(set) var isReadOnly = false
     private var library: VideoLibrary?
     private var importTask: Task<Void, Never>?
+    /// The newest position save. Each save waits for the one before it.
+    private var lastSave: Task<Void, Never>?
     private let suppliedDirectory: URL?
 
     init(directory: URL? = nil) { suppliedDirectory = directory }
@@ -49,6 +55,15 @@ final class LibraryModel: ObservableObject {
     }
 
     func localURL(for video: Video) -> URL? { library?.mediaURL(for: video) }
+
+    /// The videos a list shows for a search, either all of them or only the ones to continue,
+    /// most recently played first.
+    func videos(matching search: String, continueOnly: Bool) -> [Video] {
+        let filtered = videos.filter {
+            (!continueOnly || $0.position > 0) && (search.isEmpty || $0.title.localizedStandardContains(search))
+        }
+        return continueOnly ? filtered.sorted { ($0.lastPlayedAt ?? .distantPast) > ($1.lastPlayedAt ?? .distantPast) } : filtered
+    }
 
     static let uiTestLibraryKey = "TRICE_UI_TEST_LIBRARY"
 
@@ -85,7 +100,8 @@ final class LibraryModel: ObservableObject {
     func importFiles(_ urls: [URL], replacing target: Video? = nil) async {
         guard let library, importing == nil else { return }
         // iOS gives a backgrounded import a little more time; if that runs out the import is
-        // cancelled and its partial copy removed (or swept at the next launch).
+        // cancelled and its partial copy removed (or swept at the next launch). On the Mac this
+        // keeps App Nap from slowing the copy down.
         let activity = BackgroundActivity(name: "Import videos") { [weak self] in self?.cancelImport() }
         defer { activity.end() }
         var failures: [String] = []
@@ -146,9 +162,38 @@ final class LibraryModel: ObservableObject {
         } catch { problem = error.localizedDescription }
     }
 
-    func saveProgress(_ video: Video, seconds: Double) async { await saveProgress(id: video.id, seconds: seconds) }
+    func saveProgress(_ video: Video, seconds: Double) async { await queueSave(id: video.id, seconds: seconds).value }
 
-    private func saveProgress(id: UUID, seconds: Double) async {
+    /// Before the app quits: pauses the video that is playing, in the window or in Picture in
+    /// Picture, saves where it is, cancels a running import and waits for all of it.
+    ///
+    /// The video comes from `playback`, which the model owns, not from a player view. Choosing
+    /// another video ends the previous playback (saving its position) before the next player view
+    /// appears, and a view that goes away only reaches its own playback, which by then has ended.
+    func prepareToQuit() async {
+        if let playback {
+            playback.player.pause()
+            playback.persist()
+        }
+        cancelImport()
+        await lastSave?.value
+        await importTask?.value
+    }
+
+    /// Saves run one after another in the order they were asked for, so an older position never
+    /// replaces a newer one and quitting can wait for all of them.
+    @discardableResult
+    func queueSave(id: UUID, seconds: Double) -> Task<Void, Never> {
+        let previous = lastSave
+        let save = Task { [weak self] in
+            await previous?.value
+            await self?.writeProgress(id: id, seconds: seconds)
+        }
+        lastSave = save
+        return save
+    }
+
+    private func writeProgress(id: UUID, seconds: Double) async {
         do { try await library?.recordPlayback(id, at: seconds); await refresh() }
         catch LibraryError.missingVideo { /* The user may have just removed the playing item. */ }
         catch { problem = "Playback progress could not be saved. \(error.localizedDescription)" }
@@ -165,7 +210,7 @@ final class LibraryModel: ObservableObject {
         guard playback == nil, let id = selected, !missing.contains(id),
               let video = videos.first(where: { $0.id == id }), let library else { return }
         let session = Playback(video: video, url: library.mediaURL(for: video)) { [weak self] seconds in
-            await self?.saveProgress(id: id, seconds: seconds)
+            self?.queueSave(id: id, seconds: seconds)
         }
         session.onRestore = { [weak self] in self?.selected = id }
         session.onPictureInPictureEnded = { [weak self, weak session] in
@@ -221,7 +266,12 @@ final class LibraryModel: ObservableObject {
     private func announce(imported: Int, of count: Int, cancelled: Bool) {
         let text = cancelled ? "Import cancelled. \(imported) of \(count) imported."
             : imported == count ? "Import finished." : "Imported \(imported) of \(count) videos."
+        #if os(macOS)
+        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
+                             userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+        #else
         UIAccessibility.post(notification: .announcement, argument: text)
+        #endif
     }
 
     /// Checks the library's own copy, which is complete and local, rather than the picked file.
@@ -241,6 +291,24 @@ final class LibraryModel: ObservableObject {
     }
 }
 
+#if os(macOS)
+/// Keeps App Nap from slowing an import down while Trice is in the background, and ends that
+/// exactly once. A Mac does not stop an import early, so `onExpiry` is never called.
+@MainActor
+private final class BackgroundActivity {
+    private var activity: NSObjectProtocol?
+
+    init(name: String, onExpiry: @escaping @MainActor @Sendable () -> Void) {
+        activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: name)
+    }
+
+    func end() {
+        guard let activity else { return }
+        ProcessInfo.processInfo.endActivity(activity)
+        self.activity = nil
+    }
+}
+#else
 /// Asks iOS for extra time while an import runs, and ends that request exactly once.
 @MainActor
 private final class BackgroundActivity {
@@ -261,3 +329,4 @@ private final class BackgroundActivity {
         identifier = .invalid
     }
 }
+#endif
