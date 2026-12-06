@@ -1,0 +1,110 @@
+import AVFoundation
+import Foundation
+
+/// Combines a picture-only and a sound-only stream into one movie without re-encoding, using an
+/// `AVMutableComposition` and a passthrough `AVAssetExportSession`.
+enum MediaMuxer {
+    struct Inspection: Sendable {
+        let duration: Double
+        let hasVideo: Bool
+        let isPlayable: Bool
+    }
+
+    /// Writes `base` plus `.mp4`, or `.mov` when MP4 can't carry the streams, and returns that file.
+    static func combine(video: URL, audio: URL, into base: URL) async throws -> URL {
+        let videoAsset = AVURLAsset(url: video)
+        let audioAsset = AVURLAsset(url: audio)
+        let videoTrack: AVAssetTrack
+        let audioTrack: AVAssetTrack
+        do {
+            guard let picture = try await videoAsset.loadTracks(withMediaType: .video).first else {
+                throw DownloadError.couldNotCombine(detail: "The picture stream has no video track.")
+            }
+            guard let sound = try await audioAsset.loadTracks(withMediaType: .audio).first else {
+                throw DownloadError.couldNotCombine(detail: "The sound stream has no audio track.")
+            }
+            videoTrack = picture
+            audioTrack = sound
+        } catch let error as DownloadError {
+            throw error
+        } catch {
+            throw DownloadError.couldNotCombine(detail: "The streams could not be read: \(error.localizedDescription)")
+        }
+        let (videoRange, transform) = try await videoTrack.load(.timeRange, .preferredTransform)
+        let audioRange = try await audioTrack.load(.timeRange)
+        let composition = AVMutableComposition()
+        guard let pictureTrack = composition.addMutableTrack(withMediaType: .video,
+                                                             preferredTrackID: kCMPersistentTrackID_Invalid),
+              let soundTrack = composition.addMutableTrack(withMediaType: .audio,
+                                                           preferredTrackID: kCMPersistentTrackID_Invalid) else {
+            throw DownloadError.couldNotCombine(detail: "The composition could not add its tracks.")
+        }
+        do {
+            try pictureTrack.insertTimeRange(videoRange, of: videoTrack, at: .zero)
+            try soundTrack.insertTimeRange(audioRange, of: audioTrack, at: .zero)
+        } catch {
+            throw DownloadError.couldNotCombine(detail: "The streams could not be combined: \(error.localizedDescription)")
+        }
+        pictureTrack.preferredTransform = transform
+        guard let export = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough) else {
+            throw DownloadError.couldNotCombine(detail: "No passthrough export is available for these streams.")
+        }
+        let fileType: AVFileType = export.supportedFileTypes.contains(.mp4) ? .mp4 : .mov
+        let output = base.appendingPathExtension(fileType == .mp4 ? "mp4" : "mov")
+        try? FileManager.default.removeItem(at: output)
+        export.shouldOptimizeForNetworkUse = true
+        do {
+            try await run(export, to: output, as: fileType)
+        } catch is CancellationError {
+            try? FileManager.default.removeItem(at: output)
+            throw CancellationError()
+        } catch {
+            try? FileManager.default.removeItem(at: output)
+            if (error as NSError).domain == AVFoundationErrorDomain,
+               (error as NSError).code == AVError.Code.diskFull.rawValue {
+                throw DownloadError.notEnoughSpace(needed: VideoLibrary.fileSize(video) + VideoLibrary.fileSize(audio),
+                                                   available: 0)
+            }
+            throw DownloadError.couldNotCombine(detail: error.localizedDescription)
+        }
+        return output
+    }
+
+    /// Length, presence of a picture and playability on this device, read from the file itself.
+    static func inspect(_ url: URL) async throws -> Inspection {
+        let asset = AVURLAsset(url: url)
+        let (duration, playable) = try await asset.load(.duration, .isPlayable)
+        let hasVideo = try await !asset.loadTracks(withMediaType: .video).isEmpty
+        return Inspection(duration: duration.seconds.isFinite ? duration.seconds : 0, hasVideo: hasVideo,
+                          isPlayable: playable)
+    }
+
+    private static func run(_ export: AVAssetExportSession, to url: URL, as fileType: AVFileType) async throws {
+        if #available(iOS 18, macOS 15, *) {
+            try await export.export(to: url, as: fileType)
+            return
+        }
+        export.outputURL = url
+        export.outputFileType = fileType
+        let session = UncheckedSendable(export)
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                session.value.exportAsynchronously { continuation.resume() }
+            }
+        } onCancel: {
+            session.value.cancelExport()
+        }
+        switch export.status {
+        case .completed: return
+        case .cancelled: throw CancellationError()
+        default: throw export.error ?? DownloadError.couldNotCombine(detail: "The export did not finish.")
+        }
+    }
+}
+
+/// Carries an SDK object without a Sendable annotation into a closure that only uses it from one
+/// place at a time.
+struct UncheckedSendable<Value>: @unchecked Sendable {
+    let value: Value
+    init(_ value: Value) { self.value = value }
+}
