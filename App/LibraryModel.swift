@@ -31,6 +31,8 @@ final class LibraryModel: ObservableObject {
     @Published private(set) var isReadOnly = false
     private var library: VideoLibrary?
     private var importTask: Task<Void, Never>?
+    /// The newest position save. Each save waits for the one before it.
+    private var lastSave: Task<Void, Never>?
     private let suppliedDirectory: URL?
 
     init(directory: URL? = nil) { suppliedDirectory = directory }
@@ -160,9 +162,38 @@ final class LibraryModel: ObservableObject {
         } catch { problem = error.localizedDescription }
     }
 
-    func saveProgress(_ video: Video, seconds: Double) async { await saveProgress(id: video.id, seconds: seconds) }
+    func saveProgress(_ video: Video, seconds: Double) async { await queueSave(id: video.id, seconds: seconds).value }
 
-    private func saveProgress(id: UUID, seconds: Double) async {
+    /// Before the app quits: pauses the video that is playing, in the window or in Picture in
+    /// Picture, saves where it is, cancels a running import and waits for all of it.
+    ///
+    /// The video comes from `playback`, which the model owns, not from a player view. Choosing
+    /// another video ends the previous playback (saving its position) before the next player view
+    /// appears, and a view that goes away only reaches its own playback, which by then has ended.
+    func prepareToQuit() async {
+        if let playback {
+            playback.player.pause()
+            playback.persist()
+        }
+        cancelImport()
+        await lastSave?.value
+        await importTask?.value
+    }
+
+    /// Saves run one after another in the order they were asked for, so an older position never
+    /// replaces a newer one and quitting can wait for all of them.
+    @discardableResult
+    func queueSave(id: UUID, seconds: Double) -> Task<Void, Never> {
+        let previous = lastSave
+        let save = Task { [weak self] in
+            await previous?.value
+            await self?.writeProgress(id: id, seconds: seconds)
+        }
+        lastSave = save
+        return save
+    }
+
+    private func writeProgress(id: UUID, seconds: Double) async {
         do { try await library?.recordPlayback(id, at: seconds); await refresh() }
         catch LibraryError.missingVideo { /* The user may have just removed the playing item. */ }
         catch { problem = "Playback progress could not be saved. \(error.localizedDescription)" }
@@ -179,7 +210,7 @@ final class LibraryModel: ObservableObject {
         guard playback == nil, let id = selected, !missing.contains(id),
               let video = videos.first(where: { $0.id == id }), let library else { return }
         let session = Playback(video: video, url: library.mediaURL(for: video)) { [weak self] seconds in
-            await self?.saveProgress(id: id, seconds: seconds)
+            self?.queueSave(id: id, seconds: seconds)
         }
         session.onRestore = { [weak self] in self?.selected = id }
         session.onPictureInPictureEnded = { [weak self, weak session] in

@@ -20,7 +20,7 @@ final class Playback: NSObject, ObservableObject {
     /// Called after Picture in Picture closes.
     var onPictureInPictureEnded: (() -> Void)?
 
-    private let save: (Double) async -> Void
+    private let save: @MainActor (Double) -> Void
     private var timeObserver: Any?
     private var observations: [NSKeyValueObservation] = []
     private var preparing = false
@@ -33,7 +33,8 @@ final class Playback: NSObject, ObservableObject {
     private var loadedView: AVPlayerView?
     #endif
 
-    init(video: Video, url: URL, save: @escaping (Double) async -> Void) {
+    /// `save` is called on the main actor with the position to keep; it must not wait for the write.
+    init(video: Video, url: URL, save: @escaping @MainActor (Double) -> Void) {
         videoID = video.id
         self.save = save
         player = AVPlayer(url: url)
@@ -94,8 +95,7 @@ final class Playback: NSObject, ObservableObject {
         guard isReady, !ended else { return }
         let time = player.currentTime().seconds
         guard time.isFinite else { return }
-        let save = save
-        Task { await save(time) }
+        save(time)
     }
 
     func skip(_ seconds: Double) {
