@@ -13,6 +13,9 @@ public struct Video: Codable, Identifiable, Equatable, Sendable {
     public var sourceURL: URL? = nil
     /// The folder the item is in; nil means it is in no folder, which the library shows as Unfiled.
     public var folderID: UUID? = nil
+    /// The YouTube channel a downloaded item came from, which also stands as its artist. Nil for
+    /// imported files.
+    public var channel: String? = nil
 
     public var progress: Double { min(1, max(0, position / duration)) }
 }
@@ -28,7 +31,8 @@ public enum LibraryError: LocalizedError, Equatable {
         switch self {
         case .invalidCatalog: "The library could not be read. Your videos have been kept."
         case .invalidVideo: "This file could not be played. It may be damaged or use an unsupported codec."
-        case .unsupportedFileType: "Trice can import MP4, MOV and M4V videos."
+        case .unsupportedFileType:
+            "Trice can import MP4, MOV and M4V videos, and M4A, MP3, AAC, WAV, AIFF and FLAC audio files."
         case .missingVideo: "This video is no longer in the library."
         case .emptyTitle: "Enter a name for this video."
         case .newerLibrary:
@@ -64,7 +68,7 @@ public struct LibraryHealth: Sendable, Equatable {
     public var preservedCatalog: URL?
     /// Entries that could not be used. Their copies stay in `Media/`.
     public var droppedEntries = 0
-    /// Entries whose title or saved position was invalid and has been reset.
+    /// Entries whose title, saved position, source or channel was invalid and has been reset.
     public var repairedEntries = 0
     /// Folders that could not be used. Their items are Unfiled now.
     public var droppedFolders = 0
@@ -77,8 +81,9 @@ public struct LibraryHealth: Sendable, Equatable {
     public var upgradedFromVersion: Int?
     /// Where the catalog was kept as the older version saved it, before it was upgraded.
     public var upgradeBackup: URL?
-    /// The folders the upgrade from a catalog without folders made: an empty Music folder and a
-    /// Videos folder with every item, so music can be dragged apart from films.
+    /// The folders the upgrade from a catalog without folders made: Videos, with every item, and
+    /// Music, empty, so music videos can be dragged apart from films. A sound file in such a
+    /// catalog would go into Music.
     public var createdFolders: [Folder] = []
 
     public init() {}
@@ -96,6 +101,11 @@ public struct StagedImport: Sendable, Equatable {
     /// The folder the item goes into. If that folder is gone by the time the import is committed,
     /// the item is Unfiled.
     public var folderID: UUID? = nil
+    /// The YouTube channel of a download.
+    public var channel: String? = nil
+    /// Artwork was staged with the copy, as `Artwork/.importing-<id>.jpg`. It becomes the item's
+    /// artwork when the import is committed.
+    public var hasArtwork = false
 }
 
 /// Owns imported copies only. A failed catalog write leaves the previous library intact.
@@ -113,8 +123,13 @@ public struct StagedImport: Sendable, Equatable {
 /// already has and can be very large. `library.json` (titles and progress) is backed up, so after
 /// a restore the library lists videos whose copy is not on the device until they are re-imported.
 ///
-/// Opening a library sweeps leftovers of interrupted work from `Media/`, so a process must keep
-/// one `VideoLibrary` per directory and not open a second one while an import is running.
+/// An item may have artwork, such as a download's YouTube thumbnail, in `Artwork/<id>.jpg` next to
+/// `Media/`. It is staged and committed with the copy and kept out of backups the same way, and it
+/// goes when its item is removed.
+///
+/// Opening a library sweeps leftovers of interrupted work from `Media/` and `Artwork/`, so a
+/// process must keep one `VideoLibrary` per directory and not open a second one while an import is
+/// running.
 public actor VideoLibrary {
     /// Everything the catalog lists: the folders, and the items, each in one folder or in none.
     struct Contents: Sendable, Equatable {
@@ -163,8 +178,10 @@ public actor VideoLibrary {
         case unreadable
     }
 
-    /// 1: the items. 2: folders, and the folder of each item.
-    static let catalogVersion = 2
+    /// 1: the items. 2: folders, and the folder of each item. 3: sound files, and the channel of a
+    /// download. An older Trice would drop both if it rewrote the catalog, so it opens a newer one
+    /// read-only.
+    static let catalogVersion = 3
 
     /// Test seams. The defaults are what the app uses.
     struct Options: Sendable {
@@ -174,9 +191,12 @@ public actor VideoLibrary {
         var spaceMargin: Int64 = 200 * 1024 * 1024
     }
 
-    static let mediaExtensions: Set<String> = ["mp4", "mov", "m4v"]
+    static let videoExtensions: Set<String> = ["mp4", "mov", "m4v"]
     /// Sound files, which play as music outside folders (`Video.isAudio`).
     static let audioExtensions: Set<String> = ["m4a", "mp3", "aac", "wav", "aif", "aiff", "flac"]
+    static let mediaExtensions = videoExtensions.union(audioExtensions)
+    /// Artwork is a JPEG of up to this size; a YouTube thumbnail is far smaller.
+    static let maximumArtworkBytes = 5 * 1024 * 1024
     static let importingPrefix = ".importing-"
     static let removingPrefix = ".removing-"
 
@@ -186,6 +206,7 @@ public actor VideoLibrary {
     private var contents: Contents
     private nonisolated var catalogURL: URL { directory.appendingPathComponent("library.json") }
     public nonisolated var mediaDirectory: URL { directory.appendingPathComponent("Media", isDirectory: true) }
+    public nonisolated var artworkDirectory: URL { directory.appendingPathComponent("Artwork", isDirectory: true) }
 
     public init(directory: URL) throws {
         try self.init(directory: directory, options: Options())
@@ -197,7 +218,10 @@ public actor VideoLibrary {
         let fileManager = FileManager.default
         let catalog = directory.appendingPathComponent("library.json")
         let media = directory.appendingPathComponent("Media", isDirectory: true)
+        let artwork = directory.appendingPathComponent("Artwork", isDirectory: true)
         try fileManager.createDirectory(at: media, withIntermediateDirectories: true)
+        // Artwork is optional: a library opens even if its folder can't be made.
+        try? fileManager.createDirectory(at: artwork, withIntermediateDirectories: true)
         var health = LibraryHealth()
         var contents = Contents()
         var needsWrite = false
@@ -234,16 +258,22 @@ public actor VideoLibrary {
             }
         }
         if !health.isReadOnly {
-            Self.finishInterruptedWork(for: contents.videos, in: media)
+            Self.finishInterruptedWork(for: contents.videos, in: media, artwork: artwork)
             // With an unreadable catalog it is unknown which leftovers were committed, so nothing
             // is deleted on this launch; the next launch sweeps against the rebuilt catalog.
-            if !health.catalogWasUnreadable { Self.sweep(media, listing: contents.videos) }
+            if !health.catalogWasUnreadable {
+                Self.sweep(media, listing: contents.videos)
+                Self.sweepArtwork(artwork, media: media, listing: contents.videos)
+            }
         }
         // Re-applied at every launch: the flag can be lost when files are restored or moved.
         Self.excludeFromBackup(media)
+        Self.excludeFromBackup(artwork)
         for video in contents.videos {
             let file = media.appendingPathComponent(video.fileName)
             if fileManager.fileExists(atPath: file.path) { Self.excludeFromBackup(file) }
+            let picture = artwork.appendingPathComponent(Self.artworkName(video.id))
+            if fileManager.fileExists(atPath: picture.path) { Self.excludeFromBackup(picture) }
         }
         if needsWrite { try Self.write(contents, to: catalog) }
         self.health = health
@@ -257,6 +287,13 @@ public actor VideoLibrary {
 
     public nonisolated func mediaURL(for video: Video) -> URL { mediaDirectory.appendingPathComponent(video.fileName) }
 
+    /// The item's artwork, such as a download's YouTube thumbnail: a JPEG in `Artwork/`. Nil when
+    /// the item has none.
+    public nonisolated func artworkURL(for video: Video) -> URL? {
+        let file = artworkFile(for: video.id)
+        return FileManager.default.fileExists(atPath: file.path) ? file : nil
+    }
+
     /// Videos whose copy is not on this device, for example after restoring a backup (copies are
     /// not backed up). Re-import one with `commitImport(_:duration:replacing:)` or remove it.
     public func missingVideoIDs() -> Set<UUID> {
@@ -268,10 +305,12 @@ public actor VideoLibrary {
     /// the copied fraction, from a background thread. Cancelling the calling task stops the copy
     /// and removes what was written.
     ///
-    /// The video is named after the file unless `title` is given; `sourceURL` is kept with it, and
-    /// it goes into the folder `folderID` when it is committed.
+    /// The video is named after the file unless `title` is given; `sourceURL` and `channel` are
+    /// kept with it, and it goes into the folder `folderID` when it is committed. `artwork`, a JPEG
+    /// such as a download's thumbnail, is copied next to the copy and becomes the item's artwork at
+    /// the commit; anything that isn't a JPEG of up to 5 MB is left out, and never fails the import.
     public nonisolated func stageImport(from source: URL, title: String? = nil, sourceURL: URL? = nil,
-                                        folderID: UUID? = nil,
+                                        channel: String? = nil, artwork: URL? = nil, folderID: UUID? = nil,
                                         progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> StagedImport {
         guard !health.isReadOnly else { throw LibraryError.newerLibrary }
         let ext = source.pathExtension.lowercased()
@@ -290,9 +329,11 @@ public actor VideoLibrary {
             } onCancel: {
                 control.cancel()
             }
-            return StagedImport(id: id, fileName: fileName, url: staging,
-                                title: name.isEmpty ? "Untitled video" : String(name.prefix(200)), byteCount: bytes,
-                                sourceURL: sourceURL, folderID: folderID)
+            var staged = StagedImport(id: id, fileName: fileName, url: staging,
+                                      title: name.isEmpty ? "Untitled video" : String(name.prefix(200)), byteCount: bytes,
+                                      sourceURL: sourceURL, folderID: folderID, channel: Self.cleanedChannel(channel))
+            if let artwork { staged.hasArtwork = Self.stageArtwork(artwork, at: stagedArtworkFile(for: id)) }
+            return staged
         } catch {
             try? FileManager.default.removeItem(at: staging)
             if control.isCancelled { throw CancellationError() }
@@ -305,21 +346,25 @@ public actor VideoLibrary {
     /// item goes into the staged folder, or is Unfiled if that folder was deleted meanwhile.
     ///
     /// With `replacing`, the copy takes over that video's title, import date, saved position,
-    /// last-played date and folder: this is how a video whose copy is missing is re-imported. The
-    /// old entry, and its old copy if there is one, go in the same commit.
+    /// last-played date, folder and channel, and its artwork unless it brings its own: this is how
+    /// a video whose copy is missing is re-imported. The old entry, and its old copy if there is
+    /// one, go in the same commit.
     public func commitImport(_ staged: StagedImport, duration: Double, replacing replaced: UUID? = nil) throws -> Video {
         guard duration.isFinite, duration > 0, isOwnStaging(staged),
               FileManager.default.fileExists(atPath: staged.url.path) else { throw LibraryError.invalidVideo }
         var video = Video(id: staged.id, title: staged.title, fileName: staged.fileName, duration: duration,
                           byteCount: staged.byteCount, importedAt: Date(), position: 0, sourceURL: staged.sourceURL,
-                          folderID: existingFolder(staged.folderID))
+                          folderID: existingFolder(staged.folderID), channel: Self.cleanedChannel(staged.channel))
         var oldCopy: (file: URL, staging: URL)?
+        var oldArtwork: URL?
         if let replaced {
             guard let old = contents.videos.first(where: { $0.id == replaced }) else { throw LibraryError.missingVideo }
             video = Video(id: staged.id, title: old.title, fileName: staged.fileName, duration: duration,
                           byteCount: staged.byteCount, importedAt: old.importedAt,
                           position: old.position < duration ? old.position : 0, lastPlayedAt: old.lastPlayedAt,
-                          sourceURL: staged.sourceURL ?? old.sourceURL, folderID: old.folderID)
+                          sourceURL: staged.sourceURL ?? old.sourceURL, folderID: old.folderID,
+                          channel: Self.cleanedChannel(staged.channel) ?? old.channel)
+            oldArtwork = artworkURL(for: old)
             let file = mediaURL(for: old)
             if FileManager.default.fileExists(atPath: file.path) {
                 let staging = mediaDirectory.appendingPathComponent(Self.removingPrefix + old.id.uuidString)
@@ -337,13 +382,15 @@ public actor VideoLibrary {
         if let oldCopy { try? FileManager.default.removeItem(at: oldCopy.staging) }
         try? FileManager.default.moveItem(at: staged.url, to: mediaURL(for: video))
         Self.excludeFromBackup(mediaURL(for: video))
+        placeArtwork(of: staged, replacing: oldArtwork)
         return video
     }
 
-    /// Deletes a staged copy that will not be committed.
+    /// Deletes a staged copy, and its artwork, that will not be committed.
     public nonisolated func discard(_ staged: StagedImport) {
         guard isOwnStaging(staged) else { return }
         try? FileManager.default.removeItem(at: staged.url)
+        try? FileManager.default.removeItem(at: stagedArtworkFile(for: staged.id))
     }
 
     /// Stages and commits in one call; the copy is discarded if the commit fails.
@@ -492,9 +539,11 @@ public actor VideoLibrary {
         contents = next
     }
 
-    /// Commits `next` and deletes the copies of `removed`. The copies are moved aside first and put
-    /// back if the catalog can't be written; a launch finishes or undoes a removal that was cut off
-    /// in between. Only the library's own copies are deleted, never an imported original.
+    /// Commits `next` and deletes the copies of `removed`, and their artwork. The copies are moved
+    /// aside first and put back if the catalog can't be written; a launch finishes or undoes a
+    /// removal that was cut off in between. Artwork is deleted once the commit is written, and a
+    /// launch deletes what an interruption left. Only the library's own copies are deleted, never
+    /// an imported original.
     private func commit(_ next: Contents, removingCopiesOf removed: [Video]) throws {
         var moved: [(file: URL, staging: URL)] = []
         do {
@@ -511,6 +560,21 @@ public actor VideoLibrary {
             throw error
         }
         for copy in moved { try? FileManager.default.removeItem(at: copy.staging) }
+        for video in removed { try? FileManager.default.removeItem(at: artworkFile(for: video.id)) }
+    }
+
+    /// Puts staged artwork in place once its import is committed. Without one, a re-imported item
+    /// keeps the artwork of the item it replaces.
+    private func placeArtwork(of staged: StagedImport, replacing previous: URL?) {
+        let file = artworkFile(for: staged.id)
+        let waiting = stagedArtworkFile(for: staged.id)
+        if staged.hasArtwork, FileManager.default.fileExists(atPath: waiting.path) {
+            try? FileManager.default.moveItem(at: waiting, to: file)
+            if let previous { try? FileManager.default.removeItem(at: previous) }
+        } else if let previous {
+            try? FileManager.default.moveItem(at: previous, to: file)
+        }
+        if FileManager.default.fileExists(atPath: file.path) { Self.excludeFromBackup(file) }
     }
 
     private static func write(_ contents: Contents, to url: URL) throws {
@@ -540,9 +604,10 @@ public actor VideoLibrary {
     }
 
     /// Keeps every usable entry. An item whose identity, file name, duration or size is wrong is
-    /// dropped (its copy stays in `Media/`); an empty title or an impossible position is reset. A
-    /// folder that can't be read is dropped, and a name that is empty, too long or already taken
-    /// is changed. An item whose folder isn't listed becomes Unfiled.
+    /// dropped (its copy stays in `Media/`); an empty title or an impossible position is reset, and
+    /// a channel is trimmed (an empty one dropped). A folder that can't be read is dropped, and a
+    /// name that is empty, too long or already taken is changed. An item whose folder isn't listed
+    /// becomes Unfiled.
     private static func sanitize(_ storedFolders: [Lossy<Folder>],
                                  _ entries: [Lossy<Video>]) -> (contents: Contents, repairs: LibraryHealth) {
         var repairs = LibraryHealth()
@@ -579,6 +644,10 @@ public actor VideoLibrary {
                 video.sourceURL = nil
                 fixed = true
             }
+            if let channel = video.channel, cleanedChannel(channel) != channel {
+                video.channel = cleanedChannel(channel)
+                fixed = true
+            }
             if fixed { repairs.repairedEntries += 1 }
             if let folder = video.folderID, !folderIDs.contains(folder) {
                 video.folderID = nil
@@ -608,12 +677,15 @@ public actor VideoLibrary {
     }
 
     /// Gives a library from before folders its first two: Videos, with every item in it, and an
-    /// empty Music folder to drag music videos into. Returns them.
+    /// empty Music folder to drag music videos into. A sound file goes into Music, though no
+    /// library from before folders can hold one. Returns them.
     private static func fileIntoFirstFolders(_ contents: inout Contents) -> [Folder] {
         let music = Folder(name: "Music", kind: .music)
         let videos = Folder(name: "Videos", kind: .video)
         contents.folders = [music, videos]
-        for index in contents.videos.indices { contents.videos[index].folderID = videos.id }
+        for index in contents.videos.indices {
+            contents.videos[index].folderID = contents.videos[index].isAudio ? music.id : videos.id
+        }
         return [music, videos]
     }
 
@@ -630,6 +702,54 @@ public actor VideoLibrary {
         return destination
     }
 
+    private nonisolated func artworkFile(for id: UUID) -> URL {
+        artworkDirectory.appendingPathComponent(Self.artworkName(id))
+    }
+
+    private nonisolated func stagedArtworkFile(for id: UUID) -> URL {
+        artworkDirectory.appendingPathComponent(Self.importingPrefix + Self.artworkName(id))
+    }
+
+    static func artworkName(_ id: UUID) -> String { id.uuidString.lowercased() + ".jpg" }
+
+    /// The id in an artwork file name Trice writes: `<lowercase uuid>.jpg`.
+    static func artworkID(fromFileName name: String) -> UUID? {
+        guard name.hasSuffix(".jpg") else { return nil }
+        let stem = String(name.dropLast(4))
+        guard let id = UUID(uuidString: stem), id.uuidString.lowercased() == stem else { return nil }
+        return id
+    }
+
+    /// Whether `url` is a regular file of up to `maximumArtworkBytes` that starts as a JPEG does.
+    static func isArtwork(_ url: URL) -> Bool {
+        let values = try? URL(fileURLWithPath: url.path).resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        guard values?.isRegularFile == true, let size = values?.fileSize, size > 3, size <= maximumArtworkBytes,
+              let handle = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? handle.close() }
+        return (try? handle.read(upToCount: 3)) == Data([0xFF, 0xD8, 0xFF])
+    }
+
+    /// Copies artwork to `destination` for the commit, kept out of backups. False, with nothing
+    /// written, when it isn't artwork or can't be copied.
+    private static func stageArtwork(_ source: URL, at destination: URL) -> Bool {
+        guard source.isFileURL, isArtwork(source) else { return false }
+        try? FileManager.default.removeItem(at: destination)
+        do {
+            try FileManager.default.copyItem(at: source, to: destination)
+        } catch {
+            try? FileManager.default.removeItem(at: destination)
+            return false
+        }
+        excludeFromBackup(destination)
+        return true
+    }
+
+    /// A channel name as it is kept: trimmed and up to 200 characters, or nil when empty.
+    static func cleanedChannel(_ name: String?) -> String? {
+        guard let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
+        return String(trimmed.prefix(200))
+    }
+
     private nonisolated func isOwnStaging(_ staged: StagedImport) -> Bool {
         Self.mediaID(fromFileName: staged.fileName) == staged.id
             && staged.url.standardizedFileURL.path
@@ -637,10 +757,15 @@ public actor VideoLibrary {
     }
 
     /// Restores a removal interrupted before its catalog commit, and completes an import whose
-    /// catalog entry was written before its copy was renamed.
-    private static func finishInterruptedWork(for videos: [Video], in media: URL) {
+    /// catalog entry was written before its copy, or its artwork, was renamed.
+    private static func finishInterruptedWork(for videos: [Video], in media: URL, artwork: URL) {
         let fileManager = FileManager.default
         for video in videos {
+            let picture = artwork.appendingPathComponent(artworkName(video.id))
+            let stagedPicture = artwork.appendingPathComponent(importingPrefix + artworkName(video.id))
+            if !fileManager.fileExists(atPath: picture.path), fileManager.fileExists(atPath: stagedPicture.path) {
+                try? fileManager.moveItem(at: stagedPicture, to: picture)
+            }
             let destination = media.appendingPathComponent(video.fileName)
             guard !fileManager.fileExists(atPath: destination.path) else { continue }
             let removing = media.appendingPathComponent(removingPrefix + video.id.uuidString)
@@ -687,7 +812,34 @@ public actor VideoLibrary {
         }
     }
 
-    /// The id encoded in a media file name Trice writes: `<lowercase uuid>.<mp4|mov|m4v>`.
+    /// Deletes artwork nothing needs any more: staged artwork whose import was never committed (or
+    /// was already completed), and the artwork of items no longer listed. Artwork stays while its
+    /// item's copy is still in `Media/`, as that copy can be adopted back. Only names this library
+    /// writes are considered, and only directly inside `Artwork/`.
+    private static func sweepArtwork(_ artwork: URL, media: URL, listing videos: [Video]) {
+        let fileManager = FileManager.default
+        let listed = Set(videos.map(\.id))
+        guard let names = try? fileManager.contentsOfDirectory(atPath: artwork.path) else { return }
+        let copies = Set(((try? fileManager.contentsOfDirectory(atPath: media.path)) ?? []).compactMap(mediaID(fromFileName:)))
+        for name in names {
+            let leftover: Bool
+            if name.hasPrefix(importingPrefix) {
+                let finalName = String(name.dropFirst(importingPrefix.count))
+                guard let id = artworkID(fromFileName: finalName) else { continue }
+                leftover = !listed.contains(id) || fileManager.fileExists(atPath: artwork.appendingPathComponent(finalName).path)
+            } else if let id = artworkID(fromFileName: name) {
+                leftover = !listed.contains(id) && !copies.contains(id)
+            } else {
+                continue
+            }
+            let url = artwork.appendingPathComponent(name)
+            guard leftover, (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else { continue }
+            try? fileManager.removeItem(at: url)
+        }
+    }
+
+    /// The id encoded in a media file name Trice writes: `<lowercase uuid>.<extension>`, with one of
+    /// `mediaExtensions`.
     static func mediaID(fromFileName name: String) -> UUID? {
         let ext = (name as NSString).pathExtension
         let stem = (name as NSString).deletingPathExtension
