@@ -1,0 +1,4 @@
+// The one place for the app's version; every target in Trice.xcodeproj reads it.
+// Raise MARKETING_VERSION for a release and CURRENT_PROJECT_VERSION for every uploaded build.
+MARKETING_VERSION = 0.1
+CURRENT_PROJECT_VERSION = 1
