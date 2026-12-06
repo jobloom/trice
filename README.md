@@ -18,8 +18,8 @@ session and list rows that the Mac app builds too; `Mac/` holds the Mac window, 
 
 ## Build and test
 
-Open `Trice.xcodeproj` in Xcode 26 or later. No server, account, API key or network permission is
-needed. The version of both apps is set in `Config/Version.xcconfig`; the icons in
+Open `Trice.xcodeproj` in Xcode 26 or later. No server, account or API key is needed; only YouTube
+downloads use the network. The version of both apps is set in `Config/Version.xcconfig`; the icons in
 `App/Assets.xcassets` are placeholders.
 
 - **iPhone and iPad:** choose the Trice scheme and a simulator, then run. For a physical device,
@@ -100,6 +100,32 @@ hands back when playback ends. Progress saves every five seconds, when the app l
 foreground and when playback ends. Completed videos reopen at the beginning. Codec and track
 availability depend on the file and device; external subtitle files are a later step.
 
+## YouTube downloads (personal use only)
+
+Trice can download ordinary public YouTube videos into the library for your own personal viewing.
+It is for personal use only and will never be submitted to the App Store: YouTube's terms don't
+allow downloading outside YouTube's own features. Respecting those terms and the copyright of each
+video is your responsibility. Trice shows this notice before the first download.
+
+- Trice never signs in to YouTube and sends no cookies.
+- It refuses, with a plain message:
+  - DRM-protected videos (Widevine, FairPlay, PlayReady);
+  - purchases, rentals and Premium-only content;
+  - private, members-only and age-restricted videos.
+- You pick a quality from those your device can play:
+  - up to 1080p in H.264 on every device;
+  - up to 2160p (4320p where offered), 60 fps and HDR in AV1, on devices with an A17 Pro, M3 or
+    later chip.
+
+  Picture and sound are combined into one MP4 without re-encoding.
+- Downloads resume after a failure or a cancel; on iPhone and iPad they continue in the
+  background.
+- A finished download enters the library like an import, with its title and YouTube link.
+
+The engine is in `Sources/TriceCore/Download`; the [design note](docs/downloader.md) explains it.
+Its screens come after the Mac app. `swift run trice-youtube-check <link>` tries one real video
+by hand and deletes it afterwards.
+
 ## Device checklist before release
 
 Simulators and the core tests do not cover these. Run them from Xcode on an iPhone and an iPad.
@@ -153,8 +179,8 @@ Intel.
 8. VoiceOver: sidebar rows read the title, duration and progress, and finished imports are
    announced.
 
-This milestone covers the local-video workflow selected for #1. Downloads, transfer/sync and
-external subtitle import need separate design and device validation.
+This milestone covers the local-video workflow selected for #1. Transfer/sync and external
+subtitle import need separate design and device validation.
 
 Platform references: [AVPlayerViewController](https://developer.apple.com/documentation/avkit/avplayerviewcontroller),
 [Files import and security-scoped access](https://developer.apple.com/documentation/swiftui/view/fileimporter(ispresented:allowedcontenttypes:allowsmultipleselection:oncompletion:)),

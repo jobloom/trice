@@ -1,0 +1,192 @@
+# YouTube downloader
+
+Status, 2026-12-06: the engine is in `Sources/TriceCore/Download`. There are no screens for it
+yet; they come after the Mac app.
+
+Trice downloads ordinary public YouTube videos for personal use only, and will never be submitted
+to the App Store: YouTube's terms forbid downloading outside YouTube's own features. Respecting
+those terms and each video's copyright is the user's responsibility. Trice shows a notice saying
+so before the first download.
+
+## Rules the code enforces
+
+- **DRM is refused.** A video is refused, whatever else YouTube's answer says, if any part of it
+  shows DRM: a license server, DRM parameters, or a stream naming Widevine, FairPlay or PlayReady.
+  Trice never picks a clear stream of a video that is protected anywhere. Purchases, rentals and
+  Premium-only content are refused the same way.
+- **No account.** Trice has no login. Requests carry no cookies, account, visitor identity or
+  token, and the sessions accept and store no cookies.
+- **No gates are opened.** Trice does not pre-confirm content or age warnings
+  (`contentCheckOk`/`racyCheckOk`). A video behind a sign-in, an age check, a members-only wall, a
+  region block, a content warning or a bot check is refused with a plain message. That refusal is
+  final: no other client is tried.
+- **Only one fallback.** The second client is asked only when the first refuses a video without
+  giving a reason that applies to every client. This is how YouTube treats "made for kids" videos
+  on the visionOS client.
+- **The notice comes first.** `DownloadEngine` contacts YouTube only after
+  `DownloadNotice.accept()` has been called.
+
+## Getting stream addresses: our own InnerTube client
+
+The engine asks YouTube's player API itself, as one of two YouTube apps:
+
+- `VISIONOS`, YouTube's Apple Vision Pro app.
+- `IOS_PRODUCER`, YouTube's iOS creator app. It offers only H.264 and AAC, but it does serve
+  made-for-kids videos.
+
+Neither app needs a proof-of-origin token or YouTube's JavaScript player. Their stream addresses
+are plain URLs, so Trice never runs YouTube's code and never deciphers a signature or the "n"
+parameter. These are the clients yt-dlp falls back to when no JavaScript runtime is available.
+The client values (`InnerTube.swift`) are copied from yt-dlp's table in
+`yt_dlp/extractor/youtube/_base.py` (release 2026.12.06).
+
+**Why not YouTubeKit.** [YouTubeKit](https://github.com/alexeichhorn/YouTubeKit) 0.4.11 (MIT,
+released 2026-11-30) is maintained and works.
+
+- **How it reads streams:** it solves the signature and "n" challenges by running YouTube's
+  player JavaScript in JavaScriptCore, using bundled meriyah and astring and yt-dlp's own solver
+  script (`yt-dlp/ejs`). Its optional remote fallback lets the author's server run the extraction,
+  with the device making the requests.
+- **Why it doesn't fit our rules:**
+  - When its usual clients return no streams, it automatically tries an age-gate workaround
+    (`bypassAgeGate()`, through the `WEB_CREATOR` client).
+  - It pre-confirms content warnings.
+  - It drops DRM streams silently instead of reporting them.
+  - None of this can be switched off without forking it.
+- **Why it doesn't fit our tests:** it calls `URLSession.shared` directly, so it can't be tested
+  against recorded answers, and its integration tests go to the live network.
+
+Our client is about 1,850 lines with no dependency and no JavaScript, and its tests use fixtures.
+
+**When YouTube changes.** This happens often. On 2026-08-17, for example, YouTube refused every
+stream of the `ANDROID_VR` client. Our client fails safe: an answer it doesn't understand, stream
+addresses behind a cipher, SABR-only streaming, or addresses refused even after asking again all
+end with `DownloadError.extractionChanged`. The user sees "YouTube changed how it delivers videos…
+An update to Trice is needed." Nothing is retried in another way. The usual fix is to update the
+two client entries from yt-dlp's table.
+
+## Formats and resolutions
+
+AVFoundation reads MP4 but not WebM, so only MP4 streams are offered:
+
+| Stream | Codecs | Offered on |
+| --- | --- | --- |
+| Picture | H.264 (`avc1`) | every device |
+| Picture | AV1 (`av01`) | devices that decode AV1 in hardware: A17 Pro and later, M3 and later |
+| Picture | HEVC | handled, though YouTube doesn't offer it to these clients |
+| Sound | AAC (`mp4a`) | every device; AC-3 and E-AC-3 are handled too |
+
+VP9 and Opus (WebM) are never offered. AV1 support is read from VideoToolbox at run time.
+
+For most qualities YouTube sends the picture and the sound as separate streams. Trice joins them
+with `AVMutableComposition` and a passthrough `AVAssetExportSession` into MP4 (QuickTime when MP4
+can't carry them), so nothing is re-encoded.
+
+The user picks one quality from `YouTubeVideo.qualities`. There is one choice per resolution,
+frame rate and dynamic range, best first. Each choice pairs:
+
+- the best picture: AV1 before HEVC before H.264 when the device decodes it, then the higher
+  bitrate;
+- the best sound: AAC from the video's original-language track when it is dubbed.
+
+A single-file stream (360p, itag 18) is offered only when no separate stream covers that
+resolution.
+
+What that leaves:
+
+- **Devices without AV1** reach 1080p, at 60 fps when the video has it. These are iPhones before
+  the 15 Pro, iPads without an M3, M4 or A17 Pro, and M1, M2 and Intel Macs. YouTube encodes H.264
+  only up to 1080p for almost all videos, and VP9's 1440p and 2160p are WebM.
+- **Devices with AV1** reach 1440p, 2160p and 4320p, 60 fps and HDR, wherever YouTube has an AV1
+  encode. It has one for most high-resolution videos, but not all. These are iPhone 15 Pro and
+  later, iPads with an M3, M4 or A17 Pro, and Macs with an M3 or later.
+
+## API
+
+```swift
+let engine = try DownloadEngine(library: library)        // one per library, for the app's life
+DownloadNotice.accept()                                  // after the user accepts the notice
+let video = try await engine.resolve(link)               // YouTubeVideo: title, author, duration,
+                                                         // sourceURL, qualities (best first), formats
+let saved = try await engine.download(video, quality: video.qualities[0]) { progress in
+    // progress.phase: .waiting(until:) / .downloading / .combining / .importing
+    // progress.fraction, receivedBytes, totalBytes
+}                                                        // returns the library's Video
+let stopped = await engine.interruptedDownloads()        // cancelled, failed or cut off by a quit
+let resumed = try await engine.resume(stopped[0])        // fetches only the missing segments
+await engine.discard(stopped[0])
+engine.handleBackgroundEvents(completion: handler)       // iOS: from handleEventsForBackgroundURLSession
+```
+
+Cancelling the task that runs `download` or `resume` stops it and keeps what was downloaded.
+
+## How a download runs
+
+1. **Free space.** Before writing anything, the engine checks for room for the rest of the
+   download, plus a second copy, plus 200 MB. The second copy is needed because joining and
+   combining each write the file again before the first copy is deleted.
+2. **Preroll wait.** If YouTube's answer has a preroll ad, the engine waits for that time first.
+   YouTube refuses the streams until it has passed.
+3. **Segments.** Each stream is fetched in 10 MB HTTP range requests, the size yt-dlp also uses.
+   Each segment is a download task, saved as its own file in `Downloads/<id>/`, after checking the
+   status, `Content-Range` and size. `Downloads/` sits next to `Media/` and is kept out of backups.
+   - **On iOS** a background `URLSession` gets every segment up front, so the transfer continues
+     while Trice is suspended. Segments that finish while Trice isn't running are filed when the
+     system wakes it, because each task's description names its download and byte range.
+   - **Elsewhere** a few segments run at a time.
+4. **Errors.**
+   - Expired addresses (HTTP 403 or 410) are asked for again.
+   - Network and server errors are retried three times. The count starts again whenever segments
+     arrive.
+5. **Finishing.**
+   - Segments are joined into one file per stream, and picture and sound are combined.
+   - The file must play on this device.
+   - It then goes through the library's import pipeline: staged in `Media/`, committed to the
+     catalog with its title, watch page (`Video.sourceURL`) and the length read from the file,
+     and kept out of backups.
+   - A download interrupted after the commit is recognised as done.
+   - Downloads stay in the library, with no thumbnail scraping: the player makes its thumbnails
+     from the file.
+
+## Tests
+
+`swift test` covers this with fixtures and generated media. Nothing in the tests or in CI goes
+to the network.
+
+- **Fixtures.** `Tests/TriceCoreTests/Fixtures/YouTube` holds player answers for:
+  - an ordinary 4K video;
+  - an HDR 60 fps video with a dubbed track;
+  - a made-for-kids video, as both clients see it;
+  - DRM, payment, Premium, private, age, region, members-only, removed, live, content-warning,
+    cipher-only and SABR-only answers.
+
+  `player-bot-check.json` is the answer YouTube sent this project on 2026-12-06, with its
+  identifiers replaced. The others follow the same answer shape with invented videos.
+- **Coverage:**
+  - link parsing;
+  - answer reading and every refusal;
+  - quality selection with and without AV1;
+  - segment planning and task descriptions;
+  - the title and source hook in the import pipeline;
+  - combining fragmented H.264 and AAC streams generated on the test machine;
+  - the whole engine against a stub YouTube. That includes the notice, the space check, resuming
+    after a failure with range requests for only the missing segments, cancel and discard,
+    expired addresses, a single-file download after a preroll wait, and cleaning up leftovers.
+
+**Manual check.** To try one real video by hand, run:
+
+```sh
+swift run trice-youtube-check 'https://www.youtube.com/watch?v=SkVqJ1SGeL0' [--quality 1080p] [--keep]
+```
+
+It downloads into a temporary library, prints the tracks and length of the result and deletes it.
+Use it only with videos you may download, such as Creative Commons videos.
+
+**Result on 2026-12-06.** The check was run once on "Caminandes 3: Llamigos", a Creative Commons
+Attribution video on the Blender channel. YouTube answered the `VISIONOS` player request with
+`LOGIN_REQUIRED`: "Sign in to confirm you're not a bot". The engine stopped with its bot-check
+message, as designed, so nothing was downloaded.
+
+Clients such as yt-dlp and YouTubeKit avoid this check by first opening an anonymous visitor
+session: they read `VISITOR_DATA` from a YouTube page and send it as `X-Goog-Visitor-Id`. Trice
+doesn't do this. Whether it should is an open decision.
