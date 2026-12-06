@@ -397,6 +397,7 @@
 			isa = PBXGroup;
 			children = (
 				17B479929624884183D2346D,
+				2EAA9C5E6314AF299A8557B6,
 			);
 			path = TriceAppTests;
 			sourceTree = "<group>";
@@ -410,6 +411,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				48140828A9168FD0E065AF34,
+				44F79C877E01AEF3CF5C90B7,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -548,6 +550,16 @@
 		3AA88D351B927E3633A4F8C8 = {
 			isa = PBXBuildFile;
 			fileRef = AE5E0C36C492E8E0DE50B776;
+		};
+		2EAA9C5E6314AF299A8557B6 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = MovieFixture.swift;
+			sourceTree = "<group>";
+		};
+		44F79C877E01AEF3CF5C90B7 = {
+			isa = PBXBuildFile;
+			fileRef = 2EAA9C5E6314AF299A8557B6;
 		};
 	};
 	rootObject = 98F54143AB4E86B28C3AFEE0;
