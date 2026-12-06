@@ -494,13 +494,14 @@ public actor VideoLibrary {
                                                      _ body: @escaping @Sendable (URL) throws -> T) async throws -> T {
         let coordinator = NSFileCoordinator()
         control.whenCancelled { coordinator.cancel() }
-        let intent = NSFileAccessIntent.readingIntent(with: url, options: [.withoutChanges])
+        // Read only inside the coordinated block. Older SDKs do not mark the intent Sendable.
+        let intent = Unchecked(NSFileAccessIntent.readingIntent(with: url, options: [.withoutChanges]))
         let queue = OperationQueue()
         queue.qualityOfService = .userInitiated
         return try await withCheckedThrowingContinuation { continuation in
-            coordinator.coordinate(with: [intent], queue: queue) { error in
+            coordinator.coordinate(with: [intent.value], queue: queue) { error in
                 if let error { continuation.resume(throwing: error); return }
-                continuation.resume(with: Result { try body(intent.url) })
+                continuation.resume(with: Result { try body(intent.value.url) })
             }
         }
     }
@@ -560,6 +561,12 @@ public actor VideoLibrary {
         }
     }
 
+}
+
+/// Carries a value whose SDK lacks a Sendable annotation into a closure that only reads it.
+private struct Unchecked<Value>: @unchecked Sendable {
+    let value: Value
+    init(_ value: Value) { self.value = value }
 }
 
 /// Shared between an import's task, its coordinated read and the `copyfile` callback.
