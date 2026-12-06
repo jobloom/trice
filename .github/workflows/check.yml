@@ -8,11 +8,17 @@ permissions:
 concurrency:
   group: check-${{ github.ref }}
   cancel-in-progress: true
+env:
+  # One Xcode for every job instead of the runner image's default, which changes over time.
+  # Xcode 26.3 builds with the iOS 26.2 SDK and runs on the image's iOS 26.2 simulators.
+  DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
 jobs:
   core:
     runs-on: macos-15
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: xcodebuild -version
       - run: swift test
   ios:
     runs-on: macos-15
@@ -22,20 +28,22 @@ jobs:
       matrix:
         device: [iPhone, iPad]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Select an available simulator
         id: simulator
         env:
           DEVICE_FAMILY: ${{ matrix.device }}
         run: |
-          xcrun simctl list devices available --json > /tmp/trice-devices.json
+          xcrun simctl list devices available --json > "$RUNNER_TEMP/trice-devices.json"
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import json, os
-          devices = json.load(open('/tmp/trice-devices.json'))['devices']
-          for runtime, values in sorted(devices.items(), reverse=True):
-              if 'iOS' not in runtime:
-                  continue
-              matches = [d for d in values if d['name'].startswith(os.environ['DEVICE_FAMILY'])]
+          import json, os, re
+          devices = json.load(open(os.path.join(os.environ['RUNNER_TEMP'], 'trice-devices.json')))['devices']
+          def version(runtime):
+              match = re.search(r'iOS-(\d+)-(\d+)', runtime)
+              return tuple(int(part) for part in match.groups()) if match else None
+          runtimes = sorted((r for r in devices if version(r)), key=version, reverse=True)
+          for runtime in runtimes:
+              matches = [d for d in devices[runtime] if d['name'].startswith(os.environ['DEVICE_FAMILY'])]
               if matches:
                   print('id=' + matches[0]['udid'])
                   break
@@ -46,10 +54,11 @@ jobs:
         env:
           SIMULATOR_ID: ${{ steps.simulator.outputs.id }}
         run: |
+          xcodebuild -version
           xcodebuild test -project Trice.xcodeproj -scheme Trice \
             -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
             -parallel-testing-enabled NO -resultBundlePath TestResults CODE_SIGNING_ALLOWED=NO
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: test-results-${{ matrix.device }}
