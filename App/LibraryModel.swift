@@ -29,7 +29,10 @@ final class LibraryModel: ObservableObject {
     @Published var isAvailable = false
     /// The library was saved by a newer version of Trice: watch only, nothing is written.
     @Published private(set) var isReadOnly = false
+    /// YouTube downloads, available once the library is open and can be written.
+    @Published private(set) var downloads: DownloadsModel?
     private var library: VideoLibrary?
+    private var opening: Task<Void, Never>?
     private var importTask: Task<Void, Never>?
     /// The newest position save. Each save waits for the one before it.
     private var lastSave: Task<Void, Never>?
@@ -37,8 +40,18 @@ final class LibraryModel: ObservableObject {
 
     init(directory: URL? = nil) { suppliedDirectory = directory }
 
+    /// Opens the library once, also when iOS launches Trice in the background for finished
+    /// downloads while the window opens it too.
     func load() async {
+        if let opening { return await opening.value }
         guard library == nil else { return }
+        let task = Task { await open() }
+        opening = task
+        await task.value
+        opening = nil
+    }
+
+    private func open() async {
         isLoading = true
         defer { isLoading = false }
         do {
@@ -51,7 +64,36 @@ final class LibraryModel: ObservableObject {
             isAvailable = true
             let recovered = await adoptUnlistedMedia(of: library)
             if let summary = Self.summary(of: library.health, recovered: recovered) { problem = summary }
+            await openDownloads(for: library)
         } catch { problem = error.localizedDescription }
+    }
+
+    /// Creates the download engine next to the library, at launch, so that on iOS its background
+    /// session picks up transfers that finished while Trice was not running. Not while the app
+    /// only hosts unit tests, which make libraries of their own.
+    private func openDownloads(for library: VideoLibrary) async {
+        guard downloads == nil, !library.health.isReadOnly, !Self.isHostingUnitTests else { return }
+        do {
+            let downloads = try await DownloadsModel.make(
+                library: library,
+                finished: { [weak self] _ in await self?.refresh() },
+                report: { [weak self] message in self?.problem = message })
+            self.downloads = downloads
+            await downloads.refreshInterrupted()
+        } catch {
+            problem = "YouTube downloads are unavailable. \(error.localizedDescription)"
+        }
+    }
+
+    /// iOS wakes or launches Trice when transfers it handed to the system have finished. The
+    /// engine files them and then calls `completion`.
+    func handleBackgroundDownloadEvents(identifier: String, completion: @escaping @Sendable () -> Void) {
+        guard identifier == DownloadEngine.defaultSessionIdentifier else { return completion() }
+        Task {
+            await load()
+            guard let downloads else { return completion() }
+            downloads.engine.handleBackgroundEvents(completion: completion)
+        }
     }
 
     func localURL(for video: Video) -> URL? { library?.mediaURL(for: video) }

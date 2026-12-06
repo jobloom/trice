@@ -92,7 +92,8 @@ jobs:
             | grep -E '^ *ENABLE_HARDENED_RUNTIME = YES$'
           codesign --display --entitlements - --xml "$app" > "$RUNNER_TEMP/entitlements.plist"
           plutil -p "$RUNNER_TEMP/entitlements.plist"
-          for key in com.apple.security.app-sandbox com.apple.security.files.user-selected.read-only; do
+          for key in com.apple.security.app-sandbox com.apple.security.files.user-selected.read-only \
+                     com.apple.security.network.client; do
             [ "$(/usr/libexec/PlistBuddy -c "Print :$key" "$RUNNER_TEMP/entitlements.plist")" = true ]
           done
           version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")

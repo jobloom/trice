@@ -15,11 +15,15 @@ struct MacLibraryView: View {
     @State private var renaming: Video?
     @State private var removing: Video?
     @State private var isDropTargeted = false
+    @State private var showDownload = false
 
     private var visible: [Video] { model.videos(matching: search, continueOnly: continueOnly) }
     private var selectedVideo: Video? { model.videos.first { $0.id == model.selected } }
     private var canImport: Bool { model.isAvailable && !model.isReadOnly && model.importing == nil }
-    private var isPresenting: Bool { showImporter || renaming != nil || removing != nil || model.problem != nil }
+    private var isPresenting: Bool {
+        showImporter || showDownload || renaming != nil || removing != nil || model.problem != nil
+    }
+    private var canDownload: Bool { model.downloads != nil && !model.isReadOnly }
 
     var body: some View {
         NavigationSplitView {
@@ -30,7 +34,13 @@ struct MacLibraryView: View {
         }
         .searchable(text: $search, placement: .sidebar, prompt: "Find a video")
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
+            ToolbarItemGroup(placement: .primaryAction) {
+                if model.downloads != nil {
+                    Button("Download from YouTube", systemImage: "arrow.down.circle") { showDownload = true }
+                        .help("Download a YouTube video (⇧⌘D)")
+                        .disabled(!canDownload)
+                        .accessibilityIdentifier("download-video")
+                }
                 Button("Import Videos", systemImage: "plus") { openImporter() }
                     .help("Import videos (⌘O)")
                     .disabled(!canImport)
@@ -56,6 +66,9 @@ struct MacLibraryView: View {
             relinking = nil
         }
         .sheet(item: $renaming) { video in RenameSheet(video: video, model: model) }
+        .sheet(isPresented: $showDownload) {
+            if let downloads = model.downloads { DownloadSheet(downloads: downloads) }
+        }
         .confirmationDialog("Remove this video?", isPresented: Binding(
             get: { removing != nil }, set: { if !$0 { removing = nil } }
         ), titleVisibility: .visible, presenting: removing) { video in
@@ -118,8 +131,11 @@ struct MacLibraryView: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if let status = model.importing {
-                ImportProgressBar(status: status) { model.cancelImport() }
+            VStack(spacing: 0) {
+                if let status = model.importing {
+                    ImportProgressBar(status: status) { model.cancelImport() }
+                }
+                if let downloads = model.downloads { DownloadsBar(downloads: downloads) }
             }
         }
         .navigationTitle("Trice")
@@ -155,6 +171,9 @@ struct MacLibraryView: View {
                 Text("Import a video, or drop one here, to watch it in Trice. The original stays where it is.")
             } actions: {
                 Button("Import Videos…") { openImporter() }.disabled(!canImport)
+                if model.downloads != nil {
+                    Button("Download from YouTube…") { showDownload = true }.disabled(!canDownload)
+                }
             }
         } else {
             ContentUnavailableView("Pick something to watch", systemImage: "play.rectangle.on.rectangle",
@@ -178,6 +197,7 @@ struct MacLibraryView: View {
         guard !isPresenting else { return LibraryActions() }
         var actions = LibraryActions()
         if canImport { actions.importVideos = { openImporter() } }
+        if canDownload { actions.downloadFromYouTube = { showDownload = true } }
         if let video = selectedVideo, !model.isReadOnly {
             actions.renameSelected = { renaming = video }
             actions.removeSelected = { removing = video }

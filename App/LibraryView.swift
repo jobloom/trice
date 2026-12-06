@@ -11,6 +11,7 @@ struct LibraryView: View {
     @State private var continueOnly = false
     @State private var renaming: Video?
     @State private var removing: Video?
+    @State private var showDownload = false
 
     private var visible: [Video] { model.videos(matching: search, continueOnly: continueOnly) }
 
@@ -57,7 +58,10 @@ struct LibraryView: View {
                     } description: {
                         Text(search.isEmpty ? (continueOnly ? "Videos you start will appear here." : "Import a video from Files to watch it offline. The original stays where it is.") : "Try another name or clear your search.")
                     } actions: {
-                        if !continueOnly && search.isEmpty { importButton }
+                        if !continueOnly && search.isEmpty {
+                            importButton
+                            if model.downloads != nil { downloadButton }
+                        }
                     }
                 } else {
                     List(selection: $model.selected) {
@@ -90,10 +94,16 @@ struct LibraryView: View {
                 if let status = model.importing {
                     ImportProgressBar(status: status) { model.cancelImport() }
                 }
+                if let downloads = model.downloads { DownloadsBar(downloads: downloads) }
             }
             .navigationTitle("Trice")
             .searchable(text: $search, prompt: "Find a video")
-            .toolbar { ToolbarItem(placement: .primaryAction) { importButton } }
+            .toolbar {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    if model.downloads != nil { downloadButton }
+                    importButton
+                }
+            }
         } detail: {
             if let video = model.videos.first(where: { $0.id == model.selected }) {
                 Group {
@@ -131,6 +141,9 @@ struct LibraryView: View {
             }
         }
         .sheet(item: $renaming) { video in RenameVideo(video: video, model: model) }
+        .sheet(isPresented: $showDownload) {
+            if let downloads = model.downloads { DownloadSheet(downloads: downloads) }
+        }
         .confirmationDialog("Remove this video?", isPresented: Binding(
             get: { removing != nil }, set: { if !$0 { removing = nil } }
         ), titleVisibility: .visible) {
@@ -156,6 +169,14 @@ struct LibraryView: View {
         }
             .disabled(!model.isAvailable || model.isReadOnly || model.importing != nil)
             .accessibilityIdentifier("import-video")
+    }
+
+    /// Opens the download sheet, which shows the personal-use notice until it is accepted. While a
+    /// download runs the sheet can look up the next video, and Download waits for it.
+    private var downloadButton: some View {
+        Button("Download from YouTube", systemImage: "arrow.down.circle") { showDownload = true }
+            .disabled(model.isReadOnly)
+            .accessibilityIdentifier("download-video")
     }
 
     private func reimport(_ video: Video) {
