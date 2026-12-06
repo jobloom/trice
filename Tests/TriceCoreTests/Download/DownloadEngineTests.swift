@@ -92,6 +92,8 @@ import Testing
         let media = StubServer.shared.mediaRequests
         #expect(media.count == segments(samples.video) + segments(samples.audio))
         #expect(media.allSatisfy { $0.value(forHTTPHeaderField: "Range") != nil })
+        // Cellular data is off unless the app turns it on.
+        #expect(media.allSatisfy { !$0.allowsCellularAccess })
         #expect(Set(media.compactMap { $0.url?.query?.components(separatedBy: "&").first }) == ["itag=137", "itag=140"])
         #expect(StubServer.shared.log.allSatisfy { $0.value(forHTTPHeaderField: "Cookie") == nil })
         #expect(StubServer.shared.playerRequests.count == 1)
@@ -313,6 +315,7 @@ import Testing
         let library = try library()
         let engine = try makeEngine(library)
         defer { engine.shutDown() }
+        engine.setAllowsCellular(true)
         let video = try await engine.resolve("https://youtu.be/Fx7_q2Lr9aZ")
         #expect(video.qualities.map(\.id) == ["v18"])
         let reports = Locked<[DownloadProgress]>([])
@@ -324,6 +327,7 @@ import Testing
         #expect(reports.value.first?.phase == .waiting(until: now.addingTimeInterval(15)))
         #expect(StubServer.shared.mediaRequests.count == segments(samples.movie))
         #expect(StubServer.shared.mediaRequests.allSatisfy { $0.url?.query?.hasPrefix("itag=18") == true })
+        #expect(StubServer.shared.mediaRequests.allSatisfy { $0.allowsCellularAccess })
     }
 
     @Test func leftoversAreCleanedUpAndOnlyRealInterruptionsListed() async throws {

@@ -114,6 +114,34 @@ public actor DownloadEngine {
         Task { [downloader] in await downloader.restoreRunningTasks() }
     }
 
+    #if DEBUG
+    /// For UI tests, and only in debug builds: every request, to the player API and for streams,
+    /// goes through `protocolClass` instead of the network, and the notice counts as accepted
+    /// when `noticeAccepted` says so.
+    public init(library: VideoLibrary, routingRequestsThrough protocolClass: AnyClass,
+                noticeAccepted: @escaping @Sendable () -> Bool) throws {
+        var options = Options()
+        let configuration: @Sendable () -> URLSessionConfiguration = {
+            let configuration = DownloadEngine.withoutCookies(.ephemeral)
+            configuration.protocolClasses = [protocolClass]
+            return configuration
+        }
+        options.apiConfiguration = configuration
+        options.mediaConfiguration = { _ in configuration() }
+        options.parallelSegments = 4
+        options.segmentSize = 4096
+        options.noticeAccepted = noticeAccepted
+        try self.init(library: library, sessionIdentifier: "ui-tests", options: options)
+    }
+    #endif
+
+    /// Whether downloads may use cellular data. Off unless the app turns it on; segments then wait
+    /// for Wi-Fi. Applies to segments requested after the change, so to downloads started or
+    /// resumed from then on.
+    public nonisolated func setAllowsCellular(_ allowed: Bool) {
+        downloader.setAllowsCellular(allowed)
+    }
+
     /// Passes on the completion handler iOS gives `application(_:handleEventsForBackgroundURLSession:
     /// completionHandler:)` for this engine's session; it is called once the finished transfers are filed.
     public nonisolated func handleBackgroundEvents(completion: @escaping @Sendable () -> Void) {

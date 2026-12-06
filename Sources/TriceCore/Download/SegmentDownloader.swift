@@ -93,6 +93,7 @@ final class SegmentDownloader: NSObject, URLSessionDownloadDelegate, @unchecked 
     private var eventsFinished: (@Sendable () -> Void)?
     private var eventsFinishedBeforeHandler = false
     private var restored = false
+    private var allowsCellular = false
 
     init(root: URL, configuration: URLSessionConfiguration) {
         self.root = root
@@ -154,6 +155,7 @@ final class SegmentDownloader: NSObject, URLSessionDownloadDelegate, @unchecked 
                                      forHTTPHeaderField: "Range")
                     request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
                     request.httpShouldHandleCookies = false
+                    request.allowsCellularAccess = allowsCellular
                     let task = session.downloadTask(with: request)
                     task.taskDescription = key
                     tasks[key] = task
@@ -167,6 +169,11 @@ final class SegmentDownloader: NSObject, URLSessionDownloadDelegate, @unchecked 
         } onCancel: {
             lock.withLock { tasks[key] }?.cancel()
         }
+    }
+
+    /// Whether segments requested from now on may use cellular data. Without it they wait for Wi-Fi.
+    func setAllowsCellular(_ allowed: Bool) {
+        lock.withLock { allowsCellular = allowed }
     }
 
     /// Bytes received so far by the unfinished segments of one download.
