@@ -27,6 +27,10 @@ struct PlayerScreen: View {
                 .padding(.horizontal).padding(.bottom)
         }
         .navigationTitle(video.title).navigationBarTitleDisplayMode(.inline)
+        // The player's black runs up under the status bar, so the bar is drawn for a dark
+        // background: in light mode its clock and battery were black on black.
+        .toolbarBackground(.black, for: .navigationBar)
+        .toolbarColorScheme(.dark, for: .navigationBar)
         .onChange(of: scenePhase) { _, phase in if phase != .active { playback.persist() } }
         .onAppear { playback.screenAppeared() }
         .onDisappear { playback.screenDisappeared() }
