@@ -1,5 +1,4 @@
 import AVFoundation
-import Combine
 import SwiftUI
 import TriceCore
 import UniformTypeIdentifiers
@@ -11,37 +10,20 @@ import UIKit
 private typealias ThumbnailImage = UIImage
 #endif
 
-@MainActor
-private final class LibraryPresentation: ObservableObject {
-    @Published var selected: UUID?
-    @Published var search = ""
-    @Published var showImporter = false
-    @Published var continueOnly = false
-    @Published var renaming: Video?
-    @Published var removing: Video?
-}
-
-@MainActor
-private final class ThumbnailPresentation: ObservableObject {
-    @Published var image: ThumbnailImage?
-}
-
-@MainActor
-private final class RenamePresentation: ObservableObject {
-    @Published var title: String
-    init(title: String) { self.title = title }
-}
-
-@MainActor
 struct LibraryView: View {
     @ObservedObject var model: LibraryModel
-    @StateObject private var presentation = LibraryPresentation()
+    @State private var selected: UUID?
+    @State private var search = ""
+    @State private var showImporter = false
+    @State private var continueOnly = false
+    @State private var renaming: Video?
+    @State private var removing: Video?
 
     private var visible: [Video] {
         let filtered = model.videos.filter {
-            (!presentation.continueOnly || $0.position > 0) && (presentation.search.isEmpty || $0.title.localizedStandardContains(presentation.search))
+            (!continueOnly || $0.position > 0) && (search.isEmpty || $0.title.localizedStandardContains(search))
         }
-        return presentation.continueOnly ? filtered.sorted { ($0.lastPlayedAt ?? .distantPast) > ($1.lastPlayedAt ?? .distantPast) } : filtered
+        return continueOnly ? filtered.sorted { ($0.lastPlayedAt ?? .distantPast) > ($1.lastPlayedAt ?? .distantPast) } : filtered
     }
 
     var body: some View {
@@ -58,7 +40,7 @@ struct LibraryView: View {
                     Spacer(minLength: 0)
                 }
                 .padding()
-                Picker("Show videos", selection: $presentation.continueOnly) {
+                Picker("Show videos", selection: $continueOnly) {
                     Text("All videos").tag(false)
                     Text("Continue watching").tag(true)
                 }
@@ -76,25 +58,25 @@ struct LibraryView: View {
                     }
                 } else if visible.isEmpty {
                     ContentUnavailableView {
-                        Label(presentation.search.isEmpty ? (presentation.continueOnly ? "All caught up" : "Make room for your favorites") : "No matching videos",
-                              systemImage: presentation.search.isEmpty ? "play.rectangle" : "magnifyingglass")
+                        Label(search.isEmpty ? (continueOnly ? "All caught up" : "Make room for your favorites") : "No matching videos",
+                              systemImage: search.isEmpty ? "play.rectangle" : "magnifyingglass")
                     } description: {
-                        Text(presentation.search.isEmpty ? (presentation.continueOnly ? "Videos you start will appear here." : "Import a video to watch it offline. The original stays where it is.") : "Try another name or clear your search.")
+                        Text(search.isEmpty ? (continueOnly ? "Videos you start will appear here." : "Import a video to watch it offline. The original stays where it is.") : "Try another name or clear your search.")
                     } actions: {
-                        if !presentation.continueOnly && presentation.search.isEmpty { importButton }
+                        if !continueOnly && search.isEmpty { importButton }
                     }
                 } else {
-                    List(selection: $presentation.selected) {
+                    List(selection: $selected) {
                         ForEach(visible) { video in
                             NavigationLink(value: video.id) {
                                 VideoRow(video: video, url: model.localURL(for: video))
                             }
                             .contextMenu {
-                                Button("Rename", systemImage: "pencil") { presentation.renaming = video }
-                                Button("Remove from library", systemImage: "trash", role: .destructive) { presentation.removing = video }
+                                Button("Rename", systemImage: "pencil") { renaming = video }
+                                Button("Remove from library", systemImage: "trash", role: .destructive) { removing = video }
                             }
                             .swipeActions {
-                                Button("Remove", role: .destructive) { presentation.removing = video }
+                                Button("Remove", role: .destructive) { removing = video }
                             }
                             .accessibilityHint("Open video. More actions include rename and remove.")
                         }
@@ -107,16 +89,16 @@ struct LibraryView: View {
                 }
             }
             .navigationTitle("Trice")
-            .searchable(text: $presentation.search, prompt: "Find a video")
+            .searchable(text: $search, prompt: "Find a video")
             .toolbar { ToolbarItem(placement: .primaryAction) { importButton } }
         } detail: {
-            if let video = model.videos.first(where: { $0.id == presentation.selected }), let url = model.localURL(for: video) {
+            if let video = model.videos.first(where: { $0.id == selected }), let url = model.localURL(for: video) {
                 PlayerScreen(video: video, url: url, model: model)
                 .id(video.id)
                 .toolbar {
                     Menu("Video actions", systemImage: "ellipsis.circle") {
-                        Button("Rename", systemImage: "pencil") { presentation.renaming = video }
-                        Button("Remove from library", systemImage: "trash", role: .destructive) { presentation.removing = video }
+                        Button("Rename", systemImage: "pencil") { renaming = video }
+                        Button("Remove from library", systemImage: "trash", role: .destructive) { removing = video }
                     }
                 }
             } else {
@@ -127,7 +109,7 @@ struct LibraryView: View {
         #if os(macOS)
         .focusedSceneValue(\.importVideos, importAction)
         #endif
-        .fileImporter(isPresented: $presentation.showImporter, allowedContentTypes: [.movie],
+        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.movie],
                       allowsMultipleSelection: true) { result in
             switch result {
             case .success(let urls): Task { await model.importFiles(urls) }
@@ -135,17 +117,17 @@ struct LibraryView: View {
                 if (error as NSError).code != NSUserCancelledError { model.problem = error.localizedDescription }
             }
         }
-        .sheet(item: $presentation.renaming) { video in RenameVideo(video: video, model: model) }
+        .sheet(item: $renaming) { video in RenameVideo(video: video, model: model) }
         .confirmationDialog("Remove this video?", isPresented: Binding(
-            get: { presentation.removing != nil }, set: { if !$0 { presentation.removing = nil } }
+            get: { removing != nil }, set: { if !$0 { removing = nil } }
         ), titleVisibility: .visible) {
-            if let video = presentation.removing {
+            if let video = removing {
                 Button("Remove \(video.title)", role: .destructive) {
                     Task { await model.remove(video) }
-                    presentation.removing = nil
+                    removing = nil
                 }
             }
-            Button("Cancel", role: .cancel) { presentation.removing = nil }
+            Button("Cancel", role: .cancel) { removing = nil }
         } message: {
             Text("This removes Trice’s copy and its playback progress. Your original file stays where it is.")
         }
@@ -155,7 +137,7 @@ struct LibraryView: View {
     }
 
     private var importButton: some View {
-        Button("Import video", systemImage: "plus") { presentation.showImporter = true }
+        Button("Import video", systemImage: "plus") { showImporter = true }
             .disabled(!model.isAvailable || model.importingName != nil)
             .accessibilityIdentifier("import-video")
     }
@@ -163,22 +145,21 @@ struct LibraryView: View {
     #if os(macOS)
     private var importAction: (() -> Void)? {
         guard model.isAvailable, model.importingName == nil else { return nil }
-        return { presentation.showImporter = true }
+        return { showImporter = true }
     }
     #endif
 }
 
-@MainActor
 private struct VideoRow: View {
     let video: Video
     let url: URL?
-    @StateObject private var presentation = ThumbnailPresentation()
+    @State private var thumbnail: ThumbnailImage?
 
     var body: some View {
         HStack(spacing: 14) {
             ZStack {
                 RoundedRectangle(cornerRadius: 10).fill(.indigo.opacity(0.12))
-                if let thumbnail = presentation.image {
+                if let thumbnail {
                     #if os(macOS)
                     Image(nsImage: thumbnail).resizable().scaledToFill()
                     #else
@@ -208,37 +189,36 @@ private struct VideoRow: View {
             generator.maximumSize = CGSize(width: 320, height: 180)
             if let frame = try? await generator.image(at: .zero), !Task.isCancelled {
                 #if os(macOS)
-                presentation.image = NSImage(cgImage: frame.image, size: .zero)
+                thumbnail = NSImage(cgImage: frame.image, size: .zero)
                 #else
-                presentation.image = UIImage(cgImage: frame.image)
+                thumbnail = UIImage(cgImage: frame.image)
                 #endif
             }
         }
     }
 }
 
-@MainActor
 private struct RenameVideo: View {
     let video: Video
     @ObservedObject var model: LibraryModel
     @Environment(\.dismiss) private var dismiss
-    @StateObject private var presentation: RenamePresentation
+    @State private var title: String
 
     init(video: Video, model: LibraryModel) {
         self.video = video
         self.model = model
-        _presentation = StateObject(wrappedValue: RenamePresentation(title: video.title))
+        _title = State(initialValue: video.title)
     }
 
     var body: some View {
         NavigationStack {
-            Form { TextField("Video name", text: $presentation.title) }
+            Form { TextField("Video name", text: $title) }
                 .navigationTitle("Rename video")
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Save") { Task { if await model.rename(video, to: presentation.title) { dismiss() } } }
-                            .disabled(presentation.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || presentation.title.count > 200)
+                        Button("Save") { Task { if await model.rename(video, to: title) { dismiss() } } }
+                            .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || title.count > 200)
                     }
                 }
         }

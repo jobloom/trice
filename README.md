@@ -10,8 +10,7 @@ scheme. For a physical device, choose your development team in Signing & Capabil
 Requires iOS/iPadOS 17 or later. No server, account, API key or network permission is needed.
 
 For a native Mac app (macOS 14 or later), choose the **TriceMac** scheme. You can also build
-`build/Trice.app` with `Scripts/build-mac.sh` using Swift 6 or later (Command Line Tools work
-for the Mac build). It signs the local app
+`build/Trice.app` with `Scripts/build-mac.sh` using Xcode 16 or later as the selected developer tools. It signs the local app
 ad hoc and does not install it. Libraries stay on each device; automatic sync is a later step.
 
 Import MP4, MOV or M4V videos through Files on iPhone/iPad, or the native open panel on Mac.
