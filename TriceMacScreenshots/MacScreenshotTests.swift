@@ -21,7 +21,40 @@ final class MacScreenshotTests: XCTestCase {
         settle(3) // for the thumbnails
         snap("library", of: app)
 
-        row("Midnight Hills", in: app).click()
+        // A click selects: the preview with Play.
+        row("Ocean Hours", in: app).click()
+        settle(2)
+        snap("selected", of: app)
+
+        // A folder of the samples, then New Folder and Move to.
+        element("folder-Landscapes", in: app).click()
+        settle(2)
+        snap("folder", of: app)
+        app.typeKey("n", modifierFlags: [.command, .shift])
+        let name = app.textFields["folder-name"]
+        if name.waitForExistence(timeout: 5) {
+            name.typeText("Music videos")
+            settle(1)
+            snap("new-folder", of: app)
+            app.typeKey(.escape, modifierFlags: [])
+        }
+        // Two items selected with ⌘-click, and their Move to menu.
+        row("Golden Dunes", in: app).click()
+        XCUIElement.perform(withKeyModifiers: .command) { row("Sunrise Ridge", in: app).click() }
+        row("Sunrise Ridge", in: app).rightClick()
+        let moveTo = app.menuItems["Move to"]
+        if moveTo.waitForExistence(timeout: 5) {
+            moveTo.hover()
+            settle(1)
+            snapScreen("move-menu")
+        }
+        app.typeKey(.escape, modifierFlags: [])
+        app.typeKey(.escape, modifierFlags: [])
+        element("all", in: app).click()
+        settle(1)
+
+        // A double-click plays.
+        row("Midnight Hills", in: app).doubleClick()
         XCTAssertTrue(app.buttons["Forward 10 Seconds"].waitForExistence(timeout: 30))
         settle(2)
         app.menuBars.menuBarItems["Controls"].click()
@@ -48,9 +81,22 @@ final class MacScreenshotTests: XCTestCase {
         return app
     }
 
-    /// A video's row: its label, or the label of one of its texts, starts with the title.
+    /// A list row, which UI tests find by its title.
     private func row(_ title: String, in app: XCUIApplication) -> XCUIElement {
-        app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+        app.descendants(matching: .any).matching(identifier: "item-" + title).firstMatch
+    }
+
+    private func element(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: identifier).firstMatch
+    }
+
+    /// Attaches the whole screen, for menus, which are windows of their own, as "Mac-<screen>".
+    private func snapScreen(_ screen: String) {
+        let attachment = XCTAttachment(data: XCUIScreen.main.screenshot().pngRepresentation,
+                                       uniformTypeIdentifier: "public.png")
+        attachment.name = "Mac-" + screen
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
     /// Waits without checking anything, so thumbnails and playback can catch up.
