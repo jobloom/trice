@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Runs the checks on a branch without a pull request: gh workflow run check.yml --ref <branch>
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
