@@ -13,16 +13,28 @@ struct ImportStatus: Equatable {
     var index: Int
     var count: Int
     var fraction: Double
+    /// The folder the files go into, or nil for Unfiled.
+    var folderName: String? = nil
 }
 
 @MainActor
 final class LibraryModel: ObservableObject {
     @Published var videos: [Video] = []
+    /// The folders, by name.
+    @Published private(set) var folders: [Folder] = []
     /// Videos whose copy is not on this device, for example after restoring a backup.
     @Published private(set) var missing: Set<UUID> = []
-    @Published var selected: UUID? { didSet { if selected != oldValue { syncPlayback() } } }
-    /// The selected video's playback, or a video still playing in Picture in Picture.
+    /// The item in the player, playing or paused. Choosing items in a list only selects them; an
+    /// item comes here when it is played, and stays while the lists are browsed.
+    @Published var nowPlaying: UUID? { didSet { if nowPlaying != oldValue { syncPlayback() } } }
+    /// The playback of `nowPlaying`, or of a video still playing in Picture in Picture.
     @Published private(set) var playback: Playback?
+    /// The volume and mute of every item played, kept between launches.
+    @Published private(set) var volume: Float
+    @Published private(set) var isMuted: Bool
+    /// The Videos folder the upgrade put the existing items in, until its hint about the Music
+    /// folder is dismissed.
+    @Published private(set) var sortingHintFolder: UUID?
     @Published var isLoading = true
     @Published private(set) var importing: ImportStatus?
     @Published var problem: String?
@@ -37,8 +49,27 @@ final class LibraryModel: ObservableObject {
     /// The newest position save. Each save waits for the one before it.
     private var lastSave: Task<Void, Never>?
     private let suppliedDirectory: URL?
+    /// Where each list's order, the volume and the hint are kept. UI tests start with none.
+    let preferences: UserDefaults
 
-    init(directory: URL? = nil) { suppliedDirectory = directory }
+    init(directory: URL? = nil) {
+        suppliedDirectory = directory
+        if directory == nil, ProcessInfo.processInfo.environment[Self.uiTestLibraryKey] == "1" {
+            let suite = "TriceUITests"
+            UserDefaults.standard.removePersistentDomain(forName: suite)
+            preferences = UserDefaults(suiteName: suite) ?? .standard
+        } else {
+            preferences = .standard
+        }
+        let saved = preferences.object(forKey: Self.volumeKey) as? Float
+        volume = saved.map { min(1, max(0, $0)) } ?? 1
+        isMuted = preferences.bool(forKey: Self.mutedKey)
+        sortingHintFolder = preferences.string(forKey: Self.sortingHintKey).flatMap(UUID.init(uuidString:))
+    }
+
+    static let volumeKey = "volume"
+    static let mutedKey = "muted"
+    static let sortingHintKey = "sortingHintFolder"
 
     /// Opens the library once, also when iOS launches Trice in the background for finished
     /// downloads while the window opens it too.
@@ -60,6 +91,11 @@ final class LibraryModel: ObservableObject {
             let library = try await Task.detached { try VideoLibrary(directory: folder) }.value
             self.library = library
             isReadOnly = library.health.isReadOnly
+            if let videos = library.health.createdFolders.first(where: { $0.kind == .video }) {
+                // Shown once, in the folder the upgrade filed everything into.
+                sortingHintFolder = videos.id
+                preferences.set(videos.id.uuidString, forKey: Self.sortingHintKey)
+            }
             await refresh()
             isAvailable = true
             let recovered = await adoptUnlistedMedia(of: library)
@@ -102,13 +138,109 @@ final class LibraryModel: ObservableObject {
 
     func localURL(for video: Video) -> URL? { library?.mediaURL(for: video) }
 
-    /// The videos a list shows for a search, either all of them or only the ones to continue,
-    /// most recently played first.
-    func videos(matching search: String, continueOnly: Bool) -> [Video] {
-        let filtered = videos.filter {
-            (!continueOnly || $0.position > 0) && (search.isEmpty || $0.title.localizedStandardContains(search))
+    // MARK: Lists
+
+    /// The items a list shows for `scope` and `search`, in the list's order.
+    func items(in scope: LibraryScope, search: String = "") -> [Video] {
+        scope.items(videos, folders: folders, search: search, order: order(for: scope))
+    }
+
+    func count(in scope: LibraryScope) -> Int {
+        videos.reduce(0) { $0 + (scope.contains($1, folders: folders) ? 1 : 0) }
+    }
+
+    func folder(_ id: UUID?) -> Folder? { folders.first { $0.id == id } }
+
+    /// A scope's order: chosen for that list, or its default (title for a Video folder, oldest
+    /// first for a Music folder, newest first for All and Unfiled).
+    func order(for scope: LibraryScope) -> ItemOrder {
+        ItemOrder.saved(for: scope, among: folders, in: preferences)
+    }
+
+    func setOrder(_ order: ItemOrder, for scope: LibraryScope) {
+        objectWillChange.send()
+        order.save(for: scope, in: preferences)
+    }
+
+    func dismissSortingHint() {
+        sortingHintFolder = nil
+        preferences.removeObject(forKey: Self.sortingHintKey)
+    }
+
+    // MARK: Playing
+
+    /// Opens `id` in the player and starts it where it stopped.
+    func play(_ id: UUID) {
+        nowPlaying = id
+        playback?.play()
+    }
+
+    /// Closes the player. A video in Picture in Picture keeps playing there.
+    func stop() { nowPlaying = nil }
+
+    /// Raises or lowers the volume in steps of a tenth, and unmutes.
+    func changeVolume(by step: Float) {
+        setVolume(volume + step, muted: false)
+    }
+
+    func toggleMute() { setVolume(volume, muted: !isMuted) }
+
+    private func setVolume(_ value: Float, muted: Bool) {
+        volume = min(1, max(0, (value * 10).rounded() / 10))
+        isMuted = muted
+        playback?.setVolume(volume, muted: isMuted)
+        remember(volume: volume, muted: isMuted)
+    }
+
+    /// Keeps the volume the player's own controls or the keyboard set, for the next item and launch.
+    private func remember(volume: Float, muted: Bool) {
+        self.volume = volume
+        isMuted = muted
+        preferences.set(volume, forKey: Self.volumeKey)
+        preferences.set(muted, forKey: Self.mutedKey)
+    }
+
+    // MARK: Folders
+
+    /// Makes a folder and moves `items` into it. Returns the folder, or why it could not be made.
+    func createFolder(named name: String, kind: Folder.Kind, moving items: Set<UUID> = []) async -> Result<Folder, any Error> {
+        guard let library else { return .failure(LibraryError.invalidCatalog) }
+        do {
+            let folder = try await library.createFolder(named: name, kind: kind)
+            if !items.isEmpty { try? await library.move(items, to: folder.id) }
+            await refresh()
+            return .success(folder)
+        } catch {
+            return .failure(error)
         }
-        return continueOnly ? filtered.sorted { ($0.lastPlayedAt ?? .distantPast) > ($1.lastPlayedAt ?? .distantPast) } : filtered
+    }
+
+    /// Renames a folder or changes its kind. Returns a message to show next to the name, or nil.
+    func updateFolder(_ folder: Folder, name: String, kind: Folder.Kind) async -> String? {
+        do {
+            _ = try await library?.updateFolder(folder.id, name: name, kind: kind)
+            await refresh()
+            return nil
+        } catch { return error.localizedDescription }
+    }
+
+    /// Deletes a folder; its items become Unfiled, or with `deletingItems` leave the library.
+    func deleteFolder(_ folder: Folder, deletingItems: Bool) async {
+        let contained = Set(videos.filter { $0.folderID == folder.id }.map(\.id))
+        do {
+            try await library?.deleteFolder(folder.id, deletingItems: deletingItems)
+            if deletingItems, let nowPlaying, contained.contains(nowPlaying) { self.nowPlaying = nil }
+            await refresh()
+        } catch { problem = error.localizedDescription }
+    }
+
+    /// Moves items into a folder, or with nil to Unfiled.
+    func move(_ ids: Set<UUID>, to folderID: UUID?) async {
+        guard !ids.isEmpty else { return }
+        do {
+            try await library?.move(ids, to: folderID)
+            await refresh()
+        } catch { problem = error.localizedDescription }
     }
 
     static let uiTestLibraryKey = "TRICE_UI_TEST_LIBRARY"
@@ -131,20 +263,22 @@ final class LibraryModel: ObservableObject {
         return support.appendingPathComponent("Trice", isDirectory: true)
     }
 
-    /// Starts importing in the background of the app; `cancelImport()` stops it. With `target`,
-    /// the first file becomes that video's new copy and keeps its name and progress.
-    func startImport(_ urls: [URL], replacing target: Video? = nil) {
+    /// Starts importing in the background of the app, into a folder or with nil into Unfiled;
+    /// `cancelImport()` stops it. With `target`, the first file becomes that video's new copy and
+    /// keeps its name, progress and folder.
+    func startImport(_ urls: [URL], into folderID: UUID? = nil, replacing target: Video? = nil) {
         guard importTask == nil, !urls.isEmpty else { return }
         importTask = Task { [weak self] in
-            await self?.importFiles(target == nil ? urls : Array(urls.prefix(1)), replacing: target)
+            await self?.importFiles(target == nil ? urls : Array(urls.prefix(1)), into: folderID, replacing: target)
             self?.importTask = nil
         }
     }
 
     func cancelImport() { importTask?.cancel() }
 
-    func importFiles(_ urls: [URL], replacing target: Video? = nil) async {
+    func importFiles(_ urls: [URL], into folderID: UUID? = nil, replacing target: Video? = nil) async {
         guard let library, importing == nil else { return }
+        let folderName = target == nil ? folder(folderID)?.name : nil
         // iOS gives a backgrounded import a little more time; if that runs out the import is
         // cancelled and its partial copy removed (or swept at the next launch). On the Mac this
         // keeps App Nap from slowing the copy down.
@@ -156,11 +290,12 @@ final class LibraryModel: ObservableObject {
         for (offset, url) in urls.enumerated() {
             if Task.isCancelled { cancelled = true; break }
             let index = offset + 1
-            importing = ImportStatus(name: url.lastPathComponent, index: index, count: urls.count, fraction: 0)
+            importing = ImportStatus(name: url.lastPathComponent, index: index, count: urls.count, fraction: 0,
+                                     folderName: folderName)
             let access = url.startAccessingSecurityScopedResource()
             defer { if access { url.stopAccessingSecurityScopedResource() } }
             do {
-                let staged = try await library.stageImport(from: url) { [weak self] fraction in
+                let staged = try await library.stageImport(from: url, folderID: target == nil ? folderID : nil) { [weak self] fraction in
                     Task { @MainActor in
                         guard let self, self.importing?.index == index else { return }
                         self.importing?.fraction = fraction
@@ -171,7 +306,7 @@ final class LibraryModel: ObservableObject {
                     let duration = try await Self.playableDuration(of: staged.url)
                     try Task.checkCancellation()
                     let video = try await library.commitImport(staged, duration: duration, replacing: target?.id)
-                    if let target, selected == target.id { selected = video.id }
+                    if let target, nowPlaying == target.id { nowPlaying = video.id }
                 } catch {
                     library.discard(staged)
                     throw error
@@ -199,11 +334,15 @@ final class LibraryModel: ObservableObject {
         } catch { return error.localizedDescription }
     }
 
-    func remove(_ video: Video) async {
+    func remove(_ video: Video) async { await remove([video.id]) }
+
+    /// Removes items with Trice's copies and their progress, all or none.
+    func remove(_ ids: Set<UUID>) async {
+        guard !ids.isEmpty else { return }
         do {
-            try await library?.remove(video.id)
+            try await library?.remove(ids)
             // Otherwise an iPhone stays on an empty page for the removed video.
-            if selected == video.id { selected = nil }
+            if let nowPlaying, ids.contains(nowPlaying) { self.nowPlaying = nil }
             await refresh()
         } catch { problem = error.localizedDescription }
     }
@@ -245,24 +384,25 @@ final class LibraryModel: ObservableObject {
         catch { problem = "Playback progress could not be saved. \(error.localizedDescription)" }
     }
 
-    /// Keeps one playback for the selected video. Choosing another video ends the old one;
-    /// leaving the player ends it too, unless it is in Picture in Picture.
+    /// Keeps one playback for the item in the player. Playing another item ends the old one;
+    /// closing the player ends it too, unless it is in Picture in Picture.
     private func syncPlayback() {
         if let current = playback {
             let gone = !videos.contains { $0.id == current.videoID } || missing.contains(current.videoID)
-            let keptInPictureInPicture = selected == nil && current.isInPictureInPicture
-            if gone || (current.videoID != selected && !keptInPictureInPicture) { end(current) }
+            let keptInPictureInPicture = nowPlaying == nil && current.isInPictureInPicture
+            if gone || (current.videoID != nowPlaying && !keptInPictureInPicture) { end(current) }
         }
-        guard playback == nil, let id = selected, !missing.contains(id),
+        guard playback == nil, let id = nowPlaying, !missing.contains(id),
               let video = videos.first(where: { $0.id == id }), let library else { return }
-        let session = Playback(video: video, url: library.mediaURL(for: video)) { [weak self] seconds in
-            self?.queueSave(id: id, seconds: seconds)
+        let session = Playback(video: video, url: library.mediaURL(for: video), volume: volume, isMuted: isMuted) {
+            [weak self] seconds in self?.queueSave(id: id, seconds: seconds)
         }
-        session.onRestore = { [weak self] in self?.selected = id }
+        session.onRestore = { [weak self] in self?.nowPlaying = id }
         session.onPictureInPictureEnded = { [weak self, weak session] in
-            guard let self, let session, self.playback === session, self.selected != id else { return }
+            guard let self, let session, self.playback === session, self.nowPlaying != id else { return }
             self.end(session)
         }
+        session.onVolumeChange = { [weak self] volume, muted in self?.remember(volume: volume, muted: muted) }
         playback = session
     }
 
@@ -273,7 +413,9 @@ final class LibraryModel: ObservableObject {
 
     private func refresh() async {
         videos = await library?.allVideos() ?? []
+        folders = await library?.allFolders() ?? []
         missing = await library?.missingVideoIDs() ?? []
+        if let hint = sortingHintFolder, library != nil, !folders.contains(where: { $0.id == hint }) { dismissSortingHint() }
         syncPlayback()
     }
 
@@ -294,8 +436,21 @@ final class LibraryModel: ObservableObject {
         var parts: [String] = []
         if health.catalogWasUnreadable {
             parts.append("Trice's list of videos could not be read, so it was rebuilt from the videos on this device.")
-        } else if health.droppedEntries + health.repairedEntries > 0 {
+        } else if health.droppedEntries + health.repairedEntries + health.droppedFolders + health.renamedFolders
+                    + health.unfiledEntries > 0 {
             parts.append("Trice repaired its list of videos.")
+        }
+        if health.droppedFolders > 0 {
+            parts.append(health.droppedFolders == 1 ? "1 folder could not be read."
+                                                    : "\(health.droppedFolders) folders could not be read.")
+        }
+        if health.unfiledEntries > 0 {
+            parts.append(health.unfiledEntries == 1 ? "1 item whose folder was lost is in Unfiled now."
+                                                    : "\(health.unfiledEntries) items whose folder was lost are in Unfiled now.")
+        }
+        if health.renamedFolders > 0 {
+            parts.append(health.renamedFolders == 1 ? "1 folder was renamed to keep folder names unique."
+                                                    : "\(health.renamedFolders) folders were renamed to keep folder names unique.")
         }
         if recovered > 0 {
             parts.append(recovered == 1 ? "1 video was added back as “Recovered video”."
@@ -321,7 +476,7 @@ final class LibraryModel: ObservableObject {
     }
 
     /// Checks the library's own copy, which is complete and local, rather than the picked file.
-    private static func playableDuration(of url: URL) async throws -> Double {
+    static func playableDuration(of url: URL) async throws -> Double {
         let asset = AVURLAsset(url: url)
         do {
             guard try await asset.load(.isPlayable),

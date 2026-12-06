@@ -19,11 +19,15 @@ final class Playback: NSObject, ObservableObject {
     var onRestore: (() -> Void)?
     /// Called after Picture in Picture closes.
     var onPictureInPictureEnded: (() -> Void)?
+    /// Called when the volume or mute changes in the player's own controls.
+    var onVolumeChange: ((Float, Bool) -> Void)?
 
     private let save: @MainActor (Double) -> Void
     private var timeObserver: Any?
     private var observations: [NSKeyValueObservation] = []
     private var preparing = false
+    /// Play once the saved position is restored.
+    private var playsWhenReady = false
     private var ended = false
     private var isOnScreen = false
     private var pendingRestore: ((Bool) -> Void)?
@@ -34,10 +38,12 @@ final class Playback: NSObject, ObservableObject {
     #endif
 
     /// `save` is called on the main actor with the position to keep; it must not wait for the write.
-    init(video: Video, url: URL, save: @escaping @MainActor (Double) -> Void) {
+    init(video: Video, url: URL, volume: Float = 1, isMuted: Bool = false, save: @escaping @MainActor (Double) -> Void) {
         videoID = video.id
         self.save = save
         player = AVPlayer(url: url)
+        player.volume = volume
+        player.isMuted = isMuted
         super.init()
         #if os(iOS)
         // Choosing the category does not interrupt other audio; the session is only activated
@@ -54,6 +60,15 @@ final class Playback: NSObject, ObservableObject {
         observations.append(player.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
             let status = player.timeControlStatus
             Task { @MainActor in self?.timeControlStatusChanged(status) }
+        })
+        // The player's own volume slider and mute button, so the next item and launch keep them.
+        observations.append(player.observe(\.volume, options: [.new]) { [weak self] player, _ in
+            let volume = player.volume, muted = player.isMuted
+            Task { @MainActor in self?.volumeChanged(volume, muted: muted) }
+        })
+        observations.append(player.observe(\.isMuted, options: [.new]) { [weak self] player, _ in
+            let volume = player.volume, muted = player.isMuted
+            Task { @MainActor in self?.volumeChanged(volume, muted: muted) }
         })
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 5, preferredTimescale: 600),
                                                       queue: .main) { [weak self] _ in
@@ -96,6 +111,17 @@ final class Playback: NSObject, ObservableObject {
         let time = player.currentTime().seconds
         guard time.isFinite else { return }
         save(time)
+    }
+
+    /// Starts playing, at once or as soon as the saved position is restored.
+    func play() {
+        guard !ended else { return }
+        if isReady { player.play() } else { playsWhenReady = true }
+    }
+
+    func setVolume(_ volume: Float, muted: Bool) {
+        player.volume = volume
+        player.isMuted = muted
     }
 
     func skip(_ seconds: Double) {
@@ -163,6 +189,7 @@ final class Playback: NSObject, ObservableObject {
                 await player.seek(to: CMTime(seconds: position, preferredTimescale: 600),
                                   toleranceBefore: .zero, toleranceAfter: .zero)
                 isReady = true
+                if playsWhenReady, !ended { player.play() }
             }
         }
     }
@@ -174,6 +201,11 @@ final class Playback: NSObject, ObservableObject {
         // Activated only when something plays, so opening a video does not stop other audio.
         if status == .playing { try? AVAudioSession.sharedInstance().setActive(true) }
         #endif
+    }
+
+    private func volumeChanged(_ volume: Float, muted: Bool) {
+        guard !ended else { return }
+        onVolumeChange?(volume, muted)
     }
 
     private func willStartPictureInPicture() {

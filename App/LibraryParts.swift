@@ -38,6 +38,10 @@ struct VideoRow: View {
     let video: Video
     let url: URL?
     let isMissing: Bool
+    /// The item in the player: marked, so it can be found while browsing.
+    var isPlaying = false
+    /// The item's folder, in lists that show several folders.
+    var folderName: String? = nil
     @State private var thumbnail: CGImage?
 
     #if os(macOS)
@@ -63,11 +67,19 @@ struct VideoRow: View {
             .frame(width: thumbnailSize.width, height: thumbnailSize.height)
             .clipShape(RoundedRectangle(cornerRadius: 10)).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 5) {
-                Text(video.title).font(titleFont).lineLimit(2)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(video.title).font(titleFont).lineLimit(2)
+                    if isPlaying {
+                        Image(systemName: "speaker.wave.2.fill").foregroundStyle(.tint).imageScale(.small)
+                            .accessibilityLabel("Now playing")
+                    }
+                }
                 if isMissing {
                     Text("Not on \(ThisDevice.name). Re-import or remove it.").font(.caption).foregroundStyle(.orange)
                 } else {
-                    Text("\(Duration.seconds(video.duration).formatted(.time(pattern: .hourMinuteSecond))) · \(ByteCountFormatter.string(fromByteCount: video.byteCount, countStyle: .file))")
+                    Text(([folderName, Duration.seconds(video.duration).formatted(.time(pattern: .hourMinuteSecond)),
+                           ByteCountFormatter.string(fromByteCount: video.byteCount, countStyle: .file)] as [String?])
+                        .compactMap { $0 }.joined(separator: " · "))
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 if video.position > 0 {
@@ -78,6 +90,9 @@ struct VideoRow: View {
             }
         }
         .padding(.vertical, 6)
+        // One element, read as a sentence: title, folder, length, size and progress.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spokenDescription)
         .task(id: isMissing ? nil : video.id) {
             guard !isMissing, let url else { return }
             let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
@@ -90,16 +105,42 @@ struct VideoRow: View {
     }
 }
 
+extension VideoRow {
+    /// For example "Midnight Hills, now playing, Unfiled, 5 minutes 12 seconds, 222 KB, 62 percent
+    /// watched, resume at 3:13".
+    var spokenDescription: String {
+        let length = Duration.seconds(video.duration).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide))
+        var parts = [video.title]
+        if isPlaying { parts.append("now playing") }
+        if isMissing {
+            parts.append("not on \(ThisDevice.name)")
+        } else {
+            parts += [folderName, length, ByteCountFormatter.string(fromByteCount: video.byteCount, countStyle: .file)]
+                .compactMap { $0 }
+        }
+        if video.position > 0 {
+            let pattern: Duration.TimeFormatStyle.Pattern = video.position >= 3600 ? .hourMinuteSecond : .minuteSecond
+            parts.append("\(Int((video.progress * 100).rounded())) percent watched, resume at "
+                         + Duration.seconds(video.position).formatted(.time(pattern: pattern)))
+        }
+        return parts.joined(separator: ", ")
+    }
+}
+
 /// The running import, with its progress and a Cancel button.
 struct ImportProgressBar: View {
     let status: ImportStatus
     let cancel: () -> Void
 
+    private var text: String {
+        let what = status.count > 1 ? "Importing \(status.index) of \(status.count): \(status.name)" : "Importing \(status.name)"
+        return what + " into " + (status.folderName.map { "“\($0)”" } ?? "Unfiled")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
-                Text(status.count > 1 ? "Importing \(status.index) of \(status.count): \(status.name)"
-                                      : "Importing \(status.name)")
+                Text(text)
                     .font(.footnote).lineLimit(2)
                 Spacer()
                 Button("Cancel", action: cancel).font(.footnote)

@@ -6,6 +6,8 @@ import TriceCore
 /// the running download and the ones that stopped.
 struct DownloadSheet: View {
     @ObservedObject var downloads: DownloadsModel
+    /// The folders a download can go into, next to Unfiled.
+    let folders: [Folder]
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -18,6 +20,20 @@ struct DownloadSheet: View {
         dismiss()
     }
 
+    /// Pastes the clipboard's text into the link field without macOS or iOS asking first, and
+    /// looks it up.
+    private var pasteButton: some View {
+        PasteButton(payloadType: String.self) { strings in
+            guard let text = strings.first?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return }
+            Task { @MainActor in
+                downloads.link = text
+                downloads.lookUp()
+            }
+        }
+        .labelStyle(.iconOnly)
+        .accessibilityIdentifier("paste-link")
+    }
+
     #if os(macOS)
     private var content: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -28,11 +44,14 @@ struct DownloadSheet: View {
                         .textFieldStyle(.roundedBorder)
                         .onSubmit { downloads.lookUp() }
                         .accessibilityIdentifier("youtube-link")
+                    pasteButton
                     Button("Find Video") { downloads.lookUp() }
                         .disabled(downloads.link.trimmingCharacters(in: .whitespaces).isEmpty || downloads.isLookingUp)
                         .accessibilityIdentifier("find-video")
                 }
                 LookupResult(downloads: downloads)
+                FolderPicker(title: "Save to:", folders: folders, selection: $downloads.destination)
+                    .fixedSize()
                 HStack {
                     Spacer()
                     Button("Cancel", role: .cancel) { dismiss() }
@@ -56,6 +75,12 @@ struct DownloadSheet: View {
         }
         .padding(20)
         .frame(width: 480)
+        .onAppear {
+            if downloads.isNoticeAccepted { downloads.fillInLinkFromClipboard() }
+        }
+        .onChange(of: downloads.isNoticeAccepted) { _, accepted in
+            if accepted { downloads.fillInLinkFromClipboard() }
+        }
     }
     #else
     private var content: some View {
@@ -72,11 +97,21 @@ struct DownloadSheet: View {
                                 .submitLabel(.search)
                                 .onSubmit { downloads.lookUp() }
                                 .accessibilityIdentifier("youtube-link")
-                            Button("Find Video") { downloads.lookUp() }
-                                .disabled(downloads.link.trimmingCharacters(in: .whitespaces).isEmpty || downloads.isLookingUp)
-                                .accessibilityIdentifier("find-video")
+                            HStack {
+                                // Borderless, so a tap on one button in the row doesn't press both.
+                                Button("Find Video") { downloads.lookUp() }
+                                    .buttonStyle(.borderless)
+                                    .disabled(downloads.link.trimmingCharacters(in: .whitespaces).isEmpty
+                                              || downloads.isLookingUp)
+                                    .accessibilityIdentifier("find-video")
+                                Spacer()
+                                pasteButton.buttonStyle(.borderless)
+                            }
                         }
                         LookupResult(downloads: downloads)
+                        Section {
+                            FolderPicker(title: "Save to", folders: folders, selection: $downloads.destination)
+                        }
                         Section {
                             Toggle("Download over cellular", isOn: $downloads.allowsCellular)
                         } footer: {
@@ -260,7 +295,9 @@ private struct ActiveDownloadRow: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Downloading “\(download.title)” · \(download.qualityLabel)").font(.footnote).lineLimit(2)
+                    Text("Downloading “\(download.title)” into \(download.folderName.map { "“\($0)”" } ?? "Unfiled") · "
+                         + download.qualityLabel)
+                        .font(.footnote).lineLimit(2)
                     Text(status).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
