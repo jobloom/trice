@@ -40,7 +40,8 @@ Tests:
   A UI test opens and cancels the Open panel from the toolbar, the File menu and ⌘O.
 - Test runs never open the real library.
 - CI runs all of them with Xcode 26.3, on iPhone and iPad simulators and on macOS. It also builds a
-  universal Release Mac app and checks its architectures, signature, entitlements and version.
+  universal Release Mac app and checks its architectures, signature, entitlements and version, and
+  that the hardened runtime is on in its settings.
 
 ## Library
 
@@ -81,7 +82,9 @@ show "Not on this device": re-import the file to keep its name and progress, or 
   playing, in the window or in Picture in Picture, and cancels a running import. When macOS restores
   windows, the window comes back with its size, position and selected video.
 - **Sandbox:** Trice runs in the App Sandbox with the hardened runtime. It can read only the files
-  you pick or drop, and has no network access. The library is in the app's container, at
+  you pick or drop, and has no network access. A build signed to run locally, without a team, has
+  no hardened runtime: Xcode leaves it off for that ad-hoc signature. The library is in the app's
+  container, at
   `~/Library/Containers/com.jobloom.trice/Data/Library/Application Support/Trice/` (`library.json`
   and the `Media` folder). Copies are kept out of Time Machine, like iCloud backups on iPhone; the
   list of videos is backed up.
