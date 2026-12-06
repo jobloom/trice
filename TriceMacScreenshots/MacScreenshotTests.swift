@@ -42,8 +42,11 @@ final class MacScreenshotTests: XCTestCase {
         row("Golden Dunes", in: app).click()
         XCUIElement.perform(withKeyModifiers: .command) { row("Sunrise Ridge", in: app).click() }
         row("Sunrise Ridge", in: app).rightClick()
-        let moveTo = app.menuItems["Move to"]
-        if moveTo.waitForExistence(timeout: 5) {
+        settle(1)
+        // The menu bar has a Move to as well, out of sight; the context menu's is the one on screen.
+        let moveTo = app.menuItems.matching(NSPredicate(format: "title == %@", "Move to"))
+            .allElementsBoundByIndex.first { $0.isHittable }
+        if let moveTo {
             moveTo.hover()
             settle(1)
             snapScreen("move-menu")
@@ -58,8 +61,11 @@ final class MacScreenshotTests: XCTestCase {
         XCTAssertTrue(app.buttons["Forward 10 Seconds"].waitForExistence(timeout: 30))
         settle(2)
         app.menuBars.menuBarItems["Controls"].click()
-        let play = app.menuItems["Play"]
-        if play.waitForExistence(timeout: 5), play.isEnabled {
+        settle(1)
+        // Controls' Play, not the selection menu's, which is out of sight; Pause while it plays.
+        let play = app.menuItems.matching(NSPredicate(format: "title == %@", "Play"))
+            .allElementsBoundByIndex.first { $0.isHittable }
+        if let play, play.isEnabled {
             play.click()
         } else {
             app.typeKey(.escape, modifierFlags: [])
