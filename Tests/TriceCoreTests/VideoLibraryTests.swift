@@ -418,7 +418,7 @@ import Testing
         let library = try VideoLibrary(directory: directory)
         let video = try await library.importVideo(from: source(), duration: 100)
         var catalog = try catalogObject(directory)
-        catalog["version"] = 2
+        catalog["version"] = VideoLibrary.catalogVersion + 1
         catalog["playlists"] = [["name": "Later"]]
         let newer = try JSONSerialization.data(withJSONObject: catalog)
         let file = directory.appendingPathComponent("library.json")

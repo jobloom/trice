@@ -11,6 +11,8 @@ public struct Video: Codable, Identifiable, Equatable, Sendable {
     public var lastPlayedAt: Date?
     /// Where a downloaded video came from, such as its YouTube watch page. Nil for imported files.
     public var sourceURL: URL? = nil
+    /// The folder the item is in; nil means it is in no folder, which the library shows as Unfiled.
+    public var folderID: UUID? = nil
 
     public var progress: Double { min(1, max(0, position / duration)) }
 }
@@ -18,6 +20,9 @@ public struct Video: Codable, Identifiable, Equatable, Sendable {
 public enum LibraryError: LocalizedError, Equatable {
     case invalidCatalog, invalidVideo, unsupportedFileType, missingVideo, emptyTitle, newerLibrary
     case notEnoughSpace(needed: Int64, available: Int64)
+    case missingFolder, emptyFolderName, folderNameTooLong
+    case duplicateFolderName(String)
+    case reservedFolderName(String)
 
     public var errorDescription: String? {
         switch self {
@@ -31,6 +36,12 @@ public enum LibraryError: LocalizedError, Equatable {
         case let .notEnoughSpace(needed, available):
             "There isn't enough free space to import this video. It needs \(Self.size(needed)) and "
                 + "\(Self.size(available)) is free."
+        case .missingFolder: "This folder is no longer in the library."
+        case .emptyFolderName: "Enter a name for this folder."
+        case .folderNameTooLong: "Folder names can be up to \(Folder.maximumNameLength) characters long."
+        case let .duplicateFolderName(name): "There's already a folder named “\(name)”. Choose another name."
+        case let .reservedFolderName(name):
+            "“\(name)” is already in the sidebar. Choose another name for this folder."
         }
     }
 
@@ -55,6 +66,17 @@ public struct LibraryHealth: Sendable, Equatable {
     public var droppedEntries = 0
     /// Entries whose title or saved position was invalid and has been reset.
     public var repairedEntries = 0
+    /// Folders that could not be used. Their items are Unfiled now.
+    public var droppedFolders = 0
+    /// Folders whose name was empty, too long or taken by another folder, and has been changed.
+    public var renamedFolders = 0
+    /// Items whose folder is not in the catalog. They are Unfiled now.
+    public var unfiledEntries = 0
+    /// The catalog was saved by an older version of Trice, in this format version, and has been
+    /// brought up to date. Nothing in it is lost: an item without a folder is Unfiled.
+    public var upgradedFromVersion: Int?
+    /// Where the catalog was kept as the older version saved it, before it was upgraded.
+    public var upgradeBackup: URL?
 
     public init() {}
 }
@@ -68,6 +90,9 @@ public struct StagedImport: Sendable, Equatable {
     public let title: String
     public let byteCount: Int64
     public var sourceURL: URL? = nil
+    /// The folder the item goes into. If that folder is gone by the time the import is committed,
+    /// the item is Unfiled.
+    public var folderID: UUID? = nil
 }
 
 /// Owns imported copies only. A failed catalog write leaves the previous library intact.
@@ -88,16 +113,38 @@ public struct StagedImport: Sendable, Equatable {
 /// Opening a library sweeps leftovers of interrupted work from `Media/`, so a process must keep
 /// one `VideoLibrary` per directory and not open a second one while an import is running.
 public actor VideoLibrary {
+    /// Everything the catalog lists: the folders, and the items, each in one folder or in none.
+    struct Contents: Sendable, Equatable {
+        var folders: [Folder] = []
+        var videos: [Video] = []
+    }
+
     private struct Catalog: Encodable {
         let version: Int
-        var videos: [Video]
+        let folders: [Folder]
+        let videos: [Video]
     }
 
     private struct CatalogHeader: Decodable { let version: Int }
 
+    /// Any version of the catalog. Version 1 has no folders.
     private struct StoredCatalog: Decodable {
         let version: Int
+        let folders: [Lossy<Folder>]
+        /// The catalog has a list of folders, but it could not be read at all.
+        let foldersUnreadable: Bool
         let videos: [Lossy<Video>]
+
+        private enum CodingKeys: String, CodingKey { case version, folders, videos }
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            version = try container.decode(Int.self, forKey: .version)
+            videos = try container.decode([Lossy<Video>].self, forKey: .videos)
+            let list = container.contains(.folders) ? try? container.decode([Lossy<Folder>].self, forKey: .folders) : []
+            folders = list ?? []
+            foldersUnreadable = list == nil
+        }
     }
 
     /// Decodes one entry without failing the whole catalog.
@@ -107,12 +154,14 @@ public actor VideoLibrary {
     }
 
     private enum LoadedCatalog {
-        case current([Video], dropped: Int, repaired: Int)
-        case newer([Video])
+        /// `repairs` counts what had to change; `version` is the format the catalog was saved in.
+        case current(Contents, version: Int, repairs: LibraryHealth)
+        case newer(Contents)
         case unreadable
     }
 
-    static let catalogVersion = 1
+    /// 1: the items. 2: folders, and the folder of each item.
+    static let catalogVersion = 2
 
     /// Test seams. The defaults are what the app uses.
     struct Options: Sendable {
@@ -129,7 +178,7 @@ public actor VideoLibrary {
     public nonisolated let directory: URL
     public nonisolated let health: LibraryHealth
     private nonisolated let options: Options
-    private var videos: [Video]
+    private var contents: Contents
     private nonisolated var catalogURL: URL { directory.appendingPathComponent("library.json") }
     public nonisolated var mediaDirectory: URL { directory.appendingPathComponent("Media", isDirectory: true) }
 
@@ -145,7 +194,7 @@ public actor VideoLibrary {
         let media = directory.appendingPathComponent("Media", isDirectory: true)
         try fileManager.createDirectory(at: media, withIntermediateDirectories: true)
         var health = LibraryHealth()
-        var videos: [Video] = []
+        var contents = Contents()
         var needsWrite = false
         if fileManager.fileExists(atPath: catalog.path) {
             let data: Data
@@ -153,46 +202,57 @@ public actor VideoLibrary {
             switch Self.decodeCatalog(data) {
             case .unreadable:
                 health.catalogWasUnreadable = true
-                health.preservedCatalog = try Self.preserve(catalog, in: directory, moving: true)
+                health.preservedCatalog = try Self.preserve(catalog, in: directory, as: "library-damaged", moving: true)
                 needsWrite = true
-            case let .current(list, dropped, repaired):
-                videos = list
-                health.droppedEntries = dropped
-                health.repairedEntries = repaired
-                if dropped + repaired > 0 {
-                    health.preservedCatalog = try Self.preserve(catalog, in: directory, moving: false)
+            case let .current(loaded, version, repairs):
+                contents = loaded
+                health = repairs
+                if repairs.droppedEntries + repairs.repairedEntries + repairs.droppedFolders + repairs.renamedFolders
+                    + repairs.unfiledEntries > 0 {
+                    health.preservedCatalog = try Self.preserve(catalog, in: directory, as: "library-damaged", moving: false)
                     needsWrite = true
                 }
-            case let .newer(list):
-                videos = list
+                if version < Self.catalogVersion {
+                    // An older app can't open the upgraded catalog for writing, so the catalog as it
+                    // saved it is kept next to library.json.
+                    health.upgradedFromVersion = version
+                    health.upgradeBackup = try health.preservedCatalog
+                        ?? Self.preserve(catalog, in: directory, as: "library-v\(version)", moving: false)
+                    needsWrite = true
+                }
+            case let .newer(loaded):
+                contents = loaded
                 health.isReadOnly = true
             }
         }
         if !health.isReadOnly {
-            Self.finishInterruptedWork(for: videos, in: media)
+            Self.finishInterruptedWork(for: contents.videos, in: media)
             // With an unreadable catalog it is unknown which leftovers were committed, so nothing
             // is deleted on this launch; the next launch sweeps against the rebuilt catalog.
-            if !health.catalogWasUnreadable { Self.sweep(media, listing: videos) }
+            if !health.catalogWasUnreadable { Self.sweep(media, listing: contents.videos) }
         }
         // Re-applied at every launch: the flag can be lost when files are restored or moved.
         Self.excludeFromBackup(media)
-        for video in videos {
+        for video in contents.videos {
             let file = media.appendingPathComponent(video.fileName)
             if fileManager.fileExists(atPath: file.path) { Self.excludeFromBackup(file) }
         }
-        if needsWrite { try Self.write(videos, to: catalog) }
+        if needsWrite { try Self.write(contents, to: catalog) }
         self.health = health
-        self.videos = videos
+        self.contents = contents
     }
 
-    public func allVideos() -> [Video] { videos.sorted { $0.importedAt > $1.importedAt } }
+    public func allVideos() -> [Video] { contents.videos.sorted { $0.importedAt > $1.importedAt } }
+
+    /// The folders, by name.
+    public func allFolders() -> [Folder] { Folder.sorted(contents.folders) }
 
     public nonisolated func mediaURL(for video: Video) -> URL { mediaDirectory.appendingPathComponent(video.fileName) }
 
     /// Videos whose copy is not on this device, for example after restoring a backup (copies are
     /// not backed up). Re-import one with `commitImport(_:duration:replacing:)` or remove it.
     public func missingVideoIDs() -> Set<UUID> {
-        Set(videos.filter { !FileManager.default.fileExists(atPath: mediaURL(for: $0).path) }.map(\.id))
+        Set(contents.videos.filter { !FileManager.default.fileExists(atPath: mediaURL(for: $0).path) }.map(\.id))
     }
 
     /// Copies `source` into `Media/` under a staging name. Runs outside the actor, so playback
@@ -200,8 +260,10 @@ public actor VideoLibrary {
     /// the copied fraction, from a background thread. Cancelling the calling task stops the copy
     /// and removes what was written.
     ///
-    /// The video is named after the file unless `title` is given; `sourceURL` is kept with it.
+    /// The video is named after the file unless `title` is given; `sourceURL` is kept with it, and
+    /// it goes into the folder `folderID` when it is committed.
     public nonisolated func stageImport(from source: URL, title: String? = nil, sourceURL: URL? = nil,
+                                        folderID: UUID? = nil,
                                         progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> StagedImport {
         guard !health.isReadOnly else { throw LibraryError.newerLibrary }
         let ext = source.pathExtension.lowercased()
@@ -222,7 +284,7 @@ public actor VideoLibrary {
             }
             return StagedImport(id: id, fileName: fileName, url: staging,
                                 title: name.isEmpty ? "Untitled video" : String(name.prefix(200)), byteCount: bytes,
-                                sourceURL: sourceURL)
+                                sourceURL: sourceURL, folderID: folderID)
         } catch {
             try? FileManager.default.removeItem(at: staging)
             if control.isCancelled { throw CancellationError() }
@@ -231,23 +293,25 @@ public actor VideoLibrary {
     }
 
     /// Adds a staged copy to the library. The catalog is written before the copy gets its final
-    /// name, so an interrupted import is either completed or cleaned up at the next launch.
+    /// name, so an interrupted import is either completed or cleaned up at the next launch. The
+    /// item goes into the staged folder, or is Unfiled if that folder was deleted meanwhile.
     ///
-    /// With `replacing`, the copy takes over that video's title, import date, saved position and
-    /// last-played date: this is how a video whose copy is missing is re-imported. The old entry,
-    /// and its old copy if there is one, go in the same commit.
+    /// With `replacing`, the copy takes over that video's title, import date, saved position,
+    /// last-played date and folder: this is how a video whose copy is missing is re-imported. The
+    /// old entry, and its old copy if there is one, go in the same commit.
     public func commitImport(_ staged: StagedImport, duration: Double, replacing replaced: UUID? = nil) throws -> Video {
         guard duration.isFinite, duration > 0, isOwnStaging(staged),
               FileManager.default.fileExists(atPath: staged.url.path) else { throw LibraryError.invalidVideo }
         var video = Video(id: staged.id, title: staged.title, fileName: staged.fileName, duration: duration,
-                          byteCount: staged.byteCount, importedAt: Date(), position: 0, sourceURL: staged.sourceURL)
+                          byteCount: staged.byteCount, importedAt: Date(), position: 0, sourceURL: staged.sourceURL,
+                          folderID: existingFolder(staged.folderID))
         var oldCopy: (file: URL, staging: URL)?
         if let replaced {
-            guard let old = videos.first(where: { $0.id == replaced }) else { throw LibraryError.missingVideo }
+            guard let old = contents.videos.first(where: { $0.id == replaced }) else { throw LibraryError.missingVideo }
             video = Video(id: staged.id, title: old.title, fileName: staged.fileName, duration: duration,
                           byteCount: staged.byteCount, importedAt: old.importedAt,
                           position: old.position < duration ? old.position : 0, lastPlayedAt: old.lastPlayedAt,
-                          sourceURL: staged.sourceURL ?? old.sourceURL)
+                          sourceURL: staged.sourceURL ?? old.sourceURL, folderID: old.folderID)
             let file = mediaURL(for: old)
             if FileManager.default.fileExists(atPath: file.path) {
                 let staging = mediaDirectory.appendingPathComponent(Self.removingPrefix + old.id.uuidString)
@@ -255,7 +319,9 @@ public actor VideoLibrary {
                 oldCopy = (file, staging)
             }
         }
-        do { try commit(videos.filter { $0.id != replaced } + [video]) }
+        var next = contents
+        next.videos = next.videos.filter { $0.id != replaced } + [video]
+        do { try commit(next) }
         catch {
             if let oldCopy { try? FileManager.default.moveItem(at: oldCopy.staging, to: oldCopy.file) }
             throw error
@@ -273,9 +339,9 @@ public actor VideoLibrary {
     }
 
     /// Stages and commits in one call; the copy is discarded if the commit fails.
-    public func importVideo(from source: URL, duration: Double) async throws -> Video {
+    public func importVideo(from source: URL, duration: Double, into folderID: UUID? = nil) async throws -> Video {
         guard duration.isFinite, duration > 0 else { throw LibraryError.invalidVideo }
-        let staged = try await stageImport(from: source)
+        let staged = try await stageImport(from: source, folderID: folderID)
         do { return try commitImport(staged, duration: duration) }
         catch { discard(staged); throw error }
     }
@@ -283,45 +349,105 @@ public actor VideoLibrary {
     public func rename(_ id: UUID, to name: String) throws {
         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty, title.count <= 200 else { throw LibraryError.emptyTitle }
-        guard let index = videos.firstIndex(where: { $0.id == id }) else { throw LibraryError.missingVideo }
-        var next = videos
-        next[index].title = title
+        guard let index = contents.videos.firstIndex(where: { $0.id == id }) else { throw LibraryError.missingVideo }
+        var next = contents
+        next.videos[index].title = title
         try commit(next)
     }
 
     /// Does nothing in a read-only library, so playback never fails over a newer catalog.
     public func recordPlayback(_ id: UUID, at seconds: Double) throws {
         guard !health.isReadOnly, seconds.isFinite, seconds >= 0 else { return }
-        guard let index = videos.firstIndex(where: { $0.id == id }) else { throw LibraryError.missingVideo }
-        var next = videos
+        guard let index = contents.videos.firstIndex(where: { $0.id == id }) else { throw LibraryError.missingVideo }
+        var next = contents
+        let duration = next.videos[index].duration
         // A finished video starts from the beginning next time.
-        next[index].position = seconds >= next[index].duration - min(2, next[index].duration / 10)
-            ? 0 : min(seconds, next[index].duration)
-        next[index].lastPlayedAt = Date()
+        next.videos[index].position = seconds >= duration - min(2, duration / 10) ? 0 : min(seconds, duration)
+        next.videos[index].lastPlayedAt = Date()
         try commit(next)
     }
 
     public func remove(_ id: UUID) throws {
-        guard !health.isReadOnly else { throw LibraryError.newerLibrary }
-        guard let video = videos.first(where: { $0.id == id }) else { throw LibraryError.missingVideo }
-        let file = mediaURL(for: video)
-        let staged = mediaDirectory.appendingPathComponent(Self.removingPrefix + id.uuidString)
-        let exists = FileManager.default.fileExists(atPath: file.path)
-        if exists { try FileManager.default.moveItem(at: file, to: staged) }
-        do { try commit(videos.filter { $0.id != id }) }
-        catch {
-            if exists { try? FileManager.default.moveItem(at: staged, to: file) }
-            throw error
-        }
-        // Only this library's copy is removed; the imported source is never touched.
-        if exists { try? FileManager.default.removeItem(at: staged) }
+        try remove([id] as Set<UUID>)
     }
+
+    /// Removes items with their copies and progress, in one commit. Nothing is removed if one of
+    /// them is no longer in the library.
+    public func remove(_ ids: Set<UUID>) throws {
+        guard !health.isReadOnly else { throw LibraryError.newerLibrary }
+        let removed = contents.videos.filter { ids.contains($0.id) }
+        guard !ids.isEmpty, removed.count == ids.count else { throw LibraryError.missingVideo }
+        var next = contents
+        next.videos.removeAll { ids.contains($0.id) }
+        try commit(next, removingCopiesOf: removed)
+    }
+
+    // MARK: Folders
+
+    /// Adds an empty folder. Its name is trimmed and must be unique (see `Folder.validatedName`).
+    public func createFolder(named name: String, kind: Folder.Kind) throws -> Folder {
+        guard !health.isReadOnly else { throw LibraryError.newerLibrary }
+        let folder = Folder(name: try Folder.validatedName(name, among: contents.folders), kind: kind)
+        var next = contents
+        next.folders.append(folder)
+        try commit(next)
+        return folder
+    }
+
+    /// Renames a folder or changes its kind. The name follows the same rules as a new folder's.
+    public func updateFolder(_ id: UUID, name: String, kind: Folder.Kind) throws -> Folder {
+        guard !health.isReadOnly else { throw LibraryError.newerLibrary }
+        guard let index = contents.folders.firstIndex(where: { $0.id == id }) else { throw LibraryError.missingFolder }
+        var next = contents
+        next.folders[index].name = try Folder.validatedName(name, among: contents.folders, renaming: id)
+        next.folders[index].kind = kind
+        try commit(next)
+        return next.folders[index]
+    }
+
+    /// Deletes a folder. Its items become Unfiled; with `deletingItems` they are removed from the
+    /// library instead, with their copies, in the same commit.
+    public func deleteFolder(_ id: UUID, deletingItems: Bool) throws {
+        guard !health.isReadOnly else { throw LibraryError.newerLibrary }
+        guard contents.folders.contains(where: { $0.id == id }) else { throw LibraryError.missingFolder }
+        var next = contents
+        next.folders.removeAll { $0.id == id }
+        if deletingItems {
+            let removed = next.videos.filter { $0.folderID == id }
+            next.videos.removeAll { $0.folderID == id }
+            try commit(next, removingCopiesOf: removed)
+        } else {
+            for index in next.videos.indices where next.videos[index].folderID == id { next.videos[index].folderID = nil }
+            try commit(next)
+        }
+    }
+
+    /// Moves items into a folder, or with nil out of any folder (Unfiled). Nothing moves if one of
+    /// them is no longer in the library.
+    public func move(_ ids: Set<UUID>, to folderID: UUID?) throws {
+        guard !health.isReadOnly else { throw LibraryError.newerLibrary }
+        if let folderID, !contents.folders.contains(where: { $0.id == folderID }) { throw LibraryError.missingFolder }
+        guard !ids.isEmpty, ids.isSubset(of: Set(contents.videos.map(\.id))) else { throw LibraryError.missingVideo }
+        var next = contents
+        for index in next.videos.indices where ids.contains(next.videos[index].id) {
+            next.videos[index].folderID = folderID
+        }
+        try commit(next)
+    }
+
+    /// `id` while that folder is in the library, else nil: the item is Unfiled.
+    private func existingFolder(_ id: UUID?) -> UUID? {
+        guard let id, contents.folders.contains(where: { $0.id == id }) else { return nil }
+        return id
+    }
+
+    // MARK: Recovery
 
     /// Complete copies in `Media/` that no catalog entry lists. They exist only when a damaged
     /// catalog lost entries; `adopt` adds them back. Always empty for a read-only library.
     public func unlistedMedia() -> [URL] {
         guard !health.isReadOnly else { return [] }
-        let listed = Set(videos.map(\.fileName))
+        let listed = Set(contents.videos.map(\.fileName))
         let names = (try? FileManager.default.contentsOfDirectory(atPath: mediaDirectory.path)) ?? []
         return names.sorted()
             .filter { Self.mediaID(fromFileName: $0) != nil && !listed.contains($0) }
@@ -329,61 +455,105 @@ public actor VideoLibrary {
             .filter { (try? $0.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true }
     }
 
-    /// Lists an unlisted copy again under `title`, starting from the beginning.
+    /// Lists an unlisted copy again under `title`, starting from the beginning, Unfiled.
     public func adopt(_ file: URL, duration: Double, title: String) throws -> Video {
         guard !health.isReadOnly else { throw LibraryError.newerLibrary }
         let name = file.lastPathComponent
         let url = mediaDirectory.appendingPathComponent(name)
-        guard let id = Self.mediaID(fromFileName: name), !videos.contains(where: { $0.id == id }),
+        guard let id = Self.mediaID(fromFileName: name), !contents.videos.contains(where: { $0.id == id }),
               duration.isFinite, duration > 0 else { throw LibraryError.invalidVideo }
         let bytes = Self.fileSize(url)
         guard bytes > 0 else { throw LibraryError.invalidVideo }
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let video = Video(id: id, title: trimmed.isEmpty ? "Recovered video" : String(trimmed.prefix(200)),
                           fileName: name, duration: duration, byteCount: bytes, importedAt: Date(), position: 0)
-        try commit(videos + [video])
+        var next = contents
+        next.videos.append(video)
+        try commit(next)
         Self.excludeFromBackup(url)
         return video
     }
 
-    private func commit(_ next: [Video]) throws {
+    private func commit(_ next: Contents) throws {
         guard !health.isReadOnly else { throw LibraryError.newerLibrary }
         try Self.write(next, to: catalogURL)
-        videos = next
+        contents = next
     }
 
-    private static func write(_ videos: [Video], to url: URL) throws {
+    /// Commits `next` and deletes the copies of `removed`. The copies are moved aside first and put
+    /// back if the catalog can't be written; a launch finishes or undoes a removal that was cut off
+    /// in between. Only the library's own copies are deleted, never an imported original.
+    private func commit(_ next: Contents, removingCopiesOf removed: [Video]) throws {
+        var moved: [(file: URL, staging: URL)] = []
+        do {
+            for video in removed {
+                let file = mediaURL(for: video)
+                guard FileManager.default.fileExists(atPath: file.path) else { continue }
+                let staging = mediaDirectory.appendingPathComponent(Self.removingPrefix + video.id.uuidString)
+                try FileManager.default.moveItem(at: file, to: staging)
+                moved.append((file, staging))
+            }
+            try commit(next)
+        } catch {
+            for copy in moved { try? FileManager.default.moveItem(at: copy.staging, to: copy.file) }
+            throw error
+        }
+        for copy in moved { try? FileManager.default.removeItem(at: copy.staging) }
+    }
+
+    private static func write(_ contents: Contents, to url: URL) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        try encoder.encode(Catalog(version: catalogVersion, videos: videos)).write(to: url, options: .atomic)
+        try encoder.encode(Catalog(version: catalogVersion, folders: contents.folders, videos: contents.videos))
+            .write(to: url, options: .atomic)
     }
 
-    /// Reads as much of a catalog as is usable. A newer version is read but never written back.
+    /// Reads as much of a catalog as is usable. A newer version is read but never written back;
+    /// an older one is brought up to date.
     private static func decodeCatalog(_ data: Data) -> LoadedCatalog {
         let decoder = JSONDecoder()
         guard let header = try? decoder.decode(CatalogHeader.self, from: data), header.version >= 1 else {
             return .unreadable
         }
         if header.version > catalogVersion {
-            let entries = (try? decoder.decode(StoredCatalog.self, from: data))?.videos ?? []
-            return .newer(sanitize(entries).videos)
+            let stored = try? decoder.decode(StoredCatalog.self, from: data)
+            return .newer(sanitize(stored?.folders ?? [], stored?.videos ?? []).contents)
         }
         guard let stored = try? decoder.decode(StoredCatalog.self, from: data) else { return .unreadable }
-        let result = sanitize(stored.videos)
-        return .current(result.videos, dropped: result.dropped, repaired: result.repaired)
+        // Version 1 has no folders: every item loads as Unfiled.
+        let folders = header.version >= 2 ? stored.folders : []
+        var (contents, repairs) = sanitize(folders, stored.videos)
+        if header.version >= 2, stored.foldersUnreadable { repairs.droppedFolders += 1 }
+        return .current(contents, version: header.version, repairs: repairs)
     }
 
-    /// Keeps every usable entry. An entry whose identity, file name, duration or size is wrong is
-    /// dropped (its copy stays in `Media/`); an empty title or an impossible position is reset.
-    private static func sanitize(_ entries: [Lossy<Video>]) -> (videos: [Video], dropped: Int, repaired: Int) {
+    /// Keeps every usable entry. An item whose identity, file name, duration or size is wrong is
+    /// dropped (its copy stays in `Media/`); an empty title or an impossible position is reset. A
+    /// folder that can't be read is dropped, and a name that is empty, too long or already taken
+    /// is changed. An item whose folder isn't listed becomes Unfiled.
+    private static func sanitize(_ storedFolders: [Lossy<Folder>],
+                                 _ entries: [Lossy<Video>]) -> (contents: Contents, repairs: LibraryHealth) {
+        var repairs = LibraryHealth()
+        var folders: [Folder] = []
+        for entry in storedFolders {
+            guard var folder = entry.value, !folders.contains(where: { $0.id == folder.id }) else {
+                repairs.droppedFolders += 1
+                continue
+            }
+            let name = repairedName(folder.name, among: folders)
+            if name != folder.name {
+                folder.name = name
+                repairs.renamedFolders += 1
+            }
+            folders.append(folder)
+        }
+        let folderIDs = Set(folders.map(\.id))
         var videos: [Video] = []
         var ids = Set<UUID>()
-        var dropped = 0
-        var repaired = 0
         for entry in entries {
             guard var video = entry.value, mediaID(fromFileName: video.fileName) == video.id,
                   video.duration.isFinite, video.duration > 0, video.byteCount > 0,
-                  ids.insert(video.id).inserted else { dropped += 1; continue }
+                  ids.insert(video.id).inserted else { repairs.droppedEntries += 1; continue }
             var fixed = false
             if video.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 video.title = "Untitled video"
@@ -397,17 +567,39 @@ public actor VideoLibrary {
                 video.sourceURL = nil
                 fixed = true
             }
-            if fixed { repaired += 1 }
+            if fixed { repairs.repairedEntries += 1 }
+            if let folder = video.folderID, !folderIDs.contains(folder) {
+                video.folderID = nil
+                repairs.unfiledEntries += 1
+            }
             videos.append(video)
         }
-        return (videos, dropped, repaired)
+        return (Contents(folders: folders, videos: videos), repairs)
+    }
+
+    /// A name `Folder.validatedName` accepts among `folders`, as close to `name` as possible:
+    /// trimmed and shortened, "Untitled folder" if empty, and numbered if taken.
+    private static func repairedName(_ name: String, among folders: [Folder]) -> String {
+        func shortened(_ text: String, by count: Int = 0) -> String {
+            String(text.prefix(Folder.maximumNameLength - count)).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        var base = shortened(name.trimmingCharacters(in: .whitespacesAndNewlines))
+        if base.isEmpty { base = "Untitled folder" }
+        var candidate = base
+        var number = 2
+        while (try? Folder.validatedName(candidate, among: folders)) != candidate {
+            let suffix = " \(number)"
+            candidate = shortened(base, by: suffix.count) + suffix
+            number += 1
+        }
+        return candidate
     }
 
     /// Keeps the original catalog next to `library.json` before it is moved aside or rewritten.
-    private static func preserve(_ catalog: URL, in directory: URL, moving: Bool) throws -> URL {
+    private static func preserve(_ catalog: URL, in directory: URL, as prefix: String, moving: Bool) throws -> URL {
         let stamp = Int(Date().timeIntervalSince1970)
         let destination = directory.appendingPathComponent(
-            "library-damaged-\(stamp)-\(UUID().uuidString.prefix(8).lowercased()).json")
+            "\(prefix)-\(stamp)-\(UUID().uuidString.prefix(8).lowercased()).json")
         if moving {
             try FileManager.default.moveItem(at: catalog, to: destination)
         } else {

@@ -288,6 +288,43 @@ import Testing
         #expect(await engine.interruptedDownloads().isEmpty)
     }
 
+    /// The destination folder is part of the download's record: after Trice is relaunched the
+    /// stopped download still lists it and its video lands there, or in Unfiled once it is gone.
+    @Test func aDownloadKeepsItsFolderThroughARelaunch() async throws {
+        let samples = try await SampleMedia.files.value
+        try serveOK(samples)
+        var library = try library()
+        let music = try await library.createFolder(named: "Music", kind: .music)
+        let films = try await library.createFolder(named: "Films", kind: .video)
+        var engine = try makeEngine(library, retries: [])
+        let video = try await engine.resolve("https://youtu.be/Fx7_q2Lr9aZ")
+        let cut = 2 * segmentSize
+        fake.rule.value = { itag, range, _ in
+            itag == 140 && (range?.lowerBound ?? 0) >= cut ? StubServer.Reply(failure: .networkConnectionLost) : nil
+        }
+        await #expect(throws: DownloadError.network(code: URLError.Code.networkConnectionLost.rawValue)) {
+            try await engine.download(video, quality: video.qualities[0], into: music.id)
+        }
+        await #expect(throws: DownloadError.network(code: URLError.Code.networkConnectionLost.rawValue)) {
+            try await engine.download(video, quality: video.qualities[0], into: films.id)
+        }
+        engine.shutDown()
+
+        // A relaunch: a new library and engine on the same folders.
+        library = try self.library()
+        engine = try makeEngine(library, retries: [])
+        defer { engine.shutDown() }
+        let stopped = await engine.interruptedDownloads()
+        #expect(Set(stopped.map(\.folderID)) == [music.id, films.id])
+        fake.rule.value = nil
+        let song = try await engine.resume(try #require(stopped.first { $0.folderID == music.id }))
+        #expect(song.folderID == music.id)
+        try await library.deleteFolder(films.id, deletingItems: false)
+        let film = try await engine.resume(try #require(stopped.first { $0.folderID == films.id }))
+        #expect(film.folderID == nil, "its folder was deleted, so it is Unfiled")
+        #expect(await library.allVideos().count == 2)
+    }
+
     @Test func cancellingKeepsFinishedSegmentsUntilDiscarded() async throws {
         let samples = try await SampleMedia.files.value
         try serveOK(samples)
