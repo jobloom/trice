@@ -1,8 +1,9 @@
 # YouTube downloader
 
 Status, 2026-12-06: the engine is in `Sources/TriceCore/Download`, and the iPhone, iPad and Mac
-apps have screens for it. No real stream has been downloaded yet: see the result of the manual
-check below.
+apps have screens for it. YouTube answers a first request with its bot check, and Trice now asks
+once more with the anonymous visitor ID YouTube issues with it. A full download through the
+manual check against the real site is still to be run; see the results below.
 
 Trice downloads ordinary public YouTube videos for personal use only, and will never be submitted
 to the App Store: YouTube's terms forbid downloading outside YouTube's own features. Respecting
@@ -16,13 +17,21 @@ so before the first download.
   any other field about DRM or licenses that is set, whatever its type. Trice never picks a clear
   stream of a video that is protected anywhere. Purchases, rentals and Premium-only content are
   refused the same way.
-- **No account.** Trice has no login. Requests carry no cookies, account, visitor identity or
-  token, and the sessions accept and store no cookies.
+- **No account.** Trice has no login. Requests carry no cookies, account or token, and the
+  sessions accept and store no cookies.
+- **An anonymous visitor ID, as a browser uses.** YouTube answers a request without a visitor ID
+  with its bot check and issues an anonymous visitor ID in `responseContext.visitorData`, as it
+  does for a browser's first visit.
+  - Trice then asks the same client once more with that ID in the `X-Goog-Visitor-Id` header.
+  - It keeps the ID in memory and sends it with its later player requests in that run.
+  - It is never written to disk, so each launch starts without one.
+  - The ID is not a sign-in and goes with no cookies.
 - **No gates are opened.** Trice does not pre-confirm content or age warnings
   (`contentCheckOk`/`racyCheckOk`). A video behind a sign-in, an age check, a members-only wall, a
-  region block, a content warning or a bot check is refused with a plain message. That refusal is
-  final: no other client is tried. An answer that would play but marks the video as not family-safe
-  is refused as age-restricted.
+  region block or a content warning is refused with a plain message, and that refusal is final:
+  nothing is asked again and no other client is tried. A bot check is final too, once the single
+  visitor-ID retry has been made, or at once when YouTube issued no ID. An answer that would play
+  but marks the video as not family-safe is refused as age-restricted.
 - **Only one fallback.** The second client is asked only when the first refuses a video without
   giving any reason: "Video unavailable", "This video is unavailable on this device" or "The
   following content is not available on this app", and nothing more. This is how YouTube treats
@@ -202,7 +211,13 @@ to the network.
   - combining fragmented H.264 and AAC streams generated on the test machine;
   - the whole engine against a stub YouTube. That includes the notice, the space check, resuming
     after a failure with range requests for only the missing segments, cancel and discard,
-    expired addresses, a single-file download after a preroll wait, and cleaning up leftovers.
+    expired addresses, a single-file download after a preroll wait, and cleaning up leftovers;
+  - the visitor ID:
+    - a bot check that issues one is asked once more with it, and the answer plays;
+    - a second bot check, or one without an ID, is final;
+    - the ID goes with later player requests of the same run but not to the streams, and a new run
+      starts without one;
+    - no other refusal is asked again.
 
 **UI tests.** The iPhone, iPad and Mac UI tests accept the notice, paste a link, pick 360p,
 see the progress and find the video in the library. They launch the app with
@@ -225,11 +240,18 @@ swift run trice-youtube-check 'https://www.youtube.com/watch?v=SkVqJ1SGeL0' [--q
 It downloads into a temporary library, prints the tracks and length of the result and deletes it.
 Use it only with videos you may download, such as Creative Commons videos.
 
-**Result on 2026-12-06.** The check was run once on "Caminandes 3: Llamigos", a Creative Commons
-Attribution video on the Blender channel. YouTube answered the `VISIONOS` player request with
-`LOGIN_REQUIRED`: "Sign in to confirm you're not a bot". The engine stopped with its bot-check
-message, as designed, so nothing was downloaded.
+**Results on 2026-12-06.** All on "Caminandes 3: Llamigos", a Creative Commons Attribution video on
+the Blender channel.
 
-Clients such as yt-dlp and YouTubeKit avoid this check by first opening an anonymous visitor
-session: they read `VISITOR_DATA` from a YouTube page and send it as `X-Goog-Visitor-Id`. Trice
-doesn't do this. Whether it should is an open decision.
+- **First manual check.** It ran before the visitor-ID retry existed. YouTube answered the
+  `VISIONOS` player request with `LOGIN_REQUIRED`: "Sign in to confirm you're not a bot", and the
+  engine stopped with its bot-check message.
+- **Checked by hand afterwards.** That answer carried an anonymous visitor ID, and the same request
+  with it in `X-Goog-Visitor-Id` was answered `OK`, with plain stream addresses:
+  - no `signatureCipher`, `n` or `pot`;
+  - H.264 itags 137 (1080p), 136 and 134, AV1 itag 399 (1080p) and AAC itag 140;
+  - an `expiresInSeconds`.
+
+  A ranged request for itag 134 returned `206` with MP4 bytes. This is the retry Trice now makes.
+- **Still to do:** a full download with `trice-youtube-check` against the real site, which also
+  joins, combines and imports the streams. It has not been run yet.
