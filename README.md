@@ -1,6 +1,6 @@
 # Trice
 
-A local-video library and player for iPhone, iPad and Mac.
+A local video and music library and player for iPhone, iPad and Mac.
 
 The first milestone is importing files, organizing a private on-device library and resuming
 playback with native controls. Development is tracked in [issue #1](https://github.com/jobloom/trice/issues/1);
@@ -87,7 +87,8 @@ Tests:
 
 ## Library
 
-Import MP4, MOV or M4V videos through Files. Trice reads each file with file coordination, so
+Import MP4, MOV or M4V videos, and M4A, MP3, AAC, WAV, AIFF or FLAC music, through Files. Trice
+reads each file with file coordination, so
 iCloud Drive and other providers download it first, copies it into Application Support, checks
 that the copy plays and shows its thumbnail, duration and size. A copy on the same volume is an
 APFS clone, which is instant and takes no extra space. Any other copy needs room for the file plus
@@ -121,6 +122,9 @@ Folders are one flat list, and an item is in one folder or in none.
   several; Play, a double-click, Return or Space plays. What plays stays in the player while you
   browse, select or move other items. On iPhone and iPad a tap plays, and Select picks several to
   move or remove.
+- **Music and videos are kept apart.** Songs never resume where they stopped and never appear in
+  Continue Watching. An item's kind is its folder's; in no folder, a sound file is music and a video
+  file is a video.
 
 Search finds titles in the list on screen.
 
@@ -150,8 +154,8 @@ or remove it.
 - **Window:** the sidebar with All, Continue Watching, Unfiled and the folders; the chosen list in
   the middle, with search at the top of the sidebar and Sort By in the toolbar; the player on the
   right. With nothing playing, the selected item shows with Play.
-- **Import:** File > Import Videos… (⌘O), the toolbar button, or drop videos on the window or on a
-  folder. Import works as on iPhone: progress and Cancel below the list.
+- **Import:** File > Import… (⌘O), the toolbar button, or drop files on the window or on a folder.
+  Import works as on iPhone: progress and Cancel below the list.
 - **Player:** AVKit's player, with Picture in Picture and full screen in its controls.
 - **Quitting:** ⌘Q or logging out saves the position of the video that is playing, in the window or
   in Picture in Picture, and cancels a running import. Closing the window keeps Trice running, as
@@ -175,33 +179,72 @@ you type in the search field, a folder name, Rename or the YouTube link, Space, 
 | Key | Command | Menu |
 | --- | --- | --- |
 | Space | Play or pause; with nothing in the player, play the selected item | Controls |
-| Return | Play the selected item (a video resumes where it stopped) | Video |
+| Return | Play the selected item (a video resumes where it stopped); during Up Next, play it now | Item |
+| ⌘← ⌘→ | Previous or next item in the queue; Previous starts the item again after 3 seconds | Controls |
 | ← → | Skip back or forward 10 seconds | Controls |
 | ↑ ↓ | Move through the list; playback goes on | |
+| ⌘R | Repeat: off, all, one | Controls |
+| ⌘] ⌘[ | Faster or slower, by a quarter, from half to double speed | Controls |
 | ⌘↑ ⌘↓ | Volume up or down by a tenth; Trice keeps the volume | Controls |
 | ⌥⌘↓ | Mute or unmute | Controls |
+| ⌘L | Go to the item playing in its list | Controls |
+| Esc | Cancel Up Next's countdown, or leave full screen | Controls |
 | ⌘. | Stop: close the player | Controls |
+| ⌃⌘F | Full screen with the player alone | View |
 | ⌘F | Find in the list on screen | Edit |
-| ⌘O | Import videos into the folder on screen | File |
+| ⌘O | Import into the folder on screen | File |
 | ⇧⌘D | Download from YouTube into the folder on screen | File |
 | ⇧⌘N | New folder | File |
-| ⇧⌘R | Rename the selected item | Video |
-| ⌘⌫, ⌫ | Remove the selected items, after one confirmation | Video |
+| ⇧⌘R | Rename the selected item | Item |
+| ⌘⌫, ⌫ | Remove the selected items, after one confirmation | Item |
 | ⌘A, ⌘-click, ⇧-click | Select several items | Edit |
-| ⌘W | Close the window; Trice keeps running | File |
+| ⌘W | Close the window; Trice keeps running, and music keeps playing | File |
 | ⌘0 | Show the window again | Window |
+| ⇧⌘M | Open or close the mini player | Window |
 | ⌃⌘S | Show or hide the sidebar | View |
+
+Shuffle and Play Next Automatically are in the Controls menu too. The media keys (F7, F8, F9),
+Control Center and headphones play, pause and go to the previous or next item.
+
+## Playing
+
+Playing an item makes the list it was started from its queue, fixed as it was shown then:
+
+- Started in a folder, the queue is that folder, in the folder's order. Nothing from another folder
+  ever plays.
+- Started in All, Unfiled or Continue Watching, it is that list's items of the same kind. Music
+  never rolls into a film, and a film never rolls into music.
+- **Next** (⏭, ⌘→, the media keys) plays the next item; **Previous** (⏮, ⌘←) starts the item again
+  when it is more than 3 seconds in, else plays the one before. Items not on this device are skipped.
+- **When an item ends:** music goes straight on. A video shows **Up Next** with the next title and
+  picture, counts down five seconds and plays it; Play Now (Return) plays it at once and Cancel
+  (Esc) stops the countdown. Each list has **Play Next Automatically**, on at first; off, playback
+  stops and offers the next item. At the end of the list, with Repeat off, playback stops.
+- **Shuffle** and **Repeat** (off, all, one; ⌘R) belong to the list, as its order does, and are
+  kept for it.
+- One player plays every item, so full screen, Picture in Picture, the volume and the speed carry
+  over to the next item. Videos resume where they stopped; a finished video and every song start
+  from the beginning.
+- **Music:** an item without a picture shows its artwork, title, channel and a position slider.
+  Music keeps playing while you browse, when the Mac window is closed (Trice keeps running) and on
+  iPhone and iPad in the background, music videos included. Window > Mini Player (⇧⌘M) on the Mac,
+  and a bar at the bottom of the lists on iPhone, keep the controls at hand.
+- **Now Playing:** Control Center, the lock screen, the Mac's Now Playing and the media keys and
+  headphones show the title, channel and artwork, and play, pause, go to the previous or next item
+  and seek.
 
 ## Player
 
 The native AVKit player provides seeking, playback speed, full screen, AirPlay, available embedded
 subtitles and alternate audio, and Picture in Picture on supported devices. Picture in Picture keeps
-playing after you leave the player and brings you back to it when restored. Extra buttons skip ten
-seconds. Playing an item starts it where it stopped. Other apps' audio stops only when playback
-starts, and can resume when it ends. On the Mac the volume, set with the player's slider or ⌘↑ and
-⌘↓, is kept for the next item and launch. Progress saves every five seconds, when the app leaves the
-foreground and when playback ends. Completed videos reopen at the beginning. Codec and track
-availability depend on the file and device; external subtitle files are a later step.
+playing after you leave the player and brings you back to it when restored. Below it, the transport
+bar has Previous, Play or Pause and Next, the queue's Shuffle, Repeat and Play Next Automatically,
+and where the item is in the queue. On the Mac, the toolbar skips ten seconds and closes the player;
+View > Enter Full Screen (⌃⌘F) shows the player alone, and Esc leaves. Other apps' audio stops only
+when playback starts, and can resume when it ends. The volume, set with the player's slider or ⌘↑
+and ⌘↓, is kept for the next item and launch. Progress saves every five seconds, when the app leaves
+the foreground and when playback ends. Codec and track availability depend on the file and device;
+external subtitle files are a later step.
 
 ## YouTube downloads (personal use only)
 
@@ -222,15 +265,18 @@ stays there with Resume and Remove until it finishes or is removed. On iPhone an
   - DRM-protected videos (Widevine, FairPlay, PlayReady);
   - purchases, rentals and Premium-only content;
   - private, members-only and age-restricted videos.
-- You pick a quality from those your device can play:
-  - up to 1080p in H.264 on every device;
-  - up to 2160p (4320p where offered), 60 fps and HDR in AV1, on devices with an A17 Pro, M3 or
-    later chip.
-
-  Picture and sound are combined into one MP4 without re-encoding.
+- **Video or Audio only.** The sheet starts with the folder on screen as Save to, and with Audio
+  only for a Music folder.
+  - Video: a quality from those your device can play, up to 1080p in H.264 on every device and up
+    to 2160p (4320p where offered), 60 fps and HDR in AV1 on devices with an A17 Pro, M3 or later
+    chip. Picture and sound are combined into one MP4 without re-encoding. The quality chosen last
+    is chosen again when the next video has it.
+  - Audio only: YouTube's AAC sound, about 128 kbps or 1 MB a minute, saved as M4A without
+    re-encoding or a picture.
 - Downloads resume after a failure or a cancel; on iPhone and iPad they continue in the
   background.
-- A finished download enters the library like an import, with its title and YouTube link.
+- A finished download enters the library like an import, with its title, YouTube link, channel
+  and thumbnail, which shows as its artwork and in Now Playing.
 
 The engine is in `Sources/TriceCore/Download`; the [design note](docs/downloader.md) explains it.
 `swift run trice-youtube-check <link>` tries one real video by hand and deletes it afterwards.
@@ -264,21 +310,24 @@ Simulators and the core tests do not cover these. Run them from Xcode on an iPho
    the speed menu.
 7. Play music in another app, then browse Trice's folders: the music keeps playing. Tap a video:
    the music stops. Go back to the list: the music can resume.
-8. Picture in Picture: start it and go back to the list (it keeps playing), restore it (the
+8. Play a Music folder and lock the device: songs, music videos included, keep playing one after
+   another; the lock screen and Control Center show the title, channel and artwork, and previous,
+   next and AirPods' controls work. Unlock: the mini player at the bottom of the lists shows it.
+9. Picture in Picture: start it and go back to the list (it keeps playing), restore it (the
    player comes back), close it from the list (Continue watching shows the saved time), and swipe
    home during playback (it starts automatically). On iPad, pick another video while it plays.
-9. Play to a known time, force-quit Trice and relaunch: playback resumes within five seconds of
-   that time. A finished video reopens at the beginning.
-10. Remove the video that is open on iPhone (you return to the list); rename one to an empty name
+10. Play to a known time, force-quit Trice and relaunch: playback resumes within five seconds of
+    that time. A finished video reopens at the beginning.
+11. Remove the video that is open on iPhone (you return to the list); rename one to an empty name
     (Save stays disabled). Make a folder, select several videos with Select, move them into it,
     and delete it keeping its videos: they are in Unfiled.
-11. iPad: rotation, Split View, Slide Over, Stage Manager and a hardware keyboard.
-12. VoiceOver: rows read the title, duration and progress, missing videos say so, and finished
+12. iPad: rotation, Split View, Slide Over, Stage Manager and a hardware keyboard.
+13. VoiceOver: rows read the title, duration and progress, missing videos say so, and finished
     imports are announced.
-13. Once YouTube answers this network (see YouTube downloads above), download a Creative Commons
+14. Once YouTube answers this network (see YouTube downloads above), download a Creative Commons
     video and lock the device for a minute: it keeps downloading and is in the library afterwards.
     Force-quit Trice during a download: after relaunch it is listed with Resume and Remove.
-14. With Download over cellular off, start a download on cellular data only: it waits; turn on
+15. With Download over cellular off, start a download on cellular data only: it waits; turn on
     Wi-Fi and it continues.
 
 ## Mac checklist before release
@@ -310,6 +359,12 @@ Intel.
     signed with your team: the sandbox lets it connect, and the video plays from the library.
 11. Install over a build from before folders: every video is in Videos, next to an empty Music
     folder, with its title and progress, and `library-v1-<time>.json` is next to `library.json`.
+12. Play a Music folder and close the window with ⌘W: the music keeps playing. The media keys pause
+    and go to the next song, the Now Playing menu shows its title and artwork, Window > Mini Player
+    (⇧⌘M) controls it, and ⌘0 brings the window back.
+13. Play a film in a Video folder to its end, in full screen (⌃⌘F): Up Next counts down five seconds
+    and the next film plays, still full screen. Press Esc during a countdown: it stops, and Play Now
+    plays the next film.
 
 This milestone covers the local-video workflow selected for #1. Transfer/sync and external
 subtitle import need separate design and device validation.
