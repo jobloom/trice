@@ -1,0 +1,10 @@
+{
+ "responseContext": {
+  "visitorData": "FIXTURE_VISITOR"
+ },
+ "playabilityStatus": {
+  "status": "UNPLAYABLE",
+  "reason": "Join this channel to get access to members-only content like this video, and other exclusive perks."
+ },
+ "trackingParams": "FIXTURE_TRACKING"
+}

@@ -1,0 +1,797 @@
+{
+ "responseContext": {
+  "visitorData": "FIXTURE_VISITOR",
+  "maxAgeSeconds": 0,
+  "serviceTrackingParams": [
+   {
+    "service": "CSI",
+    "params": [
+     {
+      "key": "c",
+      "value": "VISIONOS"
+     }
+    ]
+   }
+  ]
+ },
+ "playabilityStatus": {
+  "status": "OK",
+  "playableInEmbed": true,
+  "contextParams": "Q0FBU0FnZ0E="
+ },
+ "streamingData": {
+  "expiresInSeconds": "21540",
+  "formats": [
+   {
+    "itag": 18,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREFx7_q2Lr9aZ&itag=18&source=youtube&requiressl=yes&mime=video%2Fmp4&dur=150.066&lmt=1700000000000000&c=VISIONOS&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "video/mp4; codecs=\"avc1.42001E, mp4a.40.2\"",
+    "bitrate": 584100,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "9285333",
+    "averageBitrate": 495000,
+    "approxDurationMs": "150066",
+    "width": 640,
+    "height": 360,
+    "quality": "tiny",
+    "fps": 25,
+    "qualityLabel": "360p",
+    "projectionType": "RECTANGULAR",
+    "audioQuality": "AUDIO_QUALITY_LOW",
+    "audioSampleRate": "44100",
+    "audioChannels": 2,
+    "loudnessDb": -3.2
+   }
+  ],
+  "adaptiveFormats": [
+   {
+    "itag": 401,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREFx7_q2Lr9aZ&itag=401&source=youtube&requiressl=yes&mime=video%2Fmp4&dur=150.066&lmt=1700000000000000&c=VISIONOS&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "video/mp4; codecs=\"av01.0.12M.08\"",
+    "bitrate": 11564000,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "183830850",
+    "averageBitrate": 9800000,
+    "approxDurationMs": "150066",
+    "width": 3840,
+    "height": 2160,
+    "quality": "hd2160",
+    "fps": 25,
+    "qualityLabel": "2160p",
+    "projectionType": "RECTANGULAR",
+    "colorInfo": {
+     "primaries": "COLOR_PRIMARIES_BT709",
+     "transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_BT709",
+     "matrixCoefficients": "COLOR_MATRIX_COEFFICIENTS_BT709"
+    }
+   },
+   {
+    "itag": 313,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREFx7_q2Lr9aZ&itag=313&source=youtube&requiressl=yes&mime=video%2Fwebm&dur=150.066&lmt=1700000000000000&c=VISIONOS&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "video/webm; codecs=\"vp9\"",
+    "bitrate": 14632000,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "232602300",
+    "averageBitrate": 12400000,
+    "approxDurationMs": "150066",
+    "width": 3840,
+    "height": 2160,
+    "quality": "hd2160",
+    "fps": 25,
+    "qualityLabel": "2160p",
+    "projectionType": "RECTANGULAR",
+    "colorInfo": {
+     "primaries": "COLOR_PRIMARIES_BT709",
+     "transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_BT709",
+     "matrixCoefficients": "COLOR_MATRIX_COEFFICIENTS_BT709"
+    }
+   },
+   {
+    "itag": 400,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREFx7_q2Lr9aZ&itag=400&source=youtube&requiressl=yes&mime=video%2Fmp4&dur=150.066&lmt=1700000000000000&c=VISIONOS&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "video/mp4; codecs=\"av01.0.12M.08\"",
+    "bitrate": 6018000,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "95667075",
+    "averageBitrate": 5100000,
+    "approxDurationMs": "150066",
+    "width": 2560,
+    "height": 1440,
+    "quality": "hd1440",
+    "fps": 25,
+    "qualityLabel": "1440p",
+    "projectionType": "RECTANGULAR",
+    "colorInfo": {
+     "primaries": "COLOR_PRIMARIES_BT709",
+     "transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_BT709",
+     "matrixCoefficients": "COLOR_MATRIX_COEFFICIENTS_BT709"
+    }
+   },
+   {
+    "itag": 271,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREFx7_q2Lr9aZ&itag=271&source=youtube&requiressl=yes&mime=video%2Fwebm&dur=150.066&lmt=1700000000000000&c=VISIONOS&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "video/webm; codecs=\"vp9\"",
+    "bitrate": 8142000,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "129431925",
+    "averageBitrate": 6900000,
+    "approxDurationMs": "150066",
+    "width": 2560,
+    "height": 1440,
+    "quality": "hd1440",
+    "fps": 25,
+    "qualityLabel": "1440p",
+    "projectionType": "RECTANGULAR",
+    "colorInfo": {
+     "primaries": "COLOR_PRIMARIES_BT709",
+     "transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_BT709",
+     "matrixCoefficients": "COLOR_MATRIX_COEFFICIENTS_BT709"
+    }
+   },
+   {
+    "itag": 399,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREFx7_q2Lr9aZ&itag=399&source=youtube&requiressl=yes&mime=video%2Fmp4&dur=150.066&lmt=1700000000000000&c=VISIONOS&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "video/mp4; codecs=\"av01.0.08M.08\"",
+    "bitrate": 2242000,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "35640675",
+    "averageBitrate": 1900000,
+    "approxDurationMs": "150066",
+    "width": 1920,
+    "height": 1080,
+    "quality": "hd1080",
+    "fps": 25,
+    "qualityLabel": "1080p",
+    "projectionType": "RECTANGULAR",
+    "colorInfo": {
+     "primaries": "COLOR_PRIMARIES_BT709",
+     "transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_BT709",
+     "matrixCoefficients": "COLOR_MATRIX_COEFFICIENTS_BT709"
+    }
+   },
+   {
+    "itag": 137,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREFx7_q2Lr9aZ&itag=137&source=youtube&requiressl=yes&mime=video%2Fmp4&dur=150.066&lmt=1700000000000000&c=VISIONOS&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "video/mp4; codecs=\"avc1.640028\"",
+    "bitrate": 3894000,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "61902225",
+    "averageBitrate": 3300000,
+    "approxDurationMs": "150066",
+    "width": 1920,
+    "height": 1080,
+    "quality": "hd1080",
+    "fps": 25,
+    "qualityLabel": "1080p",
+    "projectionType": "RECTANGULAR",
+    "colorInfo": {
+     "primaries": "COLOR_PRIMARIES_BT709",
+     "transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_BT709",
+     "matrixCoefficients": "COLOR_MATRIX_COEFFICIENTS_BT709"
+    }
+   },
+   {
+    "itag": 248,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREFx7_q2Lr9aZ&itag=248&source=youtube&requiressl=yes&mime=video%2Fwebm&dur=150.066&lmt=1700000000000000&c=VISIONOS&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "video/webm; codecs=\"vp9\"",
+    "bitrate": 2596000,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "41268150",
+    "averageBitrate": 2200000,
+    "approxDurationMs": "150066",
+    "width": 1920,
+    "height": 1080,
+    "quality": "hd1080",
+    "fps": 25,
+    "qualityLabel": "1080p",
+    "projectionType": "RECTANGULAR",
+    "colorInfo": {
+     "primaries": "COLOR_PRIMARIES_BT709",
+     "transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_BT709",
+     "matrixCoefficients": "COLOR_MATRIX_COEFFICIENTS_BT709"
+    }
+   },
+   {
+    "itag": 398,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREFx7_q2Lr9aZ&itag=398&source=youtube&requiressl=yes&mime=video%2Fmp4&dur=150.066&lmt=1700000000000000&c=VISIONOS&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "video/mp4; codecs=\"av01.0.05M.08\"",
+    "bitrate": 1180000,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "18758250",
+    "averageBitrate": 1000000,
+    "approxDurationMs": "150066",
+    "width": 1280,
+    "height": 720,
+    "quality": "hd720",
+    "fps": 25,
+    "qualityLabel": "720p",
+    "projectionType": "RECTANGULAR",
+    "colorInfo": {
+     "primaries": "COLOR_PRIMARIES_BT709",
+     "transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_BT709",
+     "matrixCoefficients": "COLOR_MATRIX_COEFFICIENTS_BT709"
+    }
+   },
+   {
+    "itag": 136,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREFx7_q2Lr9aZ&itag=136&source=youtube&requiressl=yes&mime=video%2Fmp4&dur=150.066&lmt=1700000000000000&c=VISIONOS&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "video/mp4; codecs=\"avc1.4d401f\"",
+    "bitrate": 1652000,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "26261550",
+    "averageBitrate": 1400000,
+    "approxDurationMs": "150066",
+    "width": 1280,
+    "height": 720,
+    "quality": "hd720",
+    "fps": 25,
+    "qualityLabel": "720p",
+    "projectionType": "RECTANGULAR",
+    "colorInfo": {
+     "primaries": "COLOR_PRIMARIES_BT709",
+     "transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_BT709",
+     "matrixCoefficients": "COLOR_MATRIX_COEFFICIENTS_BT709"
+    }
+   },
+   {
+    "itag": 247,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREFx7_q2Lr9aZ&itag=247&source=youtube&requiressl=yes&mime=video%2Fwebm&dur=150.066&lmt=1700000000000000&c=VISIONOS&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "video/webm; codecs=\"vp9\"",
+    "bitrate": 1416000,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "22509900",
+    "averageBitrate": 1200000,
+    "approxDurationMs": "150066",
+    "width": 1280,
+    "height": 720,
+    "quality": "hd720",
+    "fps": 25,
+    "qualityLabel": "720p",
+    "projectionType": "RECTANGULAR",
+    "colorInfo": {
+     "primaries": "COLOR_PRIMARIES_BT709",
+     "transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_BT709",
+     "matrixCoefficients": "COLOR_MATRIX_COEFFICIENTS_BT709"
+    }
+   },
+   {
+    "itag": 397,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREFx7_q2Lr9aZ&itag=397&source=youtube&requiressl=yes&mime=video%2Fmp4&dur=150.066&lmt=1700000000000000&c=VISIONOS&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "video/mp4; codecs=\"av01.0.04M.08\"",
+    "bitrate": 613600,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "9754290",
+    "averageBitrate": 520000,
+    "approxDurationMs": "150066",
+    "width": 854,
+    "height": 480,
+    "quality": "large",
+    "fps": 25,
+    "qualityLabel": "480p",
+    "projectionType": "RECTANGULAR",
+    "colorInfo": {
+     "primaries": "COLOR_PRIMARIES_BT709",
+     "transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_BT709",
+     "matrixCoefficients": "COLOR_MATRIX_COEFFICIENTS_BT709"
+    }
+   },
+   {
+    "itag": 135,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREFx7_q2Lr9aZ&itag=135&source=youtube&requiressl=yes&mime=video%2Fmp4&dur=150.066&lmt=1700000000000000&c=VISIONOS&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "video/mp4; codecs=\"avc1.4d401e\"",
+    "bitrate": 814200,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "12943192",
+    "averageBitrate": 690000,
+    "approxDurationMs": "150066",
+    "width": 854,
+    "height": 480,
+    "quality": "large",
+    "fps": 25,
+    "qualityLabel": "480p",
+    "projectionType": "RECTANGULAR",
+    "colorInfo": {
+     "primaries": "COLOR_PRIMARIES_BT709",
+     "transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_BT709",
+     "matrixCoefficients": "COLOR_MATRIX_COEFFICIENTS_BT709"
+    }
+   },
+   {
+    "itag": 244,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREFx7_q2Lr9aZ&itag=244&source=youtube&requiressl=yes&mime=video%2Fwebm&dur=150.066&lmt=1700000000000000&c=VISIONOS&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "video/webm; codecs=\"vp9\"",
+    "bitrate": 660800,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "10504620",
+    "averageBitrate": 560000,
+    "approxDurationMs": "150066",
+    "width": 854,
+    "height": 480,
+    "quality": "large",
+    "fps": 25,
+    "qualityLabel": "480p",
+    "projectionType": "RECTANGULAR",
+    "colorInfo": {
+     "primaries": "COLOR_PRIMARIES_BT709",
+     "transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_BT709",
+     "matrixCoefficients": "COLOR_MATRIX_COEFFICIENTS_BT709"
+    }
+   },
+   {
+    "itag": 396,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREFx7_q2Lr9aZ&itag=396&source=youtube&requiressl=yes&mime=video%2Fmp4&dur=150.066&lmt=1700000000000000&c=VISIONOS&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "video/mp4; codecs=\"av01.0.01M.08\"",
+    "bitrate": 354000,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "5627475",
+    "averageBitrate": 300000,
+    "approxDurationMs": "150066",
+    "width": 640,
+    "height": 360,
+    "quality": "medium",
+    "fps": 25,
+    "qualityLabel": "360p",
+    "projectionType": "RECTANGULAR",
+    "colorInfo": {
+     "primaries": "COLOR_PRIMARIES_BT709",
+     "transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_BT709",
+     "matrixCoefficients": "COLOR_MATRIX_COEFFICIENTS_BT709"
+    }
+   },
+   {
+    "itag": 134,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREFx7_q2Lr9aZ&itag=134&source=youtube&requiressl=yes&mime=video%2Fmp4&dur=150.066&lmt=1700000000000000&c=VISIONOS&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "video/mp4; codecs=\"avc1.4d401e\"",
+    "bitrate": 389400,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "6190222",
+    "averageBitrate": 330000,
+    "approxDurationMs": "150066",
+    "width": 640,
+    "height": 360,
+    "quality": "medium",
+    "fps": 25,
+    "qualityLabel": "360p",
+    "projectionType": "RECTANGULAR",
+    "colorInfo": {
+     "primaries": "COLOR_PRIMARIES_BT709",
+     "transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_BT709",
+     "matrixCoefficients": "COLOR_MATRIX_COEFFICIENTS_BT709"
+    }
+   },
+   {
+    "itag": 395,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREFx7_q2Lr9aZ&itag=395&source=youtube&requiressl=yes&mime=video%2Fmp4&dur=150.066&lmt=1700000000000000&c=VISIONOS&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "video/mp4; codecs=\"av01.0.00M.08\"",
+    "bitrate": 188800,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "3001320",
+    "averageBitrate": 160000,
+    "approxDurationMs": "150066",
+    "width": 426,
+    "height": 240,
+    "quality": "small",
+    "fps": 25,
+    "qualityLabel": "240p",
+    "projectionType": "RECTANGULAR",
+    "colorInfo": {
+     "primaries": "COLOR_PRIMARIES_BT709",
+     "transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_BT709",
+     "matrixCoefficients": "COLOR_MATRIX_COEFFICIENTS_BT709"
+    }
+   },
+   {
+    "itag": 133,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREFx7_q2Lr9aZ&itag=133&source=youtube&requiressl=yes&mime=video%2Fmp4&dur=150.066&lmt=1700000000000000&c=VISIONOS&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "video/mp4; codecs=\"avc1.4d4015\"",
+    "bitrate": 200600,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "3188902",
+    "averageBitrate": 170000,
+    "approxDurationMs": "150066",
+    "width": 426,
+    "height": 240,
+    "quality": "small",
+    "fps": 25,
+    "qualityLabel": "240p",
+    "projectionType": "RECTANGULAR",
+    "colorInfo": {
+     "primaries": "COLOR_PRIMARIES_BT709",
+     "transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_BT709",
+     "matrixCoefficients": "COLOR_MATRIX_COEFFICIENTS_BT709"
+    }
+   },
+   {
+    "itag": 394,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREFx7_q2Lr9aZ&itag=394&source=youtube&requiressl=yes&mime=video%2Fmp4&dur=150.066&lmt=1700000000000000&c=VISIONOS&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "video/mp4; codecs=\"av01.0.00M.08\"",
+    "bitrate": 94400,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "1500660",
+    "averageBitrate": 80000,
+    "approxDurationMs": "150066",
+    "width": 256,
+    "height": 144,
+    "quality": "tiny",
+    "fps": 25,
+    "qualityLabel": "144p",
+    "projectionType": "RECTANGULAR",
+    "colorInfo": {
+     "primaries": "COLOR_PRIMARIES_BT709",
+     "transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_BT709",
+     "matrixCoefficients": "COLOR_MATRIX_COEFFICIENTS_BT709"
+    }
+   },
+   {
+    "itag": 160,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREFx7_q2Lr9aZ&itag=160&source=youtube&requiressl=yes&mime=video%2Fmp4&dur=150.066&lmt=1700000000000000&c=VISIONOS&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "video/mp4; codecs=\"avc1.4d400c\"",
+    "bitrate": 88500,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "1406868",
+    "averageBitrate": 75000,
+    "approxDurationMs": "150066",
+    "width": 256,
+    "height": 144,
+    "quality": "tiny",
+    "fps": 25,
+    "qualityLabel": "144p",
+    "projectionType": "RECTANGULAR",
+    "colorInfo": {
+     "primaries": "COLOR_PRIMARIES_BT709",
+     "transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_BT709",
+     "matrixCoefficients": "COLOR_MATRIX_COEFFICIENTS_BT709"
+    }
+   },
+   {
+    "itag": 139,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREFx7_q2Lr9aZ&itag=139&source=youtube&requiressl=yes&mime=audio%2Fmp4&dur=150.066&lmt=1700000000000000&c=VISIONOS&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "audio/mp4; codecs=\"mp4a.40.5\"",
+    "bitrate": 57584,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "915402",
+    "averageBitrate": 48800,
+    "approxDurationMs": "150066",
+    "quality": "tiny",
+    "projectionType": "RECTANGULAR",
+    "audioQuality": "AUDIO_QUALITY_LOW",
+    "audioSampleRate": "22050",
+    "audioChannels": 2,
+    "loudnessDb": -3.2
+   },
+   {
+    "itag": 140,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREFx7_q2Lr9aZ&itag=140&source=youtube&requiressl=yes&mime=audio%2Fmp4&dur=150.066&lmt=1700000000000000&c=VISIONOS&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+    "bitrate": 152810,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "2429193",
+    "averageBitrate": 129500,
+    "approxDurationMs": "150066",
+    "quality": "tiny",
+    "projectionType": "RECTANGULAR",
+    "audioQuality": "AUDIO_QUALITY_MEDIUM",
+    "audioSampleRate": "44100",
+    "audioChannels": 2,
+    "loudnessDb": -3.2
+   },
+   {
+    "itag": 140,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREFx7_q2Lr9aZ&itag=140&source=youtube&requiressl=yes&xtags=drc%3D1&mime=audio%2Fmp4&dur=150.066&lmt=1700000000000000&c=VISIONOS&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+    "bitrate": 152692,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "2427317",
+    "averageBitrate": 129400,
+    "approxDurationMs": "150066",
+    "quality": "tiny",
+    "projectionType": "RECTANGULAR",
+    "audioQuality": "AUDIO_QUALITY_MEDIUM",
+    "audioSampleRate": "44100",
+    "audioChannels": 2,
+    "loudnessDb": -3.2,
+    "isDrc": true
+   },
+   {
+    "itag": 249,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREFx7_q2Lr9aZ&itag=249&source=youtube&requiressl=yes&mime=audio%2Fwebm&dur=150.066&lmt=1700000000000000&c=VISIONOS&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "audio/webm; codecs=\"opus\"",
+    "bitrate": 61360,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "975429",
+    "averageBitrate": 52000,
+    "approxDurationMs": "150066",
+    "quality": "tiny",
+    "projectionType": "RECTANGULAR",
+    "audioQuality": "AUDIO_QUALITY_LOW",
+    "audioSampleRate": "48000",
+    "audioChannels": 2,
+    "loudnessDb": -3.2
+   },
+   {
+    "itag": 250,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREFx7_q2Lr9aZ&itag=250&source=youtube&requiressl=yes&mime=audio%2Fwebm&dur=150.066&lmt=1700000000000000&c=VISIONOS&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "audio/webm; codecs=\"opus\"",
+    "bitrate": 80240,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "1275561",
+    "averageBitrate": 68000,
+    "approxDurationMs": "150066",
+    "quality": "tiny",
+    "projectionType": "RECTANGULAR",
+    "audioQuality": "AUDIO_QUALITY_LOW",
+    "audioSampleRate": "48000",
+    "audioChannels": 2,
+    "loudnessDb": -3.2
+   },
+   {
+    "itag": 251,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREFx7_q2Lr9aZ&itag=251&source=youtube&requiressl=yes&mime=audio%2Fwebm&dur=150.066&lmt=1700000000000000&c=VISIONOS&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "audio/webm; codecs=\"opus\"",
+    "bitrate": 159300,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "2532363",
+    "averageBitrate": 135000,
+    "approxDurationMs": "150066",
+    "quality": "tiny",
+    "projectionType": "RECTANGULAR",
+    "audioQuality": "AUDIO_QUALITY_MEDIUM",
+    "audioSampleRate": "48000",
+    "audioChannels": 2,
+    "loudnessDb": -3.2
+   }
+  ],
+  "serverAbrStreamingUrl": "https://rr3---sn-fixture.googlevideo.com/videoplayback?sabr=1&c=VISIONOS"
+ },
+ "playbackTracking": {
+  "videostatsPlaybackUrl": {
+   "baseUrl": "https://s.youtube.com/api/stats/playback?fixture=1"
+  }
+ },
+ "videoDetails": {
+  "videoId": "Fx7_q2Lr9aZ",
+  "title": "Llamas at dawn (fixture)",
+  "lengthSeconds": "150",
+  "channelId": "UCfixture0000000000000000",
+  "isOwnerViewing": false,
+  "shortDescription": "A fixture for Trice's tests.",
+  "isCrawlable": true,
+  "thumbnail": {
+   "thumbnails": [
+    {
+     "url": "https://i.ytimg.com/vi/Fx7_q2Lr9aZ/hqdefault.jpg",
+     "width": 480,
+     "height": 360
+    }
+   ]
+  },
+  "allowRatings": true,
+  "viewCount": "1024",
+  "author": "Trice fixtures",
+  "isPrivate": false,
+  "isUnpluggedCorpus": false,
+  "isLiveContent": false
+ },
+ "microformat": {
+  "playerMicroformatRenderer": {
+   "title": {
+    "simpleText": "Llamas at dawn (fixture)"
+   },
+   "lengthSeconds": "150",
+   "ownerChannelName": "Trice fixtures",
+   "isFamilySafe": true,
+   "category": "Film & Animation",
+   "publishDate": "2026-01-10T08:00:00-08:00",
+   "uploadDate": "2026-01-10T08:00:00-08:00"
+  }
+ },
+ "trackingParams": "FIXTURE_TRACKING"
+}

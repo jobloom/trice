@@ -1,0 +1,13 @@
+{
+ "responseContext": {
+  "visitorData": "FIXTURE_VISITOR",
+  "maxAgeSeconds": 0,
+  "responseId": "FIXTURE_RESPONSE"
+ },
+ "playabilityStatus": {
+  "status": "LOGIN_REQUIRED",
+  "reason": "Sign in to confirm you’re not a bot"
+ },
+ "trackingParams": "FIXTURE_TRACKING",
+ "adBreakHeartbeatParams": "Q0FBJTNE"
+}

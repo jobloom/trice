@@ -1,0 +1,24 @@
+{
+ "responseContext": {
+  "visitorData": "FIXTURE_VISITOR"
+ },
+ "playabilityStatus": {
+  "status": "UNPLAYABLE",
+  "reason": "Video unavailable",
+  "errorScreen": {
+   "playerErrorMessageRenderer": {
+    "reason": {
+     "simpleText": "Video unavailable"
+    },
+    "subreason": {
+     "runs": [
+      {
+       "text": "This video is unavailable on this device."
+      }
+     ]
+    }
+   }
+  }
+ },
+ "trackingParams": "FIXTURE_TRACKING"
+}

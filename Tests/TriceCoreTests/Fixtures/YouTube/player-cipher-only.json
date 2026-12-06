@@ -1,0 +1,159 @@
+{
+ "responseContext": {
+  "visitorData": "FIXTURE_VISITOR",
+  "maxAgeSeconds": 0,
+  "serviceTrackingParams": [
+   {
+    "service": "CSI",
+    "params": [
+     {
+      "key": "c",
+      "value": "VISIONOS"
+     }
+    ]
+   }
+  ]
+ },
+ "playabilityStatus": {
+  "status": "OK",
+  "playableInEmbed": true,
+  "contextParams": "Q0FBU0FnZ0E="
+ },
+ "streamingData": {
+  "expiresInSeconds": "21540",
+  "formats": [],
+  "adaptiveFormats": [
+   {
+    "itag": 401,
+    "mimeType": "video/mp4; codecs=\"av01.0.12M.08\"",
+    "bitrate": 11564000,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "183830850",
+    "averageBitrate": 9800000,
+    "approxDurationMs": "150066",
+    "width": 3840,
+    "height": 2160,
+    "quality": "hd2160",
+    "fps": 25,
+    "qualityLabel": "2160p",
+    "projectionType": "RECTANGULAR",
+    "colorInfo": {
+     "primaries": "COLOR_PRIMARIES_BT709",
+     "transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_BT709",
+     "matrixCoefficients": "COLOR_MATRIX_COEFFICIENTS_BT709"
+    },
+    "signatureCipher": "s=FIXTURE%3D%3Dscrambled&sp=sig&url=https%3A%2F%2Frr3---sn-fixture.googlevideo.com%2Fvideoplayback%3Fexpire%3D1765056000%26ei%3DFIXTUREei%26ip%3D203.0.113.7%26id%3Do-FIXTUREFx7_q2Lr9aZ%26itag%3D401%26source%3Dyoutube%26requiressl%3Dyes%26mime%3Dvideo%252Fmp4%26dur%3D150.066%26lmt%3D1700000000000000%26c%3DVISIONOS%26txp%3D5532434%26sparams%3Dexpire%252Cei%252Cip%252Cid%252Citag%252Csource%252Crequiressl%252Cmime%252Cdur%252Clmt%252Cc%26sig%3DFIXTUREsig%26lsig%3DFIXTURElsig"
+   },
+   {
+    "itag": 313,
+    "mimeType": "video/webm; codecs=\"vp9\"",
+    "bitrate": 14632000,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "232602300",
+    "averageBitrate": 12400000,
+    "approxDurationMs": "150066",
+    "width": 3840,
+    "height": 2160,
+    "quality": "hd2160",
+    "fps": 25,
+    "qualityLabel": "2160p",
+    "projectionType": "RECTANGULAR",
+    "colorInfo": {
+     "primaries": "COLOR_PRIMARIES_BT709",
+     "transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_BT709",
+     "matrixCoefficients": "COLOR_MATRIX_COEFFICIENTS_BT709"
+    },
+    "signatureCipher": "s=FIXTURE%3D%3Dscrambled&sp=sig&url=https%3A%2F%2Frr3---sn-fixture.googlevideo.com%2Fvideoplayback%3Fexpire%3D1765056000%26ei%3DFIXTUREei%26ip%3D203.0.113.7%26id%3Do-FIXTUREFx7_q2Lr9aZ%26itag%3D313%26source%3Dyoutube%26requiressl%3Dyes%26mime%3Dvideo%252Fwebm%26dur%3D150.066%26lmt%3D1700000000000000%26c%3DVISIONOS%26txp%3D5532434%26sparams%3Dexpire%252Cei%252Cip%252Cid%252Citag%252Csource%252Crequiressl%252Cmime%252Cdur%252Clmt%252Cc%26sig%3DFIXTUREsig%26lsig%3DFIXTURElsig"
+   },
+   {
+    "itag": 400,
+    "mimeType": "video/mp4; codecs=\"av01.0.12M.08\"",
+    "bitrate": 6018000,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "95667075",
+    "averageBitrate": 5100000,
+    "approxDurationMs": "150066",
+    "width": 2560,
+    "height": 1440,
+    "quality": "hd1440",
+    "fps": 25,
+    "qualityLabel": "1440p",
+    "projectionType": "RECTANGULAR",
+    "colorInfo": {
+     "primaries": "COLOR_PRIMARIES_BT709",
+     "transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_BT709",
+     "matrixCoefficients": "COLOR_MATRIX_COEFFICIENTS_BT709"
+    },
+    "signatureCipher": "s=FIXTURE%3D%3Dscrambled&sp=sig&url=https%3A%2F%2Frr3---sn-fixture.googlevideo.com%2Fvideoplayback%3Fexpire%3D1765056000%26ei%3DFIXTUREei%26ip%3D203.0.113.7%26id%3Do-FIXTUREFx7_q2Lr9aZ%26itag%3D400%26source%3Dyoutube%26requiressl%3Dyes%26mime%3Dvideo%252Fmp4%26dur%3D150.066%26lmt%3D1700000000000000%26c%3DVISIONOS%26txp%3D5532434%26sparams%3Dexpire%252Cei%252Cip%252Cid%252Citag%252Csource%252Crequiressl%252Cmime%252Cdur%252Clmt%252Cc%26sig%3DFIXTUREsig%26lsig%3DFIXTURElsig"
+   }
+  ],
+  "serverAbrStreamingUrl": "https://rr3---sn-fixture.googlevideo.com/videoplayback?sabr=1&c=VISIONOS"
+ },
+ "playbackTracking": {
+  "videostatsPlaybackUrl": {
+   "baseUrl": "https://s.youtube.com/api/stats/playback?fixture=1"
+  }
+ },
+ "videoDetails": {
+  "videoId": "Fx7_q2Lr9aZ",
+  "title": "Llamas at dawn (fixture)",
+  "lengthSeconds": "150",
+  "channelId": "UCfixture0000000000000000",
+  "isOwnerViewing": false,
+  "shortDescription": "A fixture for Trice's tests.",
+  "isCrawlable": true,
+  "thumbnail": {
+   "thumbnails": [
+    {
+     "url": "https://i.ytimg.com/vi/Fx7_q2Lr9aZ/hqdefault.jpg",
+     "width": 480,
+     "height": 360
+    }
+   ]
+  },
+  "allowRatings": true,
+  "viewCount": "1024",
+  "author": "Trice fixtures",
+  "isPrivate": false,
+  "isUnpluggedCorpus": false,
+  "isLiveContent": false
+ },
+ "microformat": {
+  "playerMicroformatRenderer": {
+   "title": {
+    "simpleText": "Llamas at dawn (fixture)"
+   },
+   "lengthSeconds": "150",
+   "ownerChannelName": "Trice fixtures",
+   "isFamilySafe": true,
+   "category": "Film & Animation",
+   "publishDate": "2026-01-10T08:00:00-08:00",
+   "uploadDate": "2026-01-10T08:00:00-08:00"
+  }
+ },
+ "trackingParams": "FIXTURE_TRACKING"
+}

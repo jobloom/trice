@@ -1,0 +1,183 @@
+{
+ "responseContext": {
+  "visitorData": "FIXTURE_VISITOR",
+  "maxAgeSeconds": 0,
+  "serviceTrackingParams": [
+   {
+    "service": "CSI",
+    "params": [
+     {
+      "key": "c",
+      "value": "IOS_PRODUCER"
+     }
+    ]
+   }
+  ]
+ },
+ "playabilityStatus": {
+  "status": "OK",
+  "playableInEmbed": true,
+  "contextParams": "Q0FBU0FnZ0E="
+ },
+ "streamingData": {
+  "expiresInSeconds": "21540",
+  "formats": [
+   {
+    "itag": 18,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREKids_Song_7&itag=18&source=youtube&requiressl=yes&mime=video%2Fmp4&dur=61.200&lmt=1700000000000000&c=IOS_PRODUCER&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "video/mp4; codecs=\"avc1.42001E, mp4a.40.2\"",
+    "bitrate": 483800,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "3136500",
+    "averageBitrate": 410000,
+    "approxDurationMs": "61200",
+    "width": 640,
+    "height": 360,
+    "quality": "tiny",
+    "fps": 30,
+    "qualityLabel": "360p",
+    "projectionType": "RECTANGULAR",
+    "audioQuality": "AUDIO_QUALITY_LOW",
+    "audioSampleRate": "44100",
+    "audioChannels": 2,
+    "loudnessDb": -3.2
+   }
+  ],
+  "adaptiveFormats": [
+   {
+    "itag": 137,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREKids_Song_7&itag=137&source=youtube&requiressl=yes&mime=video%2Fmp4&dur=61.200&lmt=1700000000000000&c=IOS_PRODUCER&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "video/mp4; codecs=\"avc1.640028\"",
+    "bitrate": 3422000,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "22185000",
+    "averageBitrate": 2900000,
+    "approxDurationMs": "61200",
+    "width": 1920,
+    "height": 1080,
+    "quality": "hd1080",
+    "fps": 30,
+    "qualityLabel": "1080p",
+    "projectionType": "RECTANGULAR",
+    "colorInfo": {
+     "primaries": "COLOR_PRIMARIES_BT709",
+     "transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_BT709",
+     "matrixCoefficients": "COLOR_MATRIX_COEFFICIENTS_BT709"
+    }
+   },
+   {
+    "itag": 136,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREKids_Song_7&itag=136&source=youtube&requiressl=yes&mime=video%2Fmp4&dur=61.200&lmt=1700000000000000&c=IOS_PRODUCER&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "video/mp4; codecs=\"avc1.4d401f\"",
+    "bitrate": 1534000,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "9945000",
+    "averageBitrate": 1300000,
+    "approxDurationMs": "61200",
+    "width": 1280,
+    "height": 720,
+    "quality": "hd720",
+    "fps": 30,
+    "qualityLabel": "720p",
+    "projectionType": "RECTANGULAR",
+    "colorInfo": {
+     "primaries": "COLOR_PRIMARIES_BT709",
+     "transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_BT709",
+     "matrixCoefficients": "COLOR_MATRIX_COEFFICIENTS_BT709"
+    }
+   },
+   {
+    "itag": 140,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREKids_Song_7&itag=140&source=youtube&requiressl=yes&mime=audio%2Fmp4&dur=61.200&lmt=1700000000000000&c=IOS_PRODUCER&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+    "bitrate": 152220,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "986850",
+    "averageBitrate": 129000,
+    "approxDurationMs": "61200",
+    "quality": "tiny",
+    "projectionType": "RECTANGULAR",
+    "audioQuality": "AUDIO_QUALITY_MEDIUM",
+    "audioSampleRate": "44100",
+    "audioChannels": 2,
+    "loudnessDb": -3.2
+   }
+  ],
+  "serverAbrStreamingUrl": "https://rr3---sn-fixture.googlevideo.com/videoplayback?sabr=1&c=IOS_PRODUCER"
+ },
+ "playbackTracking": {
+  "videostatsPlaybackUrl": {
+   "baseUrl": "https://s.youtube.com/api/stats/playback?fixture=1"
+  }
+ },
+ "videoDetails": {
+  "videoId": "Kids_Song_7",
+  "title": "Counting song (fixture)",
+  "lengthSeconds": "61",
+  "channelId": "UCfixture0000000000000000",
+  "isOwnerViewing": false,
+  "shortDescription": "A fixture for Trice's tests.",
+  "isCrawlable": true,
+  "thumbnail": {
+   "thumbnails": [
+    {
+     "url": "https://i.ytimg.com/vi/Kids_Song_7/hqdefault.jpg",
+     "width": 480,
+     "height": 360
+    }
+   ]
+  },
+  "allowRatings": true,
+  "viewCount": "1024",
+  "author": "Trice fixtures",
+  "isPrivate": false,
+  "isUnpluggedCorpus": false,
+  "isLiveContent": false
+ },
+ "microformat": {
+  "playerMicroformatRenderer": {
+   "title": {
+    "simpleText": "Counting song (fixture)"
+   },
+   "lengthSeconds": "61",
+   "ownerChannelName": "Trice fixtures",
+   "isFamilySafe": true,
+   "category": "Film & Animation",
+   "publishDate": "2026-01-10T08:00:00-08:00",
+   "uploadDate": "2026-01-10T08:00:00-08:00"
+  }
+ },
+ "trackingParams": "FIXTURE_TRACKING"
+}

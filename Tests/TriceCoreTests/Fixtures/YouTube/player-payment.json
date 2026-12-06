@@ -1,0 +1,16 @@
+{
+ "responseContext": {
+  "visitorData": "FIXTURE_VISITOR"
+ },
+ "playabilityStatus": {
+  "status": "UNPLAYABLE",
+  "reason": "This video requires payment to watch.",
+  "errorScreen": {
+   "playerLegacyDesktopYpcOfferRenderer": {
+    "itemTitle": "A purchased film (fixture)",
+    "offerId": "FIXTURE"
+   }
+  }
+ },
+ "trackingParams": "FIXTURE_TRACKING"
+}

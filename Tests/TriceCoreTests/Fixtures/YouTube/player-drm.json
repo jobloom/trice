@@ -1,0 +1,148 @@
+{
+ "responseContext": {
+  "visitorData": "FIXTURE_VISITOR",
+  "maxAgeSeconds": 0,
+  "serviceTrackingParams": [
+   {
+    "service": "CSI",
+    "params": [
+     {
+      "key": "c",
+      "value": "VISIONOS"
+     }
+    ]
+   }
+  ]
+ },
+ "playabilityStatus": {
+  "status": "OK",
+  "playableInEmbed": true,
+  "contextParams": "Q0FBU0FnZ0E="
+ },
+ "streamingData": {
+  "expiresInSeconds": "21540",
+  "formats": [],
+  "adaptiveFormats": [
+   {
+    "itag": 137,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREDrm_Movie_0&itag=137&source=youtube&requiressl=yes&mime=video%2Fmp4&dur=5400.000&lmt=1700000000000000&c=VISIONOS&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "video/mp4; codecs=\"avc1.640028\"",
+    "bitrate": 3540000,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "2025000000",
+    "averageBitrate": 3000000,
+    "approxDurationMs": "5400000",
+    "width": 1920,
+    "height": 1080,
+    "quality": "hd1080",
+    "fps": 24,
+    "qualityLabel": "1080p",
+    "projectionType": "RECTANGULAR",
+    "colorInfo": {
+     "primaries": "COLOR_PRIMARIES_BT709",
+     "transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_BT709",
+     "matrixCoefficients": "COLOR_MATRIX_COEFFICIENTS_BT709"
+    },
+    "drmFamilies": [
+     "WIDEVINE",
+     "PLAYREADY",
+     "FAIRPLAY"
+    ],
+    "type": "FORMAT_STREAM_TYPE_OTF"
+   },
+   {
+    "itag": 140,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREDrm_Movie_0&itag=140&source=youtube&requiressl=yes&mime=audio%2Fmp4&dur=5400.000&lmt=1700000000000000&c=VISIONOS&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+    "bitrate": 152220,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "87075000",
+    "averageBitrate": 129000,
+    "approxDurationMs": "5400000",
+    "quality": "tiny",
+    "projectionType": "RECTANGULAR",
+    "audioQuality": "AUDIO_QUALITY_MEDIUM",
+    "audioSampleRate": "44100",
+    "audioChannels": 2,
+    "loudnessDb": -3.2,
+    "drmFamilies": [
+     "WIDEVINE",
+     "PLAYREADY",
+     "FAIRPLAY"
+    ],
+    "type": "FORMAT_STREAM_TYPE_OTF"
+   }
+  ],
+  "serverAbrStreamingUrl": "https://rr3---sn-fixture.googlevideo.com/videoplayback?sabr=1&c=VISIONOS",
+  "licenseInfos": [
+   {
+    "drmFamily": "WIDEVINE",
+    "url": "https://www.youtube.com/api/drm/widevine?fixture=1"
+   },
+   {
+    "drmFamily": "FAIRPLAY",
+    "url": "https://www.youtube.com/api/drm/fps?fixture=1"
+   }
+  ],
+  "drmParams": "FIXTURE_DRM_PARAMS"
+ },
+ "playbackTracking": {
+  "videostatsPlaybackUrl": {
+   "baseUrl": "https://s.youtube.com/api/stats/playback?fixture=1"
+  }
+ },
+ "videoDetails": {
+  "videoId": "Drm_Movie_0",
+  "title": "A purchased film (fixture)",
+  "lengthSeconds": "5400",
+  "channelId": "UCfixture0000000000000000",
+  "isOwnerViewing": false,
+  "shortDescription": "A fixture for Trice's tests.",
+  "isCrawlable": true,
+  "thumbnail": {
+   "thumbnails": [
+    {
+     "url": "https://i.ytimg.com/vi/Drm_Movie_0/hqdefault.jpg",
+     "width": 480,
+     "height": 360
+    }
+   ]
+  },
+  "allowRatings": true,
+  "viewCount": "1024",
+  "author": "Trice fixtures",
+  "isPrivate": false,
+  "isUnpluggedCorpus": false,
+  "isLiveContent": false
+ },
+ "microformat": {
+  "playerMicroformatRenderer": {
+   "title": {
+    "simpleText": "A purchased film (fixture)"
+   },
+   "lengthSeconds": "5400",
+   "ownerChannelName": "Trice fixtures",
+   "isFamilySafe": true,
+   "category": "Film & Animation",
+   "publishDate": "2026-01-10T08:00:00-08:00",
+   "uploadDate": "2026-01-10T08:00:00-08:00"
+  }
+ },
+ "trackingParams": "FIXTURE_TRACKING"
+}

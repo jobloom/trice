@@ -1,0 +1,25 @@
+{
+ "responseContext": {
+  "visitorData": "FIXTURE_VISITOR"
+ },
+ "playabilityStatus": {
+  "status": "LOGIN_REQUIRED",
+  "reason": "Sign in to confirm your age",
+  "errorScreen": {
+   "playerErrorMessageRenderer": {
+    "reason": {
+     "simpleText": "Sign in to confirm your age"
+    },
+    "subreason": {
+     "runs": [
+      {
+       "text": "This video may be inappropriate for some users."
+      }
+     ]
+    }
+   }
+  },
+  "desktopLegacyAgeGateReason": 1
+ },
+ "trackingParams": "FIXTURE_TRACKING"
+}
