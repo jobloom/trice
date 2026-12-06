@@ -10,8 +10,23 @@ enum MediaMuxer {
         let isPlayable: Bool
     }
 
+    struct Combined: Sendable {
+        let file: URL
+        /// What could not be read when the streams' stated durations were checked. Those streams
+        /// were left as they were.
+        let notes: [String]
+    }
+
     /// Writes `base` plus `.mp4`, or `.mov` when MP4 can't carry the streams, and returns that file.
-    static func combine(video: URL, audio: URL, into base: URL) async throws -> URL {
+    /// A fragmented stream first has the durations its `moov` states set to zero, in place (see
+    /// `FragmentedMP4`), so AVFoundation reads its real length.
+    static func combine(video: URL, audio: URL, into base: URL) async throws -> Combined {
+        var notes: [String] = []
+        for (name, url) in [("picture", video), ("sound", audio)] {
+            if case let .unreadable(reason) = FragmentedMP4.clearDeclaredDurations(in: url) {
+                notes.append("The \(name) stream's structure was left as it was: \(reason)")
+            }
+        }
         let videoAsset = AVURLAsset(url: video)
         let audioAsset = AVURLAsset(url: audio)
         let videoTrack: AVAssetTrack
@@ -67,7 +82,7 @@ enum MediaMuxer {
             }
             throw DownloadError.couldNotCombine(detail: error.localizedDescription)
         }
-        return output
+        return Combined(file: output, notes: notes)
     }
 
     /// Length, presence of a picture and playability on this device, read from the file itself.

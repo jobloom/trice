@@ -31,6 +31,21 @@ enum SampleMedia {
                      movie: try Data(contentsOf: movie))
     }
 
+    /// Writes the full length into the declared durations of a fragmented sample, the way YouTube's
+    /// streams state it: `mvhd` and `tkhd` in the movie's timescale, `mdhd` in the track's.
+    static func declareFullLength(of url: URL, seconds: Double) throws {
+        let structure = try FragmentedMP4.read(url)
+        let handle = try FileHandle(forUpdating: url)
+        defer { try? handle.close() }
+        for field in structure.fields {
+            let value = UInt64((seconds * Double(field.timescale)).rounded())
+            let bytes = field.width == 8 ? withUnsafeBytes(of: value.bigEndian) { Data($0) }
+                : withUnsafeBytes(of: UInt32(value).bigEndian) { Data($0) }
+            try handle.seek(toOffset: field.offset)
+            try handle.write(contentsOf: bytes)
+        }
+    }
+
     static func video(at url: URL) async throws {
         let writer = AVAssetWriter(contentType: .mpeg4Movie)
         let collector = try await fragmented(writer)

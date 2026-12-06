@@ -1,8 +1,9 @@
 # YouTube downloader
 
 Status, 2026-12-06: the engine is in `Sources/TriceCore/Download`, and the iPhone, iPad and Mac
-apps have screens for it. No real stream has been downloaded yet: see the result of the manual
-check below.
+apps have screens for it. YouTube answers a first request with its bot check, and Trice now asks
+once more with the anonymous visitor ID YouTube issues with it. A full download through the
+manual check against the real site is still to be run; see the results below.
 
 Trice downloads ordinary public YouTube videos for personal use only, and will never be submitted
 to the App Store: YouTube's terms forbid downloading outside YouTube's own features. Respecting
@@ -16,13 +17,21 @@ so before the first download.
   any other field about DRM or licenses that is set, whatever its type. Trice never picks a clear
   stream of a video that is protected anywhere. Purchases, rentals and Premium-only content are
   refused the same way.
-- **No account.** Trice has no login. Requests carry no cookies, account, visitor identity or
-  token, and the sessions accept and store no cookies.
+- **No account.** Trice has no login. Requests carry no cookies, account or token, and the
+  sessions accept and store no cookies.
+- **An anonymous visitor ID, as a browser uses.** YouTube answers a request without a visitor ID
+  with its bot check and issues an anonymous visitor ID in `responseContext.visitorData`, as it
+  does for a browser's first visit.
+  - Trice then asks the same client once more with that ID in the `X-Goog-Visitor-Id` header.
+  - It keeps the ID in memory and sends it with its later player requests in that run.
+  - It is never written to disk, so each launch starts without one.
+  - The ID is not a sign-in and goes with no cookies.
 - **No gates are opened.** Trice does not pre-confirm content or age warnings
   (`contentCheckOk`/`racyCheckOk`). A video behind a sign-in, an age check, a members-only wall, a
-  region block, a content warning or a bot check is refused with a plain message. That refusal is
-  final: no other client is tried. An answer that would play but marks the video as not family-safe
-  is refused as age-restricted.
+  region block or a content warning is refused with a plain message, and that refusal is final:
+  nothing is asked again and no other client is tried. A bot check is final too, once the single
+  visitor-ID retry has been made, or at once when YouTube issued no ID. An answer that would play
+  but marks the video as not family-safe is refused as age-restricted.
 - **Only one fallback.** The second client is asked only when the first refuses a video without
   giving any reason: "Video unavailable", "This video is unavailable on this device" or "The
   following content is not available on this app", and nothing more. This is how YouTube treats
@@ -171,6 +180,17 @@ change.
    - A stream whose length changed on YouTube stops the download, as its parts no longer fit.
 5. **Finishing.**
    - Segments are joined into one file per stream, and picture and sound are combined.
+   - YouTube's separate streams are fragmented MP4 files: every sample is in a fragment, yet
+     their `moov` still states the whole length in `mvhd` and in each track's `tkhd` and `mdhd`.
+     AVFoundation adds that to the fragments' own length, so a 150-second stream reads as
+     300 seconds. The first full download by hand found this.
+   - So before combining, those duration fields are set to zero in place (`FragmentedMP4`):
+     - They have a fixed width, 32 or 64 bits, so nothing is resized.
+     - A bounds-checked walk over `moov`, `trak` and `mdia` reads the whole structure first.
+     - A file that doesn't read cleanly is left as it is and reported, and an ordinary,
+       unfragmented movie is never touched.
+   - A finished file more than a second longer than YouTube states (`lengthSeconds` or the
+     streams' `approxDurationMs`) is not added: "The combined file is longer than the video."
    - The file must play on this device.
    - It then goes through the library's import pipeline: staged in `Media/`, committed to the
      catalog with its title, watch page (`Video.sourceURL`) and the length read from the file,
@@ -202,7 +222,13 @@ to the network.
   - combining fragmented H.264 and AAC streams generated on the test machine;
   - the whole engine against a stub YouTube. That includes the notice, the space check, resuming
     after a failure with range requests for only the missing segments, cancel and discard,
-    expired addresses, a single-file download after a preroll wait, and cleaning up leftovers.
+    expired addresses, a single-file download after a preroll wait, and cleaning up leftovers;
+  - the visitor ID:
+    - a bot check that issues one is asked once more with it, and the answer plays;
+    - a second bot check, or one without an ID, is final;
+    - the ID goes with later player requests of the same run but not to the streams, and a new run
+      starts without one;
+    - no other refusal is asked again.
 
 **UI tests.** The iPhone, iPad and Mac UI tests accept the notice, paste a link, pick 360p,
 see the progress and find the video in the library. They launch the app with
@@ -225,11 +251,22 @@ swift run trice-youtube-check 'https://www.youtube.com/watch?v=SkVqJ1SGeL0' [--q
 It downloads into a temporary library, prints the tracks and length of the result and deletes it.
 Use it only with videos you may download, such as Creative Commons videos.
 
-**Result on 2026-12-06.** The check was run once on "Caminandes 3: Llamigos", a Creative Commons
-Attribution video on the Blender channel. YouTube answered the `VISIONOS` player request with
-`LOGIN_REQUIRED`: "Sign in to confirm you're not a bot". The engine stopped with its bot-check
-message, as designed, so nothing was downloaded.
+**Results on 2026-12-06.** All on "Caminandes 3: Llamigos", a Creative Commons Attribution video on
+the Blender channel.
 
-Clients such as yt-dlp and YouTubeKit avoid this check by first opening an anonymous visitor
-session: they read `VISITOR_DATA` from a YouTube page and send it as `X-Goog-Visitor-Id`. Trice
-doesn't do this. Whether it should is an open decision.
+- **First manual check.** It ran before the visitor-ID retry existed. YouTube answered the
+  `VISIONOS` player request with `LOGIN_REQUIRED`: "Sign in to confirm you're not a bot", and the
+  engine stopped with its bot-check message.
+- **Checked by hand afterwards.** That answer carried an anonymous visitor ID, and the same request
+  with it in `X-Goog-Visitor-Id` was answered `OK`, with plain stream addresses:
+  - no `signatureCipher`, `n` or `pot`;
+  - H.264 itags 137 (1080p), 136 and 134, AV1 itag 399 (1080p) and AAC itag 140;
+  - an `expiresInSeconds`.
+
+  A ranged request for itag 134 returned `206` with MP4 bytes. This is the retry Trice now makes.
+- **First full download by hand,** with `trice-youtube-check … --quality 360p`. It resolved through
+  the visitor-ID retry and offered 1080p to 144p in AV1 with AAC. It downloaded 6.7 MB in 2.1 s,
+  then combined and added the video, which plays.
+- **What it found:** the saved length was 300.1 s for a 150.04 s video, because of the stated
+  durations described under Finishing. That is now repaired, and the length guard was added.
+- **Still to do:** run the same check again on the repaired build.

@@ -211,6 +211,31 @@ import Testing
         #expect(answer.availableAt == received.addingTimeInterval(20))
     }
 
+    @Test func visitorIDsAreReadOnlyWhenPlausible() throws {
+        // The real bot-check answer issues one, as YouTube does for a request without it.
+        #expect(PlayerAnswer.visitorData(in: try Fixture.data("player-bot-check")) == "FIXTURE_VISITOR")
+        #expect(PlayerAnswer.visitorData(in: Data(#"{"responseContext":{"visitorData":"CgtGTFhtQ1Jq%3D%3D"}}"#.utf8))
+            == "CgtGTFhtQ1Jq%3D%3D")
+        for broken in [#"{"responseContext":{}}"#, #"{"responseContext":{"visitorData":""}}"#,
+                       #"{"responseContext":{"visitorData":"two words"}}"#,
+                       #"{"responseContext":{"visitorData":"line\r\nX-Other: 1"}}"#,
+                       #"{"responseContext":{"visitorData":42}}"#, "not json"] {
+            #expect(PlayerAnswer.visitorData(in: Data(broken.utf8)) == nil, "\(broken)")
+        }
+        let long = String(repeating: "A", count: 1025)
+        #expect(PlayerAnswer.visitorData(in: Data(#"{"responseContext":{"visitorData":"\#(long)"}}"#.utf8)) == nil)
+    }
+
+    @Test func aVisitorIDTravelsOnlyInItsHeader() throws {
+        let plain = InnerTubeClient.visionOS.playerRequest(videoID: "SkVqJ1SGeL0")
+        let visiting = InnerTubeClient.visionOS.playerRequest(videoID: "SkVqJ1SGeL0", visitorData: "CgtGTFhtQ1Jq%3D%3D")
+        #expect(visiting.value(forHTTPHeaderField: "X-Goog-Visitor-Id") == "CgtGTFhtQ1Jq%3D%3D")
+        #expect(visiting.httpShouldHandleCookies == false)
+        #expect(visiting.value(forHTTPHeaderField: "Cookie") == nil)
+        #expect(visiting.value(forHTTPHeaderField: "Authorization") == nil)
+        #expect(visiting.httpBody == plain.httpBody)
+    }
+
     @Test func playerRequestCarriesNoIdentityOrConfirmations() throws {
         let request = InnerTubeClient.visionOS.playerRequest(videoID: "SkVqJ1SGeL0")
         #expect(request.httpMethod == "POST")

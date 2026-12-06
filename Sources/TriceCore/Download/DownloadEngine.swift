@@ -56,10 +56,13 @@ public struct InterruptedDownload: Sendable, Identifiable, Hashable {
 /// lives in `Downloads/<id>/` next to `Media/`, also out of backups. A download that stops keeps
 /// its finished segments: `interruptedDownloads()` lists it and `resume` continues it.
 ///
-/// Nothing here signs in, sends cookies or a visitor identity, runs YouTube's JavaScript or
-/// deciphers stream addresses. DRM-protected, paid, Premium-only, private, members-only and
-/// age-restricted videos are refused with a plain message, and so is any video behind a content
-/// warning or bot check. Keep one engine per library, for the life of the process.
+/// Nothing here signs in, sends cookies or tokens, runs YouTube's JavaScript or deciphers stream
+/// addresses. Like a browser, it uses the anonymous visitor ID YouTube issues on its first
+/// answer: when YouTube answers with its bot check and issues one, that request is made once more
+/// with it, and the ID is kept in memory for the rest of the run, never on disk. A second bot
+/// check is final. DRM-protected, paid, Premium-only, private, members-only and age-restricted
+/// videos are refused with a plain message, and so is any video behind a content warning; none of
+/// those is ever asked again. Keep one engine per library, for the life of the process.
 public actor DownloadEngine {
     struct Options: Sendable {
         var apiConfiguration: @Sendable () -> URLSessionConfiguration = {
@@ -93,6 +96,7 @@ public actor DownloadEngine {
     nonisolated let options: Options
     private nonisolated let api: URLSession
     private nonisolated let downloader: SegmentDownloader
+    private nonisolated let visitor = VisitorSession()
     private var running: Set<UUID> = []
 
     /// `sessionIdentifier` names the background session on iOS. Use the default unless the app
@@ -183,8 +187,10 @@ public actor DownloadEngine {
             streams.append(DownloadJob.Stream(role: role, itag: format.itag, contentLength: length,
                                               audioTrackID: format.audioTrack?.id))
         }
+        let stated = ([answer.duration] + parts.compactMap { $0.1.duration }).max() ?? 0
         let job = DownloadJob(id: UUID(), videoID: video.videoID, title: video.title, client: answer.client.name,
-                              qualityLabel: quality.label, createdAt: options.now(), streams: streams)
+                              qualityLabel: quality.label, createdAt: options.now(), streams: streams,
+                              statedDuration: stated > 0 ? stated : nil)
         try checkSpace(for: job)
         try FileManager.default.createDirectory(at: folder(for: job.id), withIntermediateDirectories: false)
         try save(job)
@@ -257,6 +263,7 @@ public actor DownloadEngine {
         defer { downloader.observe(job: job.id, nil) }
 
         var output = finishedOutput(job)
+        var notes: [String] = []
         if output == nil {
             let pending = job.streams.filter { VideoLibrary.fileSize(folder.appendingPathComponent($0.fileName)) != $0.contentLength }
             if !pending.isEmpty {
@@ -269,10 +276,10 @@ public actor DownloadEngine {
                 for stream in pending { try await join(stream, of: job) }
             }
             reporter.setPhase(.combining)
-            output = try await combine(job)
+            (output, notes) = try await combine(job)
         }
         reporter.setPhase(.importing)
-        return try await importOutput(output!, of: job)
+        return try await importOutput(output!, of: job, notes: notes)
     }
 
     /// Fetches the missing segments of `streams`, asking YouTube for fresh addresses when they
@@ -445,13 +452,20 @@ public actor DownloadEngine {
     }
 
     /// Produces `output.mp4` (or `.mov`): the single-file stream as it is, or picture and sound
-    /// combined without re-encoding.
-    private nonisolated func combine(_ job: DownloadJob) async throws -> URL {
+    /// combined without re-encoding. Also returns what could not be read while checking the
+    /// streams' stated durations.
+    private nonisolated func combine(_ job: DownloadJob) async throws -> (URL, [String]) {
         let folder = folder(for: job.id)
         let finished: URL
+        var notes: [String] = []
         if let single = job.streams.first(where: { $0.role == .single }) {
+            let file = folder.appendingPathComponent(single.fileName)
+            // An ordinary movie is left as it is; a fragmented one gets the same repair as below.
+            if case let .unreadable(reason) = FragmentedMP4.clearDeclaredDurations(in: file) {
+                notes.append("The stream's structure was left as it was: \(reason)")
+            }
             finished = folder.appendingPathComponent("output.mp4")
-            try FileManager.default.moveItem(at: folder.appendingPathComponent(single.fileName), to: finished)
+            try FileManager.default.moveItem(at: file, to: finished)
         } else {
             guard let video = job.streams.first(where: { $0.role == .video }),
                   let audio = job.streams.first(where: { $0.role == .audio }) else {
@@ -461,19 +475,27 @@ public actor DownloadEngine {
             let audioFile = folder.appendingPathComponent(audio.fileName)
             let combined = try await MediaMuxer.combine(video: videoFile, audio: audioFile,
                                                         into: folder.appendingPathComponent("combining"))
-            finished = folder.appendingPathComponent("output").appendingPathExtension(combined.pathExtension)
-            try FileManager.default.moveItem(at: combined, to: finished)
+            notes = combined.notes
+            finished = folder.appendingPathComponent("output").appendingPathExtension(combined.file.pathExtension)
+            try FileManager.default.moveItem(at: combined.file, to: finished)
             try? FileManager.default.removeItem(at: videoFile)
             try? FileManager.default.removeItem(at: audioFile)
         }
-        return finished
+        return (finished, notes)
     }
 
-    /// Adds the finished file through the library's import pipeline and deletes the download's folder.
-    private func importOutput(_ output: URL, of job: DownloadJob) async throws -> Video {
+    /// Adds the finished file through the library's import pipeline and deletes the download's
+    /// folder. A file more than a second longer than YouTube says the video is, as a stream with
+    /// a doubled length would make it, is not added.
+    private func importOutput(_ output: URL, of job: DownloadJob, notes: [String]) async throws -> Video {
         let inspection = try await MediaMuxer.inspect(output)
         guard inspection.hasVideo, inspection.duration > 0 else {
             throw DownloadError.couldNotCombine(detail: "The finished file has no picture.")
+        }
+        if let stated = job.statedDuration, inspection.duration > stated + 1 {
+            let detail = (["The finished file lasts \(inspection.duration) s; YouTube states \(stated) s."] + notes)
+                .joined(separator: " ")
+            throw DownloadError.combinedTooLong(seconds: inspection.duration, expected: stated, detail: detail)
         }
         guard inspection.isPlayable else { throw DownloadError.noPlayableFormat }
         let staged = try await library.stageImport(from: output, title: job.title,
@@ -500,14 +522,28 @@ public actor DownloadEngine {
         }
         var refusal: DownloadError?
         for client in clients {
-            let data = try await send(client.playerRequest(videoID: videoID))
-            switch PlayerAnswer.read(data, videoID: videoID, client: client, receivedAt: options.now()) {
+            switch try await ask(client, videoID: videoID) {
             case let .playable(answer): return answer
             case let .refused(error): throw error
             case let .clientRefused(error): refusal = refusal ?? error
             }
         }
         throw refusal ?? DownloadError.extractionChanged(detail: "No player client is configured.")
+    }
+
+    /// One player request, with this run's visitor ID if YouTube has issued one. When YouTube
+    /// answers with its bot check and issues a new visitor ID, the same client is asked once more
+    /// with it; whatever that answer is, it is final. Nothing else is ever asked again.
+    private nonisolated func ask(_ client: InnerTubeClient, videoID: String) async throws -> PlayerVerdict {
+        let sent = visitor.current
+        let data = try await send(client.playerRequest(videoID: videoID, visitorData: sent))
+        let verdict = PlayerAnswer.read(data, videoID: videoID, client: client, receivedAt: options.now())
+        guard case .refused(.botCheck) = verdict, let issued = PlayerAnswer.visitorData(in: data), issued != sent else {
+            return verdict
+        }
+        visitor.adopt(issued)
+        let retried = try await send(client.playerRequest(videoID: videoID, visitorData: issued))
+        return PlayerAnswer.read(retried, videoID: videoID, client: client, receivedAt: options.now())
     }
 
     private nonisolated func send(_ request: URLRequest) async throws -> Data {
@@ -640,6 +676,17 @@ public actor DownloadEngine {
         downloader.invalidate()
         api.invalidateAndCancel()
     }
+}
+
+/// The anonymous visitor ID YouTube issued during this run, as a browser keeps it for its session.
+/// Only in memory: each launch starts without one, and it is never written anywhere.
+final class VisitorSession: @unchecked Sendable {
+    private let lock = NSLock()
+    private var id: String?
+
+    var current: String? { lock.withLock { id } }
+
+    func adopt(_ value: String) { lock.withLock { id = value } }
 }
 
 extension YouTubeLink {

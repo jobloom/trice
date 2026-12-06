@@ -40,9 +40,11 @@ struct InnerTubeClient: Sendable, Hashable {
 
     static let playerEndpoint = URL(string: "https://www.youtube.com/youtubei/v1/player?prettyPrint=false")!
 
-    /// The player request. It carries no cookies, account, visitor identity or token, and does not
-    /// pre-confirm content or age warnings: a video behind any of those is refused, not unlocked.
-    func playerRequest(videoID: String) -> URLRequest {
+    /// The player request. It carries no cookies, account or token, and does not pre-confirm
+    /// content or age warnings: a video behind any of those is refused, not unlocked. With
+    /// `visitorData`, the anonymous visitor ID YouTube issued earlier in this run, it sends that ID
+    /// in `X-Goog-Visitor-Id`, as a browser does; it is not a sign-in and nothing is stored.
+    func playerRequest(videoID: String, visitorData: String? = nil) -> URLRequest {
         var request = URLRequest(url: Self.playerEndpoint, timeoutInterval: 30)
         request.httpMethod = "POST"
         request.httpShouldHandleCookies = false
@@ -51,6 +53,7 @@ struct InnerTubeClient: Sendable, Hashable {
         request.setValue(String(headerID), forHTTPHeaderField: "X-YouTube-Client-Name")
         request.setValue(version, forHTTPHeaderField: "X-YouTube-Client-Version")
         request.setValue("https://www.youtube.com", forHTTPHeaderField: "Origin")
+        if let visitorData { request.setValue(visitorData, forHTTPHeaderField: "X-Goog-Visitor-Id") }
         let body = PlayerRequestBody(
             context: .init(client: .init(clientName: name, clientVersion: version, deviceMake: deviceMake,
                                          deviceModel: deviceModel, osName: osName, osVersion: osVersion)),
@@ -217,6 +220,19 @@ extension PlayerAnswer {
         "the following content is not available on this app",
         "watch this content on the latest version of youtube",
     ]
+
+    /// The anonymous visitor ID YouTube issues in an answer's `responseContext.visitorData`, as it
+    /// does with its bot check for a request that had none. Only a plausible ID is taken: URL-safe
+    /// base64 with percent escapes, of a reasonable length.
+    static func visitorData(in data: Data) -> String? {
+        guard let value = (try? JSONValue(data: data))?["responseContext"]?["visitorData"]?.string,
+              (1...1024).contains(value.utf8.count),
+              value.utf8.allSatisfy({ byte in
+                  (byte >= 0x30 && byte <= 0x39) || (byte >= 0x41 && byte <= 0x5A) || (byte >= 0x61 && byte <= 0x7A)
+                      || [0x25, 0x2D, 0x2E, 0x3D, 0x5F].contains(byte)
+              }) else { return nil }
+        return value
+    }
 
     /// Any sign of DRM anywhere in the streaming data: a license server, DRM parameters, a stream
     /// that names a DRM system, or any other field about DRM or licenses that is set, whatever its

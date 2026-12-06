@@ -134,7 +134,8 @@ Download. The download's progress shows below the list with Cancel. A cancelled 
 stays there with Resume and Remove until it finishes or is removed. On iPhone and iPad,
 **Download over cellular** in the same sheet is off at first, so downloads wait for Wi-Fi.
 
-- Trice never signs in to YouTube and sends no cookies.
+- Trice never signs in to YouTube and sends no cookies. Like a browser, it uses the anonymous
+  visitor ID YouTube issues with its first answer, and keeps it in memory for that run only.
 - It refuses, with a plain message:
   - DRM-protected videos (Widevine, FairPlay, PlayReady);
   - purchases, rentals and Premium-only content;
@@ -152,9 +153,14 @@ stays there with Resume and Remove until it finishes or is removed. On iPhone an
 The engine is in `Sources/TriceCore/Download`; the [design note](docs/downloader.md) explains it.
 `swift run trice-youtube-check <link>` tries one real video by hand and deletes it afterwards.
 
-Not yet verified with the real YouTube: from the network this was built on, YouTube answers
-"Sign in to confirm you're not a bot", which Trice treats as final, so no real stream has been
-downloaded yet. The engine and the screens are tested against a stand-in YouTube.
+From the network this was built on, YouTube answers a first request with "Sign in to confirm
+you're not a bot" and issues an anonymous visitor ID. Trice asks once more with that ID, as a
+browser does, and a second bot check is final. A request made that way by hand was answered with
+playable streams. The first full download by hand played but was saved twice as long as the video,
+because YouTube's streams state their full length in a way AVFoundation counts twice. Trice now
+repairs that before combining, and refuses a file longer than the video. The check is to be run
+again on the repaired build.
+The engine and the screens are tested against a stand-in YouTube.
 
 ## Device checklist before release
 

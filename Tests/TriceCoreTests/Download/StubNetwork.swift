@@ -137,7 +137,7 @@ final class FakeYouTube: @unchecked Sendable {
     }
 
     /// A fixture answer whose streams for `files` point at this fake and have the files' sizes.
-    static func answer(_ fixture: String, files: [Int: Data], token: String = "a", seconds: Int = 2,
+    static func answer(_ fixture: String, files: [Int: Data], token: String = "a", milliseconds: Int = 2000,
                        adjust: (inout [String: Any]) -> Void = { _ in }) throws -> Data {
         var object = try Fixture.object(fixture)
         var streaming = object["streamingData"] as? [String: Any] ?? [:]
@@ -147,13 +147,13 @@ final class FakeYouTube: @unchecked Sendable {
                 guard let itag = entries[index]["itag"] as? Int, let data = files[itag] else { continue }
                 entries[index]["url"] = "https://rr3---sn-stub.googlevideo.com/videoplayback?itag=\(itag)&token=\(token)"
                 entries[index]["contentLength"] = String(data.count)
-                entries[index]["approxDurationMs"] = String(seconds * 1000)
+                entries[index]["approxDurationMs"] = String(milliseconds)
             }
             streaming[key] = entries
         }
         object["streamingData"] = streaming
         if var details = object["videoDetails"] as? [String: Any] {
-            details["lengthSeconds"] = String(seconds)
+            details["lengthSeconds"] = String(milliseconds / 1000)
             object["videoDetails"] = details
         }
         adjust(&object)
