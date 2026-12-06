@@ -1,7 +1,8 @@
 # YouTube downloader
 
-Status, 2026-12-06: the engine is in `Sources/TriceCore/Download`. There are no screens for it
-yet; they come after the Mac app.
+Status, 2026-12-06: the engine is in `Sources/TriceCore/Download`, and the iPhone, iPad and Mac
+apps have screens for it. No real stream has been downloaded yet: see the result of the manual
+check below.
 
 Trice downloads ordinary public YouTube videos for personal use only, and will never be submitted
 to the App Store: YouTube's terms forbid downloading outside YouTube's own features. Respecting
@@ -124,6 +125,29 @@ engine.handleBackgroundEvents(completion: handler)       // iOS: from handleEven
 
 Cancelling the task that runs `download` or `resume` stops it and keeps what was downloaded.
 
+## Screens
+
+The library's toolbar has **Download from YouTube** (on the Mac also File > Download from YouTube…,
+⇧⌘D). It opens one sheet:
+
+1. Until the notice is accepted, the sheet shows it, with Not Now and I Understand.
+2. Then it has a link field and Find Video, which asks YouTube. A refusal shows its plain message in
+   the sheet.
+3. The video's title, channel and length appear, with its qualities: label, codecs and size, best
+   first and chosen by default.
+4. Download closes the sheet. The download's phase and progress show below the list, with Cancel.
+
+A cancelled or failed download stays below the list with Resume and Remove. Any other failure
+shows in the library's alert. On iPhone and iPad the sheet also has **Download over cellular**:
+off at first, kept in the app's preferences, and applied to segments started or resumed after a
+change.
+
+- **App side:** `App/DownloadsModel.swift` and `App/DownloadViews.swift` are shared by both apps.
+- **At launch:** the library model creates the engine as it opens the library.
+- **On iOS:** `handleEventsForBackgroundURLSession` reaches the engine through the app delegate,
+  which owns the library, so transfers that finished while Trice was not running are filed.
+- **Mac sandbox:** the Mac app has the outgoing-network entitlement for this.
+
 ## How a download runs
 
 1. **Free space.** Before writing anything, the engine checks for room for the rest of the
@@ -179,6 +203,18 @@ to the network.
   - the whole engine against a stub YouTube. That includes the notice, the space check, resuming
     after a failure with range requests for only the missing segments, cancel and discard,
     expired addresses, a single-file download after a preroll wait, and cleaning up leftovers.
+
+**UI tests.** The iPhone, iPad and Mac UI tests accept the notice, paste a link, pick 360p,
+see the progress and find the video in the library. They launch the app with
+`TRICE_UI_TEST_YOUTUBE=1`.
+
+- In debug builds only, that makes the app create the engine with
+  `DownloadEngine(library:routingRequestsThrough:noticeAccepted:)`, so every request goes to
+  `App/UITestYouTube.swift` instead of the network.
+- That stand-in answers the player API for one invented video and serves picture and sound
+  generated at launch.
+- The notice's acceptance stays in memory, so each run starts like a first launch.
+- Release builds contain neither.
 
 **Manual check.** To try one real video by hand, run:
 

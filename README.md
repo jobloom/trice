@@ -33,13 +33,17 @@ Tests:
 - `swift test` runs the library core's tests (`Sources/TriceCore`) on macOS with Xcode's toolchain.
 - The Trice scheme's tests run on a simulator. One generates a real H.264 movie and imports,
   decodes, plays, resumes, renames, re-imports after its copy is lost and removes it; a UI test
-  opens and cancels the Files picker.
+  opens and cancels the Files picker. Another downloads a video with the stand-in YouTube: accept
+  the notice, paste a link, pick a quality, see the progress and find the video in the list.
 - The TriceMac scheme's tests run the same media test on the Mac, inside the App Sandbox. They also
   check that quitting saves the position of the video that is playing, that the search and rename
   fields keep ⌘←, ⌘→ and ⌘⌫, that each menu shortcut uses the character its key sends, where the
   library lives and that its copies stay out of Time Machine.
-  A UI test opens and cancels the Open panel from the toolbar, the File menu and ⌘O.
-- Test runs never open the real library.
+  A UI test opens and cancels the Open panel from the toolbar, the File menu and ⌘O; another
+  downloads a video with the stand-in YouTube, as on the iPhone.
+- Test runs never open the real library, and never reach YouTube: the UI tests start the app with
+  `TRICE_UI_TEST_YOUTUBE=1`, which in debug builds sends every request to a stand-in that serves
+  generated media (`App/UITestYouTube.swift`). Release builds do not contain it.
 - CI runs all of them with Xcode 26.3, on iPhone and iPad simulators and on macOS. It also builds a
   universal Release Mac app and checks its architectures, signature, entitlements and version, and
   that the hardened runtime is on in its settings.
@@ -107,6 +111,12 @@ It is for personal use only and will never be submitted to the App Store: YouTub
 allow downloading outside YouTube's own features. Respecting those terms and the copyright of each
 video is your responsibility. Trice shows this notice before the first download.
 
+Choose **Download from YouTube** in the toolbar (on the Mac also File > Download from YouTube…,
+⇧⌘D). Accept the notice once, paste a link and choose Find Video, pick a quality and choose
+Download. The download's progress shows below the list with Cancel. A cancelled or failed download
+stays there with Resume and Remove until it finishes or is removed. On iPhone and iPad,
+**Download over cellular** in the same sheet is off at first, so downloads wait for Wi-Fi.
+
 - Trice never signs in to YouTube and sends no cookies.
 - It refuses, with a plain message:
   - DRM-protected videos (Widevine, FairPlay, PlayReady);
@@ -123,8 +133,11 @@ video is your responsibility. Trice shows this notice before the first download.
 - A finished download enters the library like an import, with its title and YouTube link.
 
 The engine is in `Sources/TriceCore/Download`; the [design note](docs/downloader.md) explains it.
-Its screens come after the Mac app. `swift run trice-youtube-check <link>` tries one real video
-by hand and deletes it afterwards.
+`swift run trice-youtube-check <link>` tries one real video by hand and deletes it afterwards.
+
+Not yet verified with the real YouTube: from the network this was built on, YouTube answers
+"Sign in to confirm you're not a bot", which Trice treats as final, so no real stream has been
+downloaded yet. The engine and the screens are tested against a stand-in YouTube.
 
 ## Device checklist before release
 
@@ -156,6 +169,11 @@ Simulators and the core tests do not cover these. Run them from Xcode on an iPho
 11. iPad: rotation, Split View, Slide Over, Stage Manager and a hardware keyboard.
 12. VoiceOver: rows read the title, duration and progress, missing videos say so, and finished
     imports are announced.
+13. Once YouTube answers this network (see YouTube downloads above), download a Creative Commons
+    video and lock the device for a minute: it keeps downloading and is in the library afterwards.
+    Force-quit Trice during a download: after relaunch it is listed with Resume and Remove.
+14. With Download over cellular off, start a download on cellular data only: it waits; turn on
+    Wi-Fi and it continues.
 
 ## Mac checklist before release
 
@@ -178,6 +196,8 @@ Intel.
    is not.
 8. VoiceOver: sidebar rows read the title, duration and progress, and finished imports are
    announced.
+9. Once YouTube answers this network, download a Creative Commons video from a Release build
+   signed with your team: the sandbox lets it connect, and the video plays from the library.
 
 This milestone covers the local-video workflow selected for #1. Transfer/sync and external
 subtitle import need separate design and device validation.
