@@ -228,6 +228,7 @@
 				7761F420BEEFBB737F2126CB,
 				053DA1BC142754EBCC52F9A1,
 				0112DAE3F84CB4DF5179BE01,
+				30908B49B49141C0C1DEE7E9,
 			);
 			sourceTree = "<group>";
 		};
@@ -258,6 +259,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				64B5DA9B080C63C5CC14DEF0,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -485,6 +487,16 @@
 			productName = TriceAppTests;
 			productReference = 24A657AB9B3EE34DB0F5C56C;
 			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		30908B49B49141C0C1DEE7E9 = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.xml;
+			path = PrivacyInfo.xcprivacy;
+			sourceTree = "<group>";
+		};
+		64B5DA9B080C63C5CC14DEF0 = {
+			isa = PBXBuildFile;
+			fileRef = 30908B49B49141C0C1DEE7E9;
 		};
 	};
 	rootObject = 98F54143AB4E86B28C3AFEE0;

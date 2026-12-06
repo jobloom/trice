@@ -152,6 +152,47 @@ import Testing
         #expect(try mediaContents(directory) == [video.fileName])
     }
 
+    @Test func dataCopyReportsProgressAndCancellingRemovesThePartialCopy() async throws {
+        let directory = temporary.appendingPathComponent("Library")
+        let library = try VideoLibrary(directory: directory,
+                                       options: .init(allowsCloning: false, availableCapacity: { _ in .max }))
+        let big = try source("Big.mov", bytes: Array(repeating: 7, count: 48 * 1024 * 1024))
+        let log = ProgressLog()
+        let staged = try await library.stageImport(from: big) { log.add($0) }
+        #expect(log.values.count > 2)
+        #expect(log.values == log.values.sorted())
+        #expect(log.values.last == 1)
+        #expect(staged.byteCount == 48 * 1024 * 1024)
+        library.discard(staged)
+        #expect(try mediaContents(directory).isEmpty)
+
+        let cancel = CancelOnProgress()
+        let task = Task { try await library.stageImport(from: big) { fraction in if fraction > 0 { cancel.fire() } } }
+        cancel.arm(task)
+        await #expect(throws: CancellationError.self) { _ = try await task.value }
+        #expect(try mediaContents(directory).isEmpty)
+        #expect(try Data(contentsOf: big).count == 48 * 1024 * 1024)
+    }
+
+    @Test func realCopyChecksFreeSpaceBeforeWriting() async throws {
+        let directory = temporary.appendingPathComponent("Library")
+        let library = try VideoLibrary(directory: directory,
+                                       options: .init(allowsCloning: false, availableCapacity: { _ in 10 }))
+        await #expect(throws: LibraryError.notEnoughSpace(needed: 4, available: 10)) {
+            try await library.stageImport(from: source())
+        }
+        #expect(try mediaContents(directory).isEmpty)
+    }
+
+    @Test func cloneOnTheSameVolumeNeedsNoFreeSpace() async throws {
+        let directory = temporary.appendingPathComponent("Library")
+        let library = try VideoLibrary(directory: directory,
+                                       options: .init(allowsCloning: true, availableCapacity: { _ in 0 }))
+        let video = try await library.importVideo(from: source(), duration: 10)
+        #expect(video.byteCount == 4)
+        #expect(try mediaContents(directory) == [video.fileName])
+    }
+
     @Test func corruptCatalogIsNotReplaced() throws {
         let directory = temporary.appendingPathComponent("Library")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -187,5 +228,27 @@ import Testing
         #expect(throws: (any Error).self) { try VideoLibrary(directory: directory) }
         #expect(try Data(contentsOf: outside) == Data([9, 9, 9]))
         #expect(try mediaContents(directory) == [video.fileName])
+    }
+}
+
+private final class ProgressLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var recorded: [Double] = []
+    func add(_ value: Double) { lock.withLock { recorded.append(value) } }
+    var values: [Double] { lock.withLock { recorded } }
+}
+
+/// Cancels a task from its own progress callback, even if progress arrives before the task is stored.
+private final class CancelOnProgress: @unchecked Sendable {
+    private let lock = NSLock()
+    private var task: Task<StagedImport, any Error>?
+    private var fired = false
+    func arm(_ task: Task<StagedImport, any Error>) {
+        let cancelNow: Bool = lock.withLock { self.task = task; return fired }
+        if cancelNow { task.cancel() }
+    }
+    func fire() {
+        let task: Task<StagedImport, any Error>? = lock.withLock { fired = true; return self.task }
+        task?.cancel()
     }
 }

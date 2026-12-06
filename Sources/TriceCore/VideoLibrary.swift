@@ -15,6 +15,7 @@ public struct Video: Codable, Identifiable, Equatable, Sendable {
 
 public enum LibraryError: LocalizedError, Equatable {
     case invalidCatalog, invalidVideo, unsupportedFileType, missingVideo, emptyTitle
+    case notEnoughSpace(needed: Int64, available: Int64)
 
     public var errorDescription: String? {
         switch self {
@@ -23,7 +24,14 @@ public enum LibraryError: LocalizedError, Equatable {
         case .unsupportedFileType: "Trice can import MP4, MOV and M4V videos."
         case .missingVideo: "This video is no longer in the library."
         case .emptyTitle: "Enter a name for this video."
+        case let .notEnoughSpace(needed, available):
+            "There isn't enough free space to import this video. It needs \(Self.size(needed)) and "
+                + "\(Self.size(available)) is free."
         }
+    }
+
+    private static func size(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 }
 
@@ -42,10 +50,23 @@ public struct StagedImport: Sendable, Equatable {
 /// Imports are copied to `Media/.importing-<file name>` outside the actor, then committed:
 /// the catalog is written first and the copy is renamed afterwards. A launch completes any
 /// import whose catalog entry was written but whose rename was interrupted.
+///
+/// Copies are read through `NSFileCoordinator`, so files from iCloud Drive and other file
+/// providers are downloaded before they are read. A copy on the same volume is an APFS clone,
+/// which is instant and uses no extra space; any other copy first checks free space and then
+/// reports progress and can be cancelled.
 public actor VideoLibrary {
     private struct Catalog: Codable {
         let version: Int
         var videos: [Video]
+    }
+
+    /// Test seams. The defaults are what the app uses.
+    struct Options: Sendable {
+        var allowsCloning = true
+        var availableCapacity: @Sendable (URL) throws -> Int64? = VideoLibrary.importantCapacity
+        /// Space left free after a real copy, so an import never fills the device.
+        var spaceMargin: Int64 = 200 * 1024 * 1024
     }
 
     static let mediaExtensions: Set<String> = ["mp4", "mov", "m4v"]
@@ -53,12 +74,18 @@ public actor VideoLibrary {
     static let removingPrefix = ".removing-"
 
     public nonisolated let directory: URL
+    private nonisolated let options: Options
     private var videos: [Video]
     private nonisolated var catalogURL: URL { directory.appendingPathComponent("library.json") }
     public nonisolated var mediaDirectory: URL { directory.appendingPathComponent("Media", isDirectory: true) }
 
     public init(directory: URL) throws {
+        try self.init(directory: directory, options: Options())
+    }
+
+    init(directory: URL, options: Options) throws {
         self.directory = directory
+        self.options = options
         let file = directory.appendingPathComponent("library.json")
         let fileManager = FileManager.default
         var videos: [Video] = []
@@ -82,24 +109,32 @@ public actor VideoLibrary {
     public nonisolated func mediaURL(for video: Video) -> URL { mediaDirectory.appendingPathComponent(video.fileName) }
 
     /// Copies `source` into `Media/` under a staging name. Runs outside the actor, so playback
-    /// saves and other library calls are not held up by a long copy.
-    public nonisolated func stageImport(from source: URL) async throws -> StagedImport {
+    /// saves and other library calls are not held up by a long copy. `progress` is called with
+    /// the copied fraction, from a background thread. Cancelling the calling task stops the copy
+    /// and removes what was written.
+    public nonisolated func stageImport(from source: URL,
+                                        progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> StagedImport {
         let ext = source.pathExtension.lowercased()
         guard source.isFileURL, Self.mediaExtensions.contains(ext) else { throw LibraryError.unsupportedFileType }
         let id = UUID()
         let fileName = id.uuidString.lowercased() + "." + ext
         let staging = mediaDirectory.appendingPathComponent(Self.importingPrefix + fileName)
         let name = source.deletingPathExtension().lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines)
+        let control = CopyControl(progress: progress)
+        let options = options
         do {
-            let values = try source.resourceValues(forKeys: [.isRegularFileKey])
-            guard values.isRegularFile == true else { throw LibraryError.invalidVideo }
-            try FileManager.default.copyItem(at: source, to: staging)
-            let bytes = Self.fileSize(staging)
-            guard bytes > 0 else { throw LibraryError.invalidVideo }
+            let bytes = try await withTaskCancellationHandler {
+                try await Self.coordinatedRead(source, control: control) { readable in
+                    try Self.copy(readable, to: staging, control: control, options: options)
+                }
+            } onCancel: {
+                control.cancel()
+            }
             return StagedImport(id: id, fileName: fileName, url: staging,
                                 title: name.isEmpty ? "Untitled video" : String(name.prefix(200)), byteCount: bytes)
         } catch {
             try? FileManager.default.removeItem(at: staging)
+            if control.isCancelled { throw CancellationError() }
             throw error
         }
     }
@@ -205,7 +240,83 @@ public actor VideoLibrary {
     }
 
     static func fileSize(_ url: URL) -> Int64 {
-        Int64((try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
+        // A fresh URL, so no cached resource value from before the file existed is used.
+        Int64((try? URL(fileURLWithPath: url.path).resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
+    }
+
+    static func importantCapacity(_ url: URL) throws -> Int64? {
+        try url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
+    }
+
+    /// Runs `body` while holding coordinated read access, which makes file providers such as
+    /// iCloud Drive download the file first. `body` runs on a background queue.
+    private static func coordinatedRead<T: Sendable>(_ url: URL, control: CopyControl,
+                                                     _ body: @escaping @Sendable (URL) throws -> T) async throws -> T {
+        let coordinator = NSFileCoordinator()
+        control.whenCancelled { coordinator.cancel() }
+        let intent = NSFileAccessIntent.readingIntent(with: url, options: [.withoutChanges])
+        let queue = OperationQueue()
+        queue.qualityOfService = .userInitiated
+        return try await withCheckedThrowingContinuation { continuation in
+            coordinator.coordinate(with: [intent], queue: queue) { error in
+                if let error { continuation.resume(throwing: error); return }
+                continuation.resume(with: Result { try body(intent.url) })
+            }
+        }
+    }
+
+    private static func copy(_ source: URL, to destination: URL, control: CopyControl, options: Options) throws -> Int64 {
+        try control.checkCancellation()
+        let values = try source.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        guard values.isRegularFile == true, let size = values.fileSize.map(Int64.init), size > 0 else {
+            throw LibraryError.invalidVideo
+        }
+        control.setTotal(size)
+        if !(options.allowsCloning && clone(source, to: destination)) {
+            // Only a real copy needs space: check before writing anything.
+            if let available = try? options.availableCapacity(destination.deletingLastPathComponent()),
+               available < size + options.spaceMargin {
+                throw LibraryError.notEnoughSpace(needed: size, available: available)
+            }
+            try copyData(source, to: destination, control: control)
+        }
+        // A clone keeps the source's permissions; the library must be able to change its copy.
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: destination.path)
+        let copied = fileSize(destination)
+        guard copied == size else { throw CocoaError(.fileWriteUnknown) }
+        control.report(copied)
+        return copied
+    }
+
+    private static func clone(_ source: URL, to destination: URL) -> Bool {
+        if copyfile(source.path, destination.path, nil, copyfile_flags_t(COPYFILE_CLONE_FORCE)) == 0 { return true }
+        try? FileManager.default.removeItem(at: destination)
+        return false
+    }
+
+    private static func copyData(_ source: URL, to destination: URL, control: CopyControl) throws {
+        guard let state = copyfile_state_alloc() else { throw CocoaError(.fileWriteUnknown) }
+        defer { copyfile_state_free(state) }
+        let callback: copyfile_callback_t = { what, stage, state, _, _, context in
+            guard let context else { return COPYFILE_CONTINUE }
+            let control = Unmanaged<CopyControl>.fromOpaque(context).takeUnretainedValue()
+            if control.isCancelled { return COPYFILE_QUIT }
+            if what == COPYFILE_COPY_DATA, stage == COPYFILE_PROGRESS {
+                var copied: off_t = 0
+                if copyfile_state_get(state, UInt32(COPYFILE_STATE_COPIED), &copied) == 0 { control.report(Int64(copied)) }
+            }
+            return COPYFILE_CONTINUE
+        }
+        copyfile_state_set(state, UInt32(COPYFILE_STATE_STATUS_CB), unsafeBitCast(callback, to: UnsafeRawPointer.self))
+        copyfile_state_set(state, UInt32(COPYFILE_STATE_STATUS_CTX), Unmanaged.passUnretained(control).toOpaque())
+        let result = withExtendedLifetime(control) {
+            copyfile(source.path, destination.path, state, copyfile_flags_t(COPYFILE_DATA | COPYFILE_EXCL))
+        }
+        guard result == 0 else {
+            let code = errno
+            try control.checkCancellation()
+            throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+        }
     }
 
     private static func isValid(_ video: Video) -> Bool {
@@ -213,5 +324,55 @@ public actor VideoLibrary {
             && !video.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && video.duration.isFinite && video.duration > 0 && video.byteCount > 0
             && video.position.isFinite && video.position >= 0 && video.position <= video.duration
+    }
+}
+
+/// Shared between an import's task, its coordinated read and the `copyfile` callback.
+final class CopyControl: @unchecked Sendable {
+    private let lock = NSLock()
+    private let progress: @Sendable (Double) -> Void
+    private var cancelled = false
+    private var cancelHandlers: [() -> Void] = []
+    private var total: Int64 = 0
+    private var reported = -1.0
+
+    init(progress: @escaping @Sendable (Double) -> Void) { self.progress = progress }
+
+    var isCancelled: Bool { lock.withLock { cancelled } }
+
+    func checkCancellation() throws { if isCancelled { throw CancellationError() } }
+
+    func cancel() {
+        let handlers: [() -> Void] = lock.withLock {
+            guard !cancelled else { return [] }
+            cancelled = true
+            defer { cancelHandlers = [] }
+            return cancelHandlers
+        }
+        handlers.forEach { $0() }
+    }
+
+    /// Runs `handler` on cancellation, or right away if the import was already cancelled.
+    func whenCancelled(_ handler: @escaping () -> Void) {
+        let runNow: Bool = lock.withLock {
+            if cancelled { return true }
+            cancelHandlers.append(handler)
+            return false
+        }
+        if runNow { handler() }
+    }
+
+    func setTotal(_ bytes: Int64) { lock.withLock { total = bytes } }
+
+    /// Reports the copied fraction in steps of at least one percent.
+    func report(_ copied: Int64) {
+        let fraction: Double? = lock.withLock {
+            guard total > 0 else { return nil }
+            let value = min(1, Double(copied) / Double(total))
+            guard value > reported, value >= 1 || value - reported >= 0.01 else { return nil }
+            reported = value
+            return value
+        }
+        if let fraction { progress(fraction) }
     }
 }
