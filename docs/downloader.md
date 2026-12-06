@@ -11,18 +11,22 @@ so before the first download.
 ## Rules the code enforces
 
 - **DRM is refused.** A video is refused, whatever else YouTube's answer says, if any part of it
-  shows DRM: a license server, DRM parameters, or a stream naming Widevine, FairPlay or PlayReady.
-  Trice never picks a clear stream of a video that is protected anywhere. Purchases, rentals and
-  Premium-only content are refused the same way.
+  shows DRM: a license server, DRM parameters, a stream naming Widevine, FairPlay or PlayReady, or
+  any other field about DRM or licenses that is set, whatever its type. Trice never picks a clear
+  stream of a video that is protected anywhere. Purchases, rentals and Premium-only content are
+  refused the same way.
 - **No account.** Trice has no login. Requests carry no cookies, account, visitor identity or
   token, and the sessions accept and store no cookies.
 - **No gates are opened.** Trice does not pre-confirm content or age warnings
   (`contentCheckOk`/`racyCheckOk`). A video behind a sign-in, an age check, a members-only wall, a
   region block, a content warning or a bot check is refused with a plain message. That refusal is
-  final: no other client is tried.
+  final: no other client is tried. An answer that would play but marks the video as not family-safe
+  is refused as age-restricted.
 - **Only one fallback.** The second client is asked only when the first refuses a video without
-  giving a reason that applies to every client. This is how YouTube treats "made for kids" videos
-  on the visionOS client.
+  giving any reason: "Video unavailable", "This video is unavailable on this device" or "The
+  following content is not available on this app", and nothing more. This is how YouTube treats
+  "made for kids" videos on the visionOS client. Any other wording, including a removal notice, is
+  final.
 - **The notice comes first.** `DownloadEngine` contacts YouTube only after
   `DownloadNotice.accept()` has been called.
 
@@ -128,16 +132,19 @@ Cancelling the task that runs `download` or `resume` stops it and keeps what was
 2. **Preroll wait.** If YouTube's answer has a preroll ad, the engine waits for that time first.
    YouTube refuses the streams until it has passed.
 3. **Segments.** Each stream is fetched in 10 MB HTTP range requests, the size yt-dlp also uses.
-   Each segment is a download task, saved as its own file in `Downloads/<id>/`, after checking the
-   status, `Content-Range` and size. `Downloads/` sits next to `Media/` and is kept out of backups.
+   Each segment is a download task, saved as its own file in `Downloads/<id>/`, named by its byte
+   range, after checking the status, the range and total length in `Content-Range`, and the size.
+   `Downloads/` sits next to `Media/` and is kept out of backups.
    - **On iOS** a background `URLSession` gets every segment up front, so the transfer continues
      while Trice is suspended. Segments that finish while Trice isn't running are filed when the
-     system wakes it, because each task's description names its download and byte range.
+     system wakes it, because each task's description names its download and byte range. At
+     launch the engine adopts the tasks still running and cancels those of discarded downloads.
    - **Elsewhere** a few segments run at a time.
 4. **Errors.**
    - Expired addresses (HTTP 403 or 410) are asked for again.
    - Network and server errors are retried three times. The count starts again whenever segments
      arrive.
+   - A stream whose length changed on YouTube stops the download, as its parts no longer fit.
 5. **Finishing.**
    - Segments are joined into one file per stream, and picture and sound are combined.
    - The file must play on this device.
