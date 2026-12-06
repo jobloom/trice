@@ -75,6 +75,32 @@ final class MacScreenshotTests: XCTestCase {
         app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.62, dy: 0.5)).hover()
         settle(1)
         snap("player", of: app)
+
+        // At its end, Up Next counts down to the next video of the list.
+        for _ in 0..<14 { app.typeKey(.rightArrow, modifierFlags: []) }
+        if element("up-next", in: app).waitForExistence(timeout: 20) {
+            settle(1)
+            snap("up-next", of: app)
+            app.typeKey(.escape, modifierFlags: [])
+        }
+
+        // A song in the Music folder: its artwork and position, and the mini player.
+        element("folder-Music", in: app).click()
+        let song = row("Morning Song", in: app)
+        if song.waitForExistence(timeout: 10) {
+            song.doubleClick()
+            settle(3)
+            snap("music-player", of: app)
+            app.typeKey("m", modifierFlags: [.command, .shift])
+            let mini = app.windows["Mini Player"]
+            if mini.waitForExistence(timeout: 5) {
+                settle(1)
+                let attachment = XCTAttachment(data: mini.screenshot().pngRepresentation, uniformTypeIdentifier: "public.png")
+                attachment.name = "Mac-mini-player"
+                attachment.lifetime = .keepAlways
+                add(attachment)
+            }
+        }
     }
 
     private func launch(withSampleVideos samples: Bool) -> XCUIApplication {

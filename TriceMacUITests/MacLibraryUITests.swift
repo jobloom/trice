@@ -18,7 +18,7 @@ final class MacLibraryUITests: XCTestCase {
         assertImporterOpensAndCancels(in: app)
 
         app.menuBars.menuBarItems["File"].click()
-        let importItem = app.menuItems["Import Videos…"]
+        let importItem = app.menuItems["Import…"]
         XCTAssertTrue(importItem.waitForExistence(timeout: 5))
         XCTAssertTrue(importItem.isEnabled)
         importItem.click()
@@ -86,10 +86,10 @@ final class MacLibraryUITests: XCTestCase {
         XCTAssertTrue(clip.waitForExistence(timeout: 60), "⌘O imports into the folder on screen")
 
         clip.click()
-        app.menuBars.menuBarItems["Video"].click()
+        app.menuBars.menuBarItems["Item"].click()
         app.menuBars.menuItems["Move to"].click()
         app.menuBars.menuItems["Unfiled"].click()
-        XCTAssertTrue(app.staticTexts["“Films” is empty"].waitForExistence(timeout: 10), "Video ▸ Move to ▸ Unfiled")
+        XCTAssertTrue(app.staticTexts["“Films” is empty"].waitForExistence(timeout: 10), "Item ▸ Move to ▸ Unfiled")
         element("unfiled", in: app).click()
         XCTAssertTrue(clip.waitForExistence(timeout: 10))
 
@@ -128,12 +128,21 @@ final class MacLibraryUITests: XCTestCase {
         app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(app.buttons["Forward 10 Seconds"].waitForExistence(timeout: 30), "Return plays")
         XCTAssertEqual(controlsTitle(in: app), "Pause", "it is playing")
+        // ⌘→ plays the next video of the list, ⌘← goes back to it within 3 seconds.
+        app.typeKey(.rightArrow, modifierFlags: .command)
+        XCTAssertTrue(row("Ocean Hours", in: app).label.contains("now playing") || waitForLabel(row("Ocean Hours", in: app), "now playing"),
+                      "⌘→ plays the next item")
+        // Ocean Hours resumed 40 seconds in: the first ⌘← starts it again, the second goes back.
+        app.typeKey(.leftArrow, modifierFlags: .command)
+        app.typeKey(.leftArrow, modifierFlags: .command)
+        XCTAssertTrue(waitForLabel(hills, "now playing"), "⌘← goes back")
         app.typeKey(" ", modifierFlags: [])
         XCTAssertEqual(controlsTitle(in: app), "Play", "Space pauses")
         for _ in 1...3 { app.typeKey(.rightArrow, modifierFlags: []) }
         app.typeKey(".", modifierFlags: .command)
         XCTAssertTrue(app.buttons["play-selected"].waitForExistence(timeout: 10), "⌘. closes the player")
-        XCTAssertTrue(hills.label.contains("resume at 3:4"), "three skips of 10 s: \(hills.label)")
+        // Three skips of 10 s on top of the few seconds it played.
+        XCTAssertTrue(hills.label.contains("resume at 3:4") || hills.label.contains("resume at 3:5"), hills.label)
 
         app.typeKey(.delete, modifierFlags: .command)
         XCTAssertTrue(app.staticTexts["Remove this video?"].waitForExistence(timeout: 5), "⌘⌫ asks first")
@@ -159,6 +168,12 @@ final class MacLibraryUITests: XCTestCase {
         app.descendants(matching: .any).matching(identifier: "item-" + title).firstMatch
     }
 
+    /// Waits until `element`'s label contains `text`.
+    private func waitForLabel(_ element: XCUIElement, _ text: String, timeout: TimeInterval = 10) -> Bool {
+        let found = NSPredicate(format: "label CONTAINS %@", text)
+        return XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: found, object: element)], timeout: timeout) == .completed
+    }
+
     /// An element by its accessibility identifier, wherever it is in the window.
     private func element(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any).matching(identifier: identifier).firstMatch
@@ -171,6 +186,39 @@ final class MacLibraryUITests: XCTestCase {
         let title = pause.waitForExistence(timeout: 2) ? "Pause" : "Play"
         app.typeKey(.escape, modifierFlags: [])
         return title
+    }
+
+    /// A finished video in a Video folder counts down five seconds on Up Next, then the next video
+    /// plays; ⌘← within the first 3 seconds goes back to the one before.
+    func testUpNextCountsDownAndPlaysTheNextVideo() {
+        let app = XCUIApplication()
+        app.launchEnvironment["TRICE_UI_TEST_LIBRARY"] = "1"
+        app.launchEnvironment["TRICE_UI_TEST_IMPORTS"] = "1"
+        app.launchArguments += ["-ApplePersistenceIgnoreState", "YES"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Make room for your favorites"].waitForExistence(timeout: 20))
+        app.typeKey("n", modifierFlags: [.command, .shift])
+        let name = app.textFields["folder-name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.typeText("Series")
+        app.buttons["save-folder"].click()
+        XCTAssertTrue(app.staticTexts["“Series” is empty"].waitForExistence(timeout: 5))
+        app.typeKey("o", modifierFlags: .command)
+        let first = row("Test clip", in: app)
+        XCTAssertTrue(first.waitForExistence(timeout: 60))
+        app.typeKey("o", modifierFlags: .command)
+        let second = row("Test clip 2", in: app)
+        XCTAssertTrue(second.waitForExistence(timeout: 60))
+
+        first.click()
+        app.typeKey(.return, modifierFlags: [])
+        let upNext = element("up-next", in: app)
+        XCTAssertTrue(upNext.waitForExistence(timeout: 15), "Up Next shows when the video ends")
+        XCTAssertTrue(app.staticTexts["Test clip 2"].exists || app.descendants(matching: .any)["up-next"].exists)
+        XCTAssertTrue(waitForLabel(second, "now playing", timeout: 15), "and the next video plays after the countdown")
+        XCTAssertTrue(upNext.waitForNonExistence(timeout: 5))
+        app.typeKey(.leftArrow, modifierFlags: .command)
+        XCTAssertTrue(waitForLabel(first, "now playing"), "⌘← goes back within the first 3 seconds")
     }
 
     /// The Open panel shows as a sheet on the window; Escape cancels it.

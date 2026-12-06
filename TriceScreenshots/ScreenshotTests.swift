@@ -49,7 +49,7 @@ final class ScreenshotTests: XCTestCase {
         }
 
         row("Midnight Hills", in: app).tap()
-        XCTAssertTrue(app.buttons["Forward 10 seconds"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["next-item"].waitForExistence(timeout: 30))
         settle(2) // the saved position is restored
         // A tap on the video, above the buttons in its middle, shows the player's controls, which
         // hide again while it plays.
@@ -63,6 +63,24 @@ final class ScreenshotTests: XCTestCase {
         if !pause.exists { video.tap() }
         _ = pause.waitForExistence(timeout: 2)
         snap(device == "iPad" ? "split-view" : "player")
+
+        guard device == "iPhone" else { return }
+        // Back in the list, what plays stays at hand at the bottom.
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        settle(2)
+        snap("mini-player")
+        // A song in the Music folder.
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        let music = app.descendants(matching: .any).matching(identifier: "folder-Music").firstMatch
+        if music.waitForExistence(timeout: 5) {
+            music.tap()
+            let song = row("Morning Song", in: app)
+            if song.waitForExistence(timeout: 10) {
+                song.tap()
+                settle(3)
+                snap("music-player")
+            }
+        }
     }
 
     private func launch(withSampleVideos samples: Bool) -> XCUIApplication {
