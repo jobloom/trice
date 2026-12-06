@@ -9,6 +9,8 @@ public struct Video: Codable, Identifiable, Equatable, Sendable {
     public let importedAt: Date
     public var position: Double
     public var lastPlayedAt: Date?
+    /// Where a downloaded video came from, such as its YouTube watch page. Nil for imported files.
+    public var sourceURL: URL? = nil
 
     public var progress: Double { min(1, max(0, position / duration)) }
 }
@@ -65,6 +67,7 @@ public struct StagedImport: Sendable, Equatable {
     public let url: URL
     public let title: String
     public let byteCount: Int64
+    public var sourceURL: URL? = nil
 }
 
 /// Owns imported copies only. A failed catalog write leaves the previous library intact.
@@ -196,7 +199,9 @@ public actor VideoLibrary {
     /// saves and other library calls are not held up by a long copy. `progress` is called with
     /// the copied fraction, from a background thread. Cancelling the calling task stops the copy
     /// and removes what was written.
-    public nonisolated func stageImport(from source: URL,
+    ///
+    /// The video is named after the file unless `title` is given; `sourceURL` is kept with it.
+    public nonisolated func stageImport(from source: URL, title: String? = nil, sourceURL: URL? = nil,
                                         progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> StagedImport {
         guard !health.isReadOnly else { throw LibraryError.newerLibrary }
         let ext = source.pathExtension.lowercased()
@@ -204,7 +209,7 @@ public actor VideoLibrary {
         let id = UUID()
         let fileName = id.uuidString.lowercased() + "." + ext
         let staging = mediaDirectory.appendingPathComponent(Self.importingPrefix + fileName)
-        let name = source.deletingPathExtension().lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = (title ?? source.deletingPathExtension().lastPathComponent).trimmingCharacters(in: .whitespacesAndNewlines)
         let control = CopyControl(progress: progress)
         let options = options
         do {
@@ -216,7 +221,8 @@ public actor VideoLibrary {
                 control.cancel()
             }
             return StagedImport(id: id, fileName: fileName, url: staging,
-                                title: name.isEmpty ? "Untitled video" : String(name.prefix(200)), byteCount: bytes)
+                                title: name.isEmpty ? "Untitled video" : String(name.prefix(200)), byteCount: bytes,
+                                sourceURL: sourceURL)
         } catch {
             try? FileManager.default.removeItem(at: staging)
             if control.isCancelled { throw CancellationError() }
@@ -234,13 +240,14 @@ public actor VideoLibrary {
         guard duration.isFinite, duration > 0, isOwnStaging(staged),
               FileManager.default.fileExists(atPath: staged.url.path) else { throw LibraryError.invalidVideo }
         var video = Video(id: staged.id, title: staged.title, fileName: staged.fileName, duration: duration,
-                          byteCount: staged.byteCount, importedAt: Date(), position: 0)
+                          byteCount: staged.byteCount, importedAt: Date(), position: 0, sourceURL: staged.sourceURL)
         var oldCopy: (file: URL, staging: URL)?
         if let replaced {
             guard let old = videos.first(where: { $0.id == replaced }) else { throw LibraryError.missingVideo }
             video = Video(id: staged.id, title: old.title, fileName: staged.fileName, duration: duration,
                           byteCount: staged.byteCount, importedAt: old.importedAt,
-                          position: old.position < duration ? old.position : 0, lastPlayedAt: old.lastPlayedAt)
+                          position: old.position < duration ? old.position : 0, lastPlayedAt: old.lastPlayedAt,
+                          sourceURL: staged.sourceURL ?? old.sourceURL)
             let file = mediaURL(for: old)
             if FileManager.default.fileExists(atPath: file.path) {
                 let staging = mediaDirectory.appendingPathComponent(Self.removingPrefix + old.id.uuidString)
@@ -384,6 +391,10 @@ public actor VideoLibrary {
             }
             if !video.position.isFinite || video.position < 0 || video.position > video.duration {
                 video.position = 0
+                fixed = true
+            }
+            if let source = video.sourceURL, !["https", "http"].contains(source.scheme?.lowercased() ?? "") {
+                video.sourceURL = nil
                 fixed = true
             }
             if fixed { repaired += 1 }
