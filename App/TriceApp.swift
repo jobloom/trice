@@ -8,7 +8,10 @@ struct TriceApp: App {
         WindowGroup {
             LibraryView(model: library)
                 .tint(.indigo)
-                .task { await library.load() }
+                .task {
+                    guard !LibraryModel.isHostingUnitTests else { return }
+                    await library.load()
+                }
         }
     }
 }

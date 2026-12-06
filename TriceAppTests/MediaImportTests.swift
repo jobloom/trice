@@ -45,16 +45,34 @@ final class MediaImportTests: XCTestCase {
         let renameError = await reopened.rename(video, to: "Renamed video")
         XCTAssertNil(renameError)
         XCTAssertEqual(reopened.videos.first?.title, "Renamed video")
+        let excluded = try URL(fileURLWithPath: local.path).resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup
+        XCTAssertEqual(excluded, true, "imported copies stay out of backups")
+
+        // After restoring a backup the catalog is back but the copy is not.
+        try FileManager.default.removeItem(at: local)
+        let restored = LibraryModel(directory: directory)
+        await restored.load()
+        XCTAssertEqual(restored.missing, [video.id])
+        await restored.importFiles([source], replacing: try XCTUnwrap(restored.videos.first))
+        XCTAssertNil(restored.problem)
+        XCTAssertTrue(restored.missing.isEmpty)
+        XCTAssertEqual(restored.videos.count, 1)
+        let relinked = try XCTUnwrap(restored.videos.first)
+        XCTAssertEqual(relinked.title, "Renamed video")
+        XCTAssertEqual(relinked.position, 0.5, accuracy: 0.05)
+        let relinkedLocal = try XCTUnwrap(restored.localURL(for: relinked))
 
         let invalid = root.appendingPathComponent("Broken.mp4")
         try Data("not a movie".utf8).write(to: invalid)
-        await reopened.importFiles([invalid])
-        XCTAssertNotNil(reopened.problem)
-        XCTAssertEqual(reopened.videos.count, 1)
-        await reopened.remove(video)
-        XCTAssertTrue(reopened.videos.isEmpty)
+        await restored.importFiles([invalid])
+        XCTAssertNotNil(restored.problem)
+        XCTAssertEqual(restored.videos.count, 1)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.appendingPathComponent("Media").path),
+                       [relinkedLocal.lastPathComponent])
+        await restored.remove(relinked)
+        XCTAssertTrue(restored.videos.isEmpty)
         XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: local.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: relinkedLocal.path))
     }
 
     /// A two-second, silent H.264 fixture generated locally on the simulator; no download.

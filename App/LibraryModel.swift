@@ -36,13 +36,7 @@ final class LibraryModel: ObservableObject {
         isLoading = true
         defer { isLoading = false }
         do {
-            let folder: URL
-            if let suppliedDirectory { folder = suppliedDirectory }
-            else {
-                let support = try FileManager.default.url(for: .applicationSupportDirectory,
-                                                          in: .userDomainMask, appropriateFor: nil, create: true)
-                folder = support.appendingPathComponent("Trice", isDirectory: true)
-            }
+            let folder = try suppliedDirectory ?? Self.defaultDirectory()
             // Opening reads, repairs and sweeps files, so it runs off the main actor.
             let library = try await Task.detached { try VideoLibrary(directory: folder) }.value
             self.library = library
@@ -55,6 +49,26 @@ final class LibraryModel: ObservableObject {
     }
 
     func localURL(for video: Video) -> URL? { library?.mediaURL(for: video) }
+
+    static let uiTestLibraryKey = "TRICE_UI_TEST_LIBRARY"
+
+    /// True when the app only hosts unit tests. Those tests make their own libraries, and the host
+    /// must not open the real one (opening sweeps and repairs files).
+    static var isHostingUnitTests: Bool {
+        let environment = ProcessInfo.processInfo.environment
+        return environment["XCTestConfigurationFilePath"] != nil && environment[uiTestLibraryKey] == nil
+    }
+
+    static func defaultDirectory() throws -> URL {
+        if ProcessInfo.processInfo.environment[uiTestLibraryKey] == "1" {
+            // UI tests start from an empty library of their own.
+            return FileManager.default.temporaryDirectory
+                .appendingPathComponent("UITestLibrary-" + UUID().uuidString, isDirectory: true)
+        }
+        let support = try FileManager.default.url(for: .applicationSupportDirectory,
+                                                  in: .userDomainMask, appropriateFor: nil, create: true)
+        return support.appendingPathComponent("Trice", isDirectory: true)
+    }
 
     /// Starts importing in the background of the app; `cancelImport()` stops it. With `target`,
     /// the first file becomes that video's new copy and keeps its name and progress.
