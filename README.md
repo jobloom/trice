@@ -29,6 +29,18 @@ The Mac app is its own SwiftUI app, not the iPad app running on a Mac. Both use 
 `Sources/TriceCore`. `App/` holds the iPhone and iPad app, including the library model, playback
 session and list rows that the Mac app builds too; `Mac/` holds the Mac window, menus and player.
 
+## Install on a Mac
+
+Every check run on `main` keeps the universal Release app it built and verified, signed to run
+locally, for 90 days. No Xcode is needed:
+
+```sh
+cd "$(mktemp -d)" && gh run download -R jobloom/trice -n Trice-mac "$(gh run list -R jobloom/trice -w Check -b main -s success -L 1 --json databaseId -q '.[0].databaseId')" && ditto -x -k Trice-mac.zip ~/Applications && open ~/Applications/Trice.app
+```
+
+Quit Trice first when replacing an installed copy. Your library stays where it is: it lives in the app's
+container, not in the app.
+
 ## Build and test
 
 Open `Trice.xcodeproj` in Xcode 26 or later. No server, account or API key is needed; only YouTube
