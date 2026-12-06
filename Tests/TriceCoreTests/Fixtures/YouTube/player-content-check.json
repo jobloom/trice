@@ -1,0 +1,10 @@
+{
+ "responseContext": {
+  "visitorData": "FIXTURE_VISITOR"
+ },
+ "playabilityStatus": {
+  "status": "CONTENT_CHECK_REQUIRED",
+  "reason": "The following content may contain suicide or self-harm topics."
+ },
+ "trackingParams": "FIXTURE_TRACKING"
+}

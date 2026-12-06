@@ -1,0 +1,10 @@
+{
+ "responseContext": {
+  "visitorData": "FIXTURE_VISITOR"
+ },
+ "playabilityStatus": {
+  "status": "ERROR",
+  "reason": "This video has been removed by the uploader"
+ },
+ "trackingParams": "FIXTURE_TRACKING"
+}

@@ -1,0 +1,37 @@
+import Foundation
+import Testing
+@testable import TriceCore
+
+@Suite struct YouTubeLinkTests {
+    @Test(arguments: [
+        "https://www.youtube.com/watch?v=SkVqJ1SGeL0",
+        "https://youtube.com/watch?v=SkVqJ1SGeL0&t=42s&list=PL0000000000",
+        "http://m.youtube.com/watch?feature=share&v=SkVqJ1SGeL0",
+        "https://music.youtube.com/watch?v=SkVqJ1SGeL0",
+        "https://youtu.be/SkVqJ1SGeL0?si=abc",
+        "youtu.be/SkVqJ1SGeL0",
+        "www.youtube.com/watch?v=SkVqJ1SGeL0",
+        "https://www.youtube.com/shorts/SkVqJ1SGeL0",
+        "https://www.youtube.com/embed/SkVqJ1SGeL0?start=3",
+        "https://www.youtube-nocookie.com/embed/SkVqJ1SGeL0",
+        "https://www.youtube.com/live/SkVqJ1SGeL0?feature=shared",
+        "  SkVqJ1SGeL0\n",
+    ])
+    func acceptsVideoLinks(_ text: String) throws {
+        let link = try #require(YouTubeLink(text))
+        #expect(link.videoID == "SkVqJ1SGeL0")
+        #expect(link.watchURL.absoluteString == "https://www.youtube.com/watch?v=SkVqJ1SGeL0")
+    }
+
+    @Test(arguments: [
+        "", "hello", "https://www.youtube.com/playlist?list=PL0000000000",
+        "https://www.youtube.com/@BlenderOfficial", "https://www.youtube.com/watch?v=short",
+        "https://www.youtube.com/watch?v=SkVqJ1SGeL0x", "https://www.youtube.com/watch?v=SkVq%2F1SGeL0",
+        "https://vimeo.com/76979871", "https://youtube.com.example.org/watch?v=SkVqJ1SGeL0",
+        "ftp://www.youtube.com/watch?v=SkVqJ1SGeL0", "https://www.youtube.com/clip/UgkxAbCdEfGh",
+        "file:///watch?v=SkVqJ1SGeL0",
+    ])
+    func rejectsEverythingElse(_ text: String) {
+        #expect(YouTubeLink(text) == nil)
+    }
+}

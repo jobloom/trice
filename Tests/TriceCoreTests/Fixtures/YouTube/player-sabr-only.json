@@ -1,0 +1,69 @@
+{
+ "responseContext": {
+  "visitorData": "FIXTURE_VISITOR",
+  "maxAgeSeconds": 0,
+  "serviceTrackingParams": [
+   {
+    "service": "CSI",
+    "params": [
+     {
+      "key": "c",
+      "value": "VISIONOS"
+     }
+    ]
+   }
+  ]
+ },
+ "playabilityStatus": {
+  "status": "OK",
+  "playableInEmbed": true,
+  "contextParams": "Q0FBU0FnZ0E="
+ },
+ "streamingData": {
+  "expiresInSeconds": "21540",
+  "serverAbrStreamingUrl": "https://rr3---sn-fixture.googlevideo.com/videoplayback?sabr=1&c=VISIONOS"
+ },
+ "playbackTracking": {
+  "videostatsPlaybackUrl": {
+   "baseUrl": "https://s.youtube.com/api/stats/playback?fixture=1"
+  }
+ },
+ "videoDetails": {
+  "videoId": "Fx7_q2Lr9aZ",
+  "title": "Llamas at dawn (fixture)",
+  "lengthSeconds": "150",
+  "channelId": "UCfixture0000000000000000",
+  "isOwnerViewing": false,
+  "shortDescription": "A fixture for Trice's tests.",
+  "isCrawlable": true,
+  "thumbnail": {
+   "thumbnails": [
+    {
+     "url": "https://i.ytimg.com/vi/Fx7_q2Lr9aZ/hqdefault.jpg",
+     "width": 480,
+     "height": 360
+    }
+   ]
+  },
+  "allowRatings": true,
+  "viewCount": "1024",
+  "author": "Trice fixtures",
+  "isPrivate": false,
+  "isUnpluggedCorpus": false,
+  "isLiveContent": false
+ },
+ "microformat": {
+  "playerMicroformatRenderer": {
+   "title": {
+    "simpleText": "Llamas at dawn (fixture)"
+   },
+   "lengthSeconds": "150",
+   "ownerChannelName": "Trice fixtures",
+   "isFamilySafe": true,
+   "category": "Film & Animation",
+   "publishDate": "2026-01-10T08:00:00-08:00",
+   "uploadDate": "2026-01-10T08:00:00-08:00"
+  }
+ },
+ "trackingParams": "FIXTURE_TRACKING"
+}

@@ -1,0 +1,24 @@
+{
+ "responseContext": {
+  "visitorData": "FIXTURE_VISITOR"
+ },
+ "playabilityStatus": {
+  "status": "UNPLAYABLE",
+  "reason": "Video unavailable",
+  "errorScreen": {
+   "playerErrorMessageRenderer": {
+    "reason": {
+     "simpleText": "Video unavailable"
+    },
+    "subreason": {
+     "runs": [
+      {
+       "text": "The uploader has not made this video available in your country"
+      }
+     ]
+    }
+   }
+  }
+ },
+ "trackingParams": "FIXTURE_TRACKING"
+}

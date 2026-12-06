@@ -1,0 +1,362 @@
+{
+ "responseContext": {
+  "visitorData": "FIXTURE_VISITOR",
+  "maxAgeSeconds": 0,
+  "serviceTrackingParams": [
+   {
+    "service": "CSI",
+    "params": [
+     {
+      "key": "c",
+      "value": "VISIONOS"
+     }
+    ]
+   }
+  ]
+ },
+ "playabilityStatus": {
+  "status": "OK",
+  "playableInEmbed": true,
+  "contextParams": "Q0FBU0FnZ0E="
+ },
+ "streamingData": {
+  "expiresInSeconds": "21540",
+  "formats": [],
+  "adaptiveFormats": [
+   {
+    "itag": 701,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREHd60_Dub-1x&itag=701&source=youtube&requiressl=yes&mime=video%2Fmp4&dur=95.400&lmt=1700000000000000&c=VISIONOS&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "video/mp4; codecs=\"av01.0.13M.10.0.110.09.16.09.0\"",
+    "bitrate": 28320000,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "286200000",
+    "averageBitrate": 24000000,
+    "approxDurationMs": "95400",
+    "width": 3840,
+    "height": 2160,
+    "quality": "hd2160",
+    "fps": 60,
+    "qualityLabel": "2160p60 HDR",
+    "projectionType": "RECTANGULAR",
+    "colorInfo": {
+     "primaries": "COLOR_PRIMARIES_BT2020",
+     "transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_SMPTEST2084",
+     "matrixCoefficients": "COLOR_MATRIX_COEFFICIENTS_BT2020_NCL"
+    }
+   },
+   {
+    "itag": 401,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREHd60_Dub-1x&itag=401&source=youtube&requiressl=yes&mime=video%2Fmp4&dur=95.400&lmt=1700000000000000&c=VISIONOS&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "video/mp4; codecs=\"av01.0.13M.08\"",
+    "bitrate": 20060000,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "202725000",
+    "averageBitrate": 17000000,
+    "approxDurationMs": "95400",
+    "width": 3840,
+    "height": 2160,
+    "quality": "hd2160",
+    "fps": 60,
+    "qualityLabel": "2160p60",
+    "projectionType": "RECTANGULAR",
+    "colorInfo": {
+     "primaries": "COLOR_PRIMARIES_BT709",
+     "transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_BT709",
+     "matrixCoefficients": "COLOR_MATRIX_COEFFICIENTS_BT709"
+    }
+   },
+   {
+    "itag": 337,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREHd60_Dub-1x&itag=337&source=youtube&requiressl=yes&mime=video%2Fwebm&dur=95.400&lmt=1700000000000000&c=VISIONOS&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "video/webm; codecs=\"vp09.02.51.10.01.09.16.09.00\"",
+    "bitrate": 33040000,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "333900000",
+    "averageBitrate": 28000000,
+    "approxDurationMs": "95400",
+    "width": 3840,
+    "height": 2160,
+    "quality": "hd2160",
+    "fps": 60,
+    "qualityLabel": "2160p60 HDR",
+    "projectionType": "RECTANGULAR",
+    "colorInfo": {
+     "primaries": "COLOR_PRIMARIES_BT2020",
+     "transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_SMPTEST2084",
+     "matrixCoefficients": "COLOR_MATRIX_COEFFICIENTS_BT2020_NCL"
+    }
+   },
+   {
+    "itag": 699,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREHd60_Dub-1x&itag=699&source=youtube&requiressl=yes&mime=video%2Fmp4&dur=95.400&lmt=1700000000000000&c=VISIONOS&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "video/mp4; codecs=\"av01.0.09M.10.0.110.09.16.09.0\"",
+    "bitrate": 7434000,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "75127500",
+    "averageBitrate": 6300000,
+    "approxDurationMs": "95400",
+    "width": 1920,
+    "height": 1080,
+    "quality": "hd1080",
+    "fps": 60,
+    "qualityLabel": "1080p60 HDR",
+    "projectionType": "RECTANGULAR",
+    "colorInfo": {
+     "primaries": "COLOR_PRIMARIES_BT2020",
+     "transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_SMPTEST2084",
+     "matrixCoefficients": "COLOR_MATRIX_COEFFICIENTS_BT2020_NCL"
+    }
+   },
+   {
+    "itag": 399,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREHd60_Dub-1x&itag=399&source=youtube&requiressl=yes&mime=video%2Fmp4&dur=95.400&lmt=1700000000000000&c=VISIONOS&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "video/mp4; codecs=\"av01.0.09M.08\"",
+    "bitrate": 4838000,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "48892500",
+    "averageBitrate": 4100000,
+    "approxDurationMs": "95400",
+    "width": 1920,
+    "height": 1080,
+    "quality": "hd1080",
+    "fps": 60,
+    "qualityLabel": "1080p60",
+    "projectionType": "RECTANGULAR",
+    "colorInfo": {
+     "primaries": "COLOR_PRIMARIES_BT709",
+     "transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_BT709",
+     "matrixCoefficients": "COLOR_MATRIX_COEFFICIENTS_BT709"
+    }
+   },
+   {
+    "itag": 299,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREHd60_Dub-1x&itag=299&source=youtube&requiressl=yes&mime=video%2Fmp4&dur=95.400&lmt=1700000000000000&c=VISIONOS&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "video/mp4; codecs=\"avc1.64002a\"",
+    "bitrate": 7080000,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "71550000",
+    "averageBitrate": 6000000,
+    "approxDurationMs": "95400",
+    "width": 1920,
+    "height": 1080,
+    "quality": "hd1080",
+    "fps": 60,
+    "qualityLabel": "1080p60",
+    "projectionType": "RECTANGULAR",
+    "colorInfo": {
+     "primaries": "COLOR_PRIMARIES_BT709",
+     "transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_BT709",
+     "matrixCoefficients": "COLOR_MATRIX_COEFFICIENTS_BT709"
+    }
+   },
+   {
+    "itag": 298,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREHd60_Dub-1x&itag=298&source=youtube&requiressl=yes&mime=video%2Fmp4&dur=95.400&lmt=1700000000000000&c=VISIONOS&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "video/mp4; codecs=\"avc1.4d4020\"",
+    "bitrate": 3776000,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "38160000",
+    "averageBitrate": 3200000,
+    "approxDurationMs": "95400",
+    "width": 1280,
+    "height": 720,
+    "quality": "hd720",
+    "fps": 60,
+    "qualityLabel": "720p60",
+    "projectionType": "RECTANGULAR",
+    "colorInfo": {
+     "primaries": "COLOR_PRIMARIES_BT709",
+     "transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_BT709",
+     "matrixCoefficients": "COLOR_MATRIX_COEFFICIENTS_BT709"
+    }
+   },
+   {
+    "itag": 140,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREHd60_Dub-1x&itag=140&source=youtube&requiressl=yes&mime=audio%2Fmp4&dur=95.400&lmt=1700000000000000&c=VISIONOS&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+    "bitrate": 152220,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "1538325",
+    "averageBitrate": 129000,
+    "approxDurationMs": "95400",
+    "quality": "tiny",
+    "projectionType": "RECTANGULAR",
+    "audioQuality": "AUDIO_QUALITY_MEDIUM",
+    "audioSampleRate": "44100",
+    "audioChannels": 2,
+    "loudnessDb": -3.2,
+    "audioTrack": {
+     "displayName": "German (Germany)",
+     "id": "de-DE.3",
+     "audioIsDefault": true
+    }
+   },
+   {
+    "itag": 140,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREHd60_Dub-1x&itag=140&source=youtube&requiressl=yes&mime=audio%2Fmp4&dur=95.400&lmt=1700000000000000&c=VISIONOS&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+    "bitrate": 152574,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "1541902",
+    "averageBitrate": 129300,
+    "approxDurationMs": "95400",
+    "quality": "tiny",
+    "projectionType": "RECTANGULAR",
+    "audioQuality": "AUDIO_QUALITY_MEDIUM",
+    "audioSampleRate": "44100",
+    "audioChannels": 2,
+    "loudnessDb": -3.2,
+    "audioTrack": {
+     "displayName": "English (United States) original",
+     "id": "en-US.4",
+     "audioIsDefault": false
+    }
+   },
+   {
+    "itag": 251,
+    "url": "https://rr3---sn-fixture.googlevideo.com/videoplayback?expire=1765056000&ei=FIXTUREei&ip=203.0.113.7&id=o-FIXTUREHd60_Dub-1x&itag=251&source=youtube&requiressl=yes&mime=audio%2Fwebm&dur=95.400&lmt=1700000000000000&c=VISIONOS&txp=5532434&sparams=expire%2Cei%2Cip%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cdur%2Clmt%2Cc&sig=FIXTUREsig&lsig=FIXTURElsig",
+    "mimeType": "audio/webm; codecs=\"opus\"",
+    "bitrate": 165200,
+    "initRange": {
+     "start": "0",
+     "end": "740"
+    },
+    "indexRange": {
+     "start": "741",
+     "end": "1100"
+    },
+    "lastModified": "1700000000000000",
+    "contentLength": "1669500",
+    "averageBitrate": 140000,
+    "approxDurationMs": "95400",
+    "quality": "tiny",
+    "projectionType": "RECTANGULAR",
+    "audioQuality": "AUDIO_QUALITY_MEDIUM",
+    "audioSampleRate": "48000",
+    "audioChannels": 2,
+    "loudnessDb": -3.2,
+    "audioTrack": {
+     "displayName": "English (United States) original",
+     "id": "en-US.4",
+     "audioIsDefault": false
+    }
+   }
+  ],
+  "serverAbrStreamingUrl": "https://rr3---sn-fixture.googlevideo.com/videoplayback?sabr=1&c=VISIONOS"
+ },
+ "playbackTracking": {
+  "videostatsPlaybackUrl": {
+   "baseUrl": "https://s.youtube.com/api/stats/playback?fixture=1"
+  }
+ },
+ "videoDetails": {
+  "videoId": "Hd60_Dub-1x",
+  "title": "Harbour lights in 60 fps (fixture)",
+  "lengthSeconds": "95",
+  "channelId": "UCfixture0000000000000000",
+  "isOwnerViewing": false,
+  "shortDescription": "A fixture for Trice's tests.",
+  "isCrawlable": true,
+  "thumbnail": {
+   "thumbnails": [
+    {
+     "url": "https://i.ytimg.com/vi/Hd60_Dub-1x/hqdefault.jpg",
+     "width": 480,
+     "height": 360
+    }
+   ]
+  },
+  "allowRatings": true,
+  "viewCount": "1024",
+  "author": "Trice fixtures",
+  "isPrivate": false,
+  "isUnpluggedCorpus": false,
+  "isLiveContent": false
+ },
+ "microformat": {
+  "playerMicroformatRenderer": {
+   "title": {
+    "simpleText": "Harbour lights in 60 fps (fixture)"
+   },
+   "lengthSeconds": "95",
+   "ownerChannelName": "Trice fixtures",
+   "isFamilySafe": true,
+   "category": "Film & Animation",
+   "publishDate": "2026-01-10T08:00:00-08:00",
+   "uploadDate": "2026-01-10T08:00:00-08:00"
+  }
+ },
+ "trackingParams": "FIXTURE_TRACKING"
+}

@@ -1,0 +1,13 @@
+{
+ "responseContext": {
+  "visitorData": "FIXTURE_VISITOR"
+ },
+ "playabilityStatus": {
+  "status": "LOGIN_REQUIRED",
+  "reason": "This video is private",
+  "messages": [
+   "This is a private video. Please sign in to verify that you may see it."
+  ]
+ },
+ "trackingParams": "FIXTURE_TRACKING"
+}

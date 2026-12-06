@@ -111,6 +111,9 @@
 				2EB5D3874F500BCEA91B2BDA,
 				32AA5F2E374EF02ECE2606AC,
 				3AA88D351B927E3633A4F8C8,
+				4B998CF4E526D75D67748C0A,
+				EE03643CAC56D95B1B9D82F5,
+				B6FC12A8FEAB44048A4B9041,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -255,6 +258,9 @@
 				0112DAE3F84CB4DF5179BE01,
 				30908B49B49141C0C1DEE7E9,
 				C5FDD4F27EEAE115D2D2591D,
+				22A168928791B01CA0492FA0,
+				0D543ED5963078E1707031FE,
+				5F06A40EDF2DE70481465A50,
 			);
 			sourceTree = "<group>";
 		};
@@ -700,6 +706,9 @@
 				0B27C35162DF50AC6B1EE18A,
 				CA9962C348FFCC5B174618E9,
 				7E07FE9E82DC62B74FEC26CD,
+				44F148EC7C2163C08985BFEE,
+				EF429644B907E4A03186F5AF,
+				0ABAA9C5B212EC16B6323F39,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1114,6 +1123,48 @@
 		70177614C226B908E887AA57 = {
 			isa = PBXBuildFile;
 			fileRef = 2115B0509D530CFF63E2E3BF;
+		};
+		22A168928791B01CA0492FA0 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = DownloadsModel.swift;
+			sourceTree = "<group>";
+		};
+		4B998CF4E526D75D67748C0A = {
+			isa = PBXBuildFile;
+			fileRef = 22A168928791B01CA0492FA0;
+		};
+		44F148EC7C2163C08985BFEE = {
+			isa = PBXBuildFile;
+			fileRef = 22A168928791B01CA0492FA0;
+		};
+		0D543ED5963078E1707031FE = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = DownloadViews.swift;
+			sourceTree = "<group>";
+		};
+		EE03643CAC56D95B1B9D82F5 = {
+			isa = PBXBuildFile;
+			fileRef = 0D543ED5963078E1707031FE;
+		};
+		EF429644B907E4A03186F5AF = {
+			isa = PBXBuildFile;
+			fileRef = 0D543ED5963078E1707031FE;
+		};
+		5F06A40EDF2DE70481465A50 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = UITestYouTube.swift;
+			sourceTree = "<group>";
+		};
+		B6FC12A8FEAB44048A4B9041 = {
+			isa = PBXBuildFile;
+			fileRef = 5F06A40EDF2DE70481465A50;
+		};
+		0ABAA9C5B212EC16B6323F39 = {
+			isa = PBXBuildFile;
+			fileRef = 5F06A40EDF2DE70481465A50;
 		};
 	};
 	rootObject = 98F54143AB4E86B28C3AFEE0;

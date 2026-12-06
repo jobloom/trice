@@ -8,5 +8,8 @@
 	<!-- Read access to the videos the user picks in the Open panel or drops on the window. -->
 	<key>com.apple.security.files.user-selected.read-only</key>
 	<true/>
+	<!-- Outgoing connections, for YouTube downloads only. -->
+	<key>com.apple.security.network.client</key>
+	<true/>
 </dict>
 </plist>

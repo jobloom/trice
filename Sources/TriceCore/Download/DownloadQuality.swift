@@ -1,0 +1,143 @@
+import CoreMedia
+import Foundation
+import VideoToolbox
+
+/// What this device can decode. Only MP4 streams are considered: AVFoundation does not read
+/// WebM, so YouTube's VP9 and Opus streams are never offered.
+public struct PlaybackSupport: Sendable, Hashable {
+    /// AV1 needs a hardware decoder: iPhone 15 Pro and later, iPads and Macs with M3 or later.
+    public var av1: Bool
+    /// Every device that runs iOS 17 or macOS 14 decodes HEVC.
+    public var hevc: Bool
+
+    public init(av1: Bool, hevc: Bool = true) {
+        self.av1 = av1
+        self.hevc = hevc
+    }
+
+    public static var current: PlaybackSupport {
+        PlaybackSupport(av1: VTIsHardwareDecodeSupported(CMVideoCodecType(0x6176_3031))) // 'av01'
+    }
+
+    func canPlay(_ format: MediaFormat) -> Bool {
+        guard format.isMP4 else { return false }
+        if format.kind != .audio {
+            switch format.videoCodec {
+            case .h264: break
+            case .hevc: guard hevc else { return false }
+            case .av1: guard av1 else { return false }
+            default: return false
+            }
+        }
+        if format.kind != .video {
+            switch format.audioCodec {
+            case .aac, .ac3, .eac3: break
+            default: return false
+            }
+        }
+        return true
+    }
+}
+
+/// One choice offered to the person downloading: a resolution, frame rate and dynamic range,
+/// with the streams that deliver it. Picture and sound arrive as separate streams for most
+/// qualities and are combined into one MP4 after downloading.
+public struct DownloadQuality: Sendable, Hashable, Identifiable {
+    public let id: String
+    /// For example "2160p60 HDR", "1080p" or "360p".
+    public let label: String
+    /// The shorter side in pixels.
+    public let resolution: Int
+    public let fps: Int?
+    public let isHDR: Bool
+    public let videoCodec: VideoCodec
+    public let audioCodec: AudioCodec?
+    /// Download size: exact when YouTube states it, else estimated from the bitrate.
+    public let estimatedBytes: Int64?
+    /// Picture, or picture and sound when `audio` is nil.
+    public let video: MediaFormat
+    public let audio: MediaFormat?
+
+    init(video: MediaFormat, audio: MediaFormat?, duration: Double) {
+        let resolution = video.resolution ?? 0
+        let fps = video.fps
+        self.id = "v\(video.itag)" + (audio.map { "+a\($0.itag)" } ?? "")
+        self.label = "\(resolution)p" + (fps.map { $0 > 30 ? "\($0)" : "" } ?? "") + (video.isHDR ? " HDR" : "")
+        self.resolution = resolution
+        self.fps = fps
+        self.isHDR = video.isHDR
+        self.videoCodec = video.videoCodec ?? .other
+        self.audioCodec = audio?.audioCodec ?? video.audioCodec
+        let parts = [video.estimatedBytes(duration: duration)] + (audio.map { [$0.estimatedBytes(duration: duration)] } ?? [])
+        self.estimatedBytes = parts.contains { $0 == nil } ? nil : parts.compactMap { $0 }.reduce(0, +)
+        self.video = video
+        self.audio = audio
+    }
+
+    /// The qualities this device can play, best first: higher resolution, then higher frame rate,
+    /// then HDR before SDR. Each pairs the best picture stream for that quality (AV1 over HEVC
+    /// over H.264 where the device decodes it, then the higher bitrate) with the best sound.
+    /// A single-file stream is offered only for a resolution no separate streams cover.
+    static func menu(for formats: [MediaFormat], duration: Double, support: PlaybackSupport) -> [DownloadQuality] {
+        let playable = formats.filter(support.canPlay)
+        guard let audio = bestAudio(playable.filter { $0.kind == .audio }) else {
+            return sorted(bestPerQuality(playable.filter { $0.kind == .muxed }).map {
+                DownloadQuality(video: $0, audio: nil, duration: duration)
+            })
+        }
+        let separate = bestPerQuality(playable.filter { $0.kind == .video }).map {
+            DownloadQuality(video: $0, audio: audio, duration: duration)
+        }
+        let covered = Set(separate.map(\.resolution))
+        let single = bestPerQuality(playable.filter { $0.kind == .muxed })
+            .filter { !covered.contains($0.resolution ?? 0) }
+            .map { DownloadQuality(video: $0, audio: nil, duration: duration) }
+        return sorted(separate + single)
+    }
+
+    private struct Key: Hashable {
+        let resolution: Int
+        let highFrameRate: Bool
+        let isHDR: Bool
+    }
+
+    private static func bestPerQuality(_ formats: [MediaFormat]) -> [MediaFormat] {
+        let groups = Dictionary(grouping: formats.filter { ($0.resolution ?? 0) > 0 }) {
+            Key(resolution: $0.resolution ?? 0, highFrameRate: ($0.fps ?? 30) > 30, isHDR: $0.isHDR)
+        }
+        return groups.values.compactMap { group in
+            group.max { lhs, rhs in
+                (rank(lhs.videoCodec), lhs.bitrate ?? 0) < (rank(rhs.videoCodec), rhs.bitrate ?? 0)
+            }
+        }
+    }
+
+    private static func rank(_ codec: VideoCodec?) -> Int {
+        switch codec {
+        case .av1: 3
+        case .hevc: 2
+        case .h264: 1
+        default: 0
+        }
+    }
+
+    /// The original-language track of a dubbed video (else YouTube's default track), in AAC when
+    /// offered, at the highest bitrate.
+    static func bestAudio(_ formats: [MediaFormat]) -> MediaFormat? {
+        let tracks = formats.compactMap(\.audioTrack)
+        let chosenTrack = tracks.first(where: \.isOriginal) ?? tracks.first(where: \.isDefault) ?? tracks.first
+        let candidates = chosenTrack.map { track in formats.filter { $0.audioTrack?.id == track.id } } ?? formats
+        return candidates.max { lhs, rhs in
+            (lhs.audioCodec == .aac ? 1 : 0, lhs.bitrate ?? 0) < (rhs.audioCodec == .aac ? 1 : 0, rhs.bitrate ?? 0)
+        }
+    }
+
+    private static func sorted(_ qualities: [DownloadQuality]) -> [DownloadQuality] {
+        qualities.sorted { lhs, rhs in
+            if lhs.resolution != rhs.resolution { return lhs.resolution > rhs.resolution }
+            if (lhs.fps ?? 30) != (rhs.fps ?? 30) { return (lhs.fps ?? 30) > (rhs.fps ?? 30) }
+            if lhs.isHDR != rhs.isHDR { return lhs.isHDR }
+            return lhs.id < rhs.id
+        }
+    }
+}

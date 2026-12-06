@@ -5,6 +5,7 @@ import TriceCore
 /// each action is nil while it is unavailable, for example while a sheet or dialog is open.
 struct LibraryActions {
     var importVideos: (() -> Void)?
+    var downloadFromYouTube: (() -> Void)?
     var renameSelected: (() -> Void)?
     var reimportSelected: (() -> Void)?
     var removeSelected: (() -> Void)?
@@ -37,6 +38,9 @@ struct LibraryCommands: Commands {
             Button("Import Videos…") { actions?.importVideos?() }
                 .keyboardShortcut("o")
                 .disabled(actions?.importVideos == nil)
+            Button("Download from YouTube…") { actions?.downloadFromYouTube?() }
+                .keyboardShortcut("d", modifiers: [.command, .shift])
+                .disabled(actions?.downloadFromYouTube == nil)
         }
         SidebarCommands()
         CommandMenu("Video") {
