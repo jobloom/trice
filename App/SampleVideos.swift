@@ -1,0 +1,211 @@
+#if DEBUG
+import CoreGraphics
+import CoreText
+import Foundation
+
+/// The videos in the README screenshots: flat-color landscapes with a title, generated on the
+/// device. UI tests ask for them with `TRICE_UI_TEST_SAMPLES=1` next to `TRICE_UI_TEST_LIBRARY=1`,
+/// so they only ever go into an empty library of the tests' own. Only Debug builds have them.
+extension LibraryModel {
+    static let sampleVideosKey = "TRICE_UI_TEST_SAMPLES"
+
+    static var wantsSampleVideos: Bool {
+        let environment = ProcessInfo.processInfo.environment
+        return environment[uiTestLibraryKey] == "1" && environment[sampleVideosKey] == "1"
+    }
+
+    /// Imports the sample videos as the Files picker would, then gives two of them a saved
+    /// position, so their rows show progress and Continue watching lists them.
+    func importSampleVideos() async {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SampleVideos-" + UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            var files: [URL] = []
+            // The newest import is listed first, so the first sample is imported last.
+            for sample in SampleVideo.all.reversed() {
+                let file = folder.appendingPathComponent(sample.title + ".mp4")
+                // One frame every four seconds keeps a several-minute video quick to make.
+                try await makeTestMovie(at: file, width: 1280, height: 720, seconds: sample.seconds,
+                                        framesPerSecond: 0.25) { context, time in
+                    sample.draw(in: context, at: time)
+                }
+                files.append(file)
+            }
+            await importFiles(files)
+            for sample in SampleVideo.all where sample.watched > 0 {
+                guard let video = videos.first(where: { $0.title == sample.title }) else { continue }
+                await saveProgress(video, seconds: video.duration * sample.watched)
+            }
+        } catch {
+            problem = "The sample videos could not be made. \(error.localizedDescription)"
+        }
+    }
+}
+
+/// One sample video: a sky in bands of color, a sun or moon, and hills listed from back to front.
+private struct SampleVideo: Sendable {
+    struct Hill: Sendable {
+        var color: UInt32
+        /// Fractions of the frame's height: the lowest point and how much higher the tops reach.
+        var base: Double
+        var height: Double
+        /// Tops across the frame, and where they start, in fractions of one top.
+        var tops: Double
+        var phase: Double
+        /// Pointed tops, like mountains or trees, rather than rolling ones.
+        var pointed = false
+    }
+
+    var title: String
+    var seconds: Double
+    /// How much of it was watched, from 0 to 1.
+    var watched = 0.0
+    /// Top to bottom.
+    var sky: [UInt32]
+    var sun: UInt32
+    /// The centre, in fractions of the frame from its bottom left, and the radius, in fractions of
+    /// its height.
+    var sunX: Double
+    var sunY: Double
+    var sunRadius: Double
+    var stars = false
+    var hills: [Hill]
+
+    static let all: [SampleVideo] = [
+        SampleVideo(title: "Sunrise Ridge", seconds: 204,
+                    sky: [0x3B2A6B, 0x63408F, 0x9D4F93, 0xD06D85, 0xF29C7E], sun: 0xFFE3A6,
+                    sunX: 0.68, sunY: 0.42, sunRadius: 0.11,
+                    hills: [Hill(color: 0x8C5D9F, base: 0.27, height: 0.2, tops: 2.4, phase: 0.35, pointed: true),
+                            Hill(color: 0x5D3B7E, base: 0.15, height: 0.17, tops: 3.2, phase: 0.8, pointed: true),
+                            Hill(color: 0x33224F, base: 0.0, height: 0.13, tops: 1.3, phase: 0.1)]),
+        SampleVideo(title: "Midnight Hills", seconds: 312, watched: 0.62,
+                    sky: [0x0A0F2E, 0x121B46, 0x1C2A61, 0x2B3F80], sun: 0xF3EFDA,
+                    sunX: 0.8, sunY: 0.6, sunRadius: 0.075, stars: true,
+                    hills: [Hill(color: 0x1D2852, base: 0.2, height: 0.12, tops: 1.6, phase: 0.6),
+                            Hill(color: 0x141B3B, base: 0.09, height: 0.13, tops: 2.2, phase: 0.15),
+                            Hill(color: 0x0B1026, base: 0.0, height: 0.09, tops: 1.2, phase: 0.45)]),
+        SampleVideo(title: "Ocean Hours", seconds: 158, watched: 0.25,
+                    sky: [0x4FA3D9, 0x78BBE5, 0xA2D2EE, 0xCDE7F5], sun: 0xFFF3C4,
+                    sunX: 0.22, sunY: 0.58, sunRadius: 0.08,
+                    hills: [Hill(color: 0x2F86C2, base: 0.31, height: 0.035, tops: 5, phase: 0),
+                            Hill(color: 0x1F6AA6, base: 0.2, height: 0.04, tops: 6.5, phase: 0.3),
+                            Hill(color: 0x144E80, base: 0.07, height: 0.05, tops: 4.2, phase: 0.6)]),
+        SampleVideo(title: "Forest Trail", seconds: 245,
+                    sky: [0xBCE2CD, 0xD5EED8, 0xECF7E2], sun: 0xFFF0B3,
+                    sunX: 0.66, sunY: 0.56, sunRadius: 0.085,
+                    hills: [Hill(color: 0x8CC79B, base: 0.36, height: 0.08, tops: 9, phase: 0.2, pointed: true),
+                            Hill(color: 0x56A06E, base: 0.22, height: 0.12, tops: 1.8, phase: 0.35),
+                            Hill(color: 0x2F7149, base: 0.11, height: 0.11, tops: 14, phase: 0.5, pointed: true),
+                            Hill(color: 0x1D4B31, base: 0.0, height: 0.09, tops: 1.3, phase: 0.7)]),
+        SampleVideo(title: "Golden Dunes", seconds: 107,
+                    sky: [0xF08A4B, 0xF5A55E, 0xF9C179, 0xFCDB9C], sun: 0xFFF4D6,
+                    sunX: 0.38, sunY: 0.5, sunRadius: 0.11,
+                    hills: [Hill(color: 0xE39A55, base: 0.25, height: 0.1, tops: 1.1, phase: 0.6),
+                            Hill(color: 0xC97B3A, base: 0.13, height: 0.11, tops: 1.5, phase: 0.3),
+                            Hill(color: 0xA25C29, base: 0.0, height: 0.11, tops: 0.9, phase: 0.85)]),
+    ]
+
+    /// Draws the frame at `time`: the sun rises a little and the hills drift, nearer ones faster.
+    func draw(in context: CGContext, at time: Double) {
+        let width = Double(context.width)
+        let height = Double(context.height)
+        let progress = time / seconds
+        // Even bands down to the tops of the farthest hills; the last one reaches the bottom.
+        let horizon = (hills.first.map { $0.base + $0.height } ?? 0) * height
+        let band = (height - horizon) / Double(sky.count)
+        for (index, color) in sky.enumerated() {
+            let top = height - band * Double(index)
+            let bottom = index == sky.count - 1 ? 0 : top - band - 1
+            context.setFillColor(Self.color(color))
+            context.fill(CGRect(x: 0, y: bottom, width: width, height: top - bottom))
+        }
+        if stars {
+            // The same scattered stars in every frame.
+            var seed: UInt64 = 7
+            func next() -> Double {
+                seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+                return Double(seed >> 11) / Double(1 << 53)
+            }
+            for _ in 0..<70 {
+                let x = next() * width
+                let y = height * (0.35 + 0.65 * next())
+                let size = 1.5 + 2.5 * next()
+                context.setFillColor(Self.color(0xFFFFFF, alpha: 0.35 + 0.6 * next()))
+                context.fillEllipse(in: CGRect(x: x, y: y, width: size, height: size))
+            }
+        }
+        let radius = sunRadius * height
+        let center = CGPoint(x: sunX * width, y: (sunY + 0.05 * progress) * height)
+        context.setFillColor(Self.color(sun, alpha: 0.18))
+        context.fillEllipse(in: CGRect(x: center.x - radius * 1.6, y: center.y - radius * 1.6,
+                                       width: radius * 3.2, height: radius * 3.2))
+        context.setFillColor(Self.color(sun))
+        context.fillEllipse(in: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
+        for (index, hill) in hills.enumerated() {
+            let drift = progress * 0.15 * Double(index + 1)
+            let path = CGMutablePath()
+            path.move(to: CGPoint(x: 0, y: 0))
+            for step in 0...240 {
+                let x = Double(step) / 240
+                let turn = x * hill.tops + hill.phase + drift
+                let rise: Double
+                if hill.pointed {
+                    // Tops with hollow sides, each a little taller or shorter than the next.
+                    let top = turn.rounded(.down)
+                    let size = 0.75 + 0.25 * abs(sin(top * 12.9898 + Double(index) * 78.233))
+                    rise = size * pow(1 - 2 * abs(turn - top - 0.5), 1.5)
+                } else {
+                    rise = 0.5 + 0.5 * sin(2 * .pi * turn)
+                }
+                path.addLine(to: CGPoint(x: x * width, y: (hill.base + hill.height * rise) * height))
+            }
+            path.addLine(to: CGPoint(x: width, y: 0))
+            path.closeSubpath()
+            context.addPath(path)
+            context.setFillColor(Self.color(hill.color))
+            context.fillPath()
+        }
+        drawTitle(in: context, width: width, height: height)
+    }
+
+    /// The title, centred near the top, where the players' own controls leave the picture clear.
+    private func drawTitle(in context: CGContext, width: Double, height: Double) {
+        let size = height * 0.09
+        guard let font = CTFontCreateUIFontForLanguage(.emphasizedSystem, size, nil) else { return }
+        // White on a dark sky, the darkest hill's color on a light one.
+        let isLightSky = Self.luminance(sky.first ?? 0) > 0.5
+        let text = NSAttributedString(string: title, attributes: [
+            NSAttributedString.Key(kCTFontAttributeName as String): font,
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String):
+                Self.color(isLightSky ? hills.last?.color ?? 0 : 0xFFFFFF)
+        ])
+        let line = CTLineCreateWithAttributedString(text)
+        let lineWidth = CTLineGetTypographicBounds(line, nil, nil, nil)
+        context.saveGState()
+        context.textMatrix = .identity
+        if !isLightSky {
+            context.setShadow(offset: CGSize(width: 0, height: -size * 0.04), blur: size * 0.25,
+                              color: Self.color(0x000000, alpha: 0.35))
+        }
+        context.textPosition = CGPoint(x: (width - lineWidth) / 2, y: height * 0.8)
+        CTLineDraw(line, context)
+        context.restoreGState()
+    }
+
+    /// Relative luminance, from 0 for black to 1 for white.
+    private static func luminance(_ rgb: UInt32) -> Double {
+        let linear = [rgb >> 16, rgb >> 8, rgb].map { channel -> Double in
+            let value = Double(channel & 0xFF) / 255
+            return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+    }
+
+    private static func color(_ rgb: UInt32, alpha: Double = 1) -> CGColor {
+        CGColor(srgbRed: Double((rgb >> 16) & 0xFF) / 255, green: Double((rgb >> 8) & 0xFF) / 255,
+                blue: Double(rgb & 0xFF) / 255, alpha: alpha)
+    }
+}
+#endif

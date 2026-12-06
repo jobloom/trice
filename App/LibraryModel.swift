@@ -65,6 +65,10 @@ final class LibraryModel: ObservableObject {
             let recovered = await adoptUnlistedMedia(of: library)
             if let summary = Self.summary(of: library.health, recovered: recovered) { problem = summary }
             await openDownloads(for: library)
+            #if DEBUG
+            // The README screenshots start from a few generated videos (SampleVideos.swift).
+            if suppliedDirectory == nil, Self.wantsSampleVideos { await importSampleVideos() }
+            #endif
         } catch { problem = error.localizedDescription }
     }
 
