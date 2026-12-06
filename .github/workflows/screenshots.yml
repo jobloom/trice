@@ -1,0 +1,108 @@
+name: Screenshots
+# Takes the README screenshots on an iPhone and an iPad simulator and on macOS, from sample videos
+# the app generates, and uploads them as artifacts. Run it by hand:
+#   gh workflow run screenshots.yml --ref <branch>
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: screenshots-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  # The same Xcode as the Check workflow.
+  DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+jobs:
+  screenshots:
+    runs-on: macos-15
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iPhone, iPad, Mac]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Select a simulator
+        if: matrix.device != 'Mac'
+        id: simulator
+        env:
+          DEVICE_FAMILY: ${{ matrix.device }}
+        run: |
+          xcrun simctl list devices available --json > "$RUNNER_TEMP/trice-devices.json"
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, re
+          family = os.environ['DEVICE_FAMILY']
+          # Current models first; otherwise any of the family.
+          preferred = {'iPhone': ['iPhone 17 Pro', 'iPhone 16 Pro'],
+                       'iPad': ['iPad Pro 11-inch (M5)', 'iPad Pro 11-inch (M4)', 'iPad Air 11-inch (M3)']}[family]
+          devices = json.load(open(os.path.join(os.environ['RUNNER_TEMP'], 'trice-devices.json')))['devices']
+          def version(runtime):
+              match = re.search(r'iOS-(\d+)-(\d+)', runtime)
+              return tuple(int(part) for part in match.groups()) if match else None
+          for runtime in sorted((r for r in devices if version(r)), key=version, reverse=True):
+              matches = [d for d in devices[runtime] if d['name'].startswith(family)]
+              if matches:
+                  rank = lambda d: preferred.index(d['name']) if d['name'] in preferred else len(preferred)
+                  print('id=' + min(matches, key=rank)['udid'])
+                  break
+          else:
+              raise SystemExit('No available ' + family + ' simulator')
+          PY
+      - name: Boot the simulator
+        if: matrix.device != 'Mac'
+        env:
+          SIMULATOR_ID: ${{ steps.simulator.outputs.id }}
+        run: |
+          xcrun simctl list devices | grep "$SIMULATOR_ID"
+          # Booted ahead, so launching the app does not time out on a cold simulator.
+          xcrun simctl bootstatus "$SIMULATOR_ID" -b
+          # 9:41 and a full battery that is not charging, as in Apple's own screenshots.
+          xcrun simctl status_bar "$SIMULATOR_ID" override --time 9:41 --dataNetwork wifi --wifiMode active \
+            --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState discharging --batteryLevel 100
+      - name: Take the screenshots
+        env:
+          DEVICE: ${{ matrix.device }}
+          SIMULATOR_ID: ${{ steps.simulator.outputs.id }}
+        run: |
+          xcodebuild -version
+          if [ "$DEVICE" = Mac ]; then
+            xcodebuild test -project Trice.xcodeproj -scheme TriceMacScreenshots -destination 'platform=macOS' \
+              -parallel-testing-enabled NO -resultBundlePath Screenshots
+          else
+            xcodebuild test -project Trice.xcodeproj -scheme TriceScreenshots \
+              -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
+              -parallel-testing-enabled NO -resultBundlePath Screenshots CODE_SIGNING_ALLOWED=NO
+          fi
+      - name: Export the screenshots
+        if: always()
+        env:
+          OUTPUT: ${{ runner.temp }}/screenshots
+        run: |
+          set -euo pipefail
+          if [ ! -d Screenshots.xcresult ]; then exit 0; fi
+          xcrun xcresulttool export attachments --path Screenshots.xcresult --output-path "$OUTPUT"
+          # Each file takes its attachment's name, such as iPhone-library.png.
+          python3 - <<'PY'
+          import json, os, re
+          output = os.environ['OUTPUT']
+          manifest = os.path.join(output, 'manifest.json')
+          for test in json.load(open(manifest)) if os.path.exists(manifest) else []:
+              for attachment in test.get('attachments', []):
+                  exported = attachment['exportedFileName']
+                  stem, extension = os.path.splitext(attachment.get('suggestedHumanReadableName') or exported)
+                  stem = re.sub(r'_\d+_[0-9A-Fa-f-]{36}$', '', stem)
+                  os.rename(os.path.join(output, exported), os.path.join(output, stem + extension))
+          PY
+          ls -l "$OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: screenshots-${{ matrix.device }}
+          path: ${{ runner.temp }}/screenshots
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: test-results-${{ matrix.device }}
+          path: Screenshots.xcresult
+          if-no-files-found: ignore
