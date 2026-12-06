@@ -14,6 +14,9 @@ struct ImportStatus: Equatable {
 @MainActor
 final class LibraryModel: ObservableObject {
     @Published var videos: [Video] = []
+    /// Videos whose copy is not on this device, for example after restoring a backup.
+    @Published private(set) var missing: Set<UUID> = []
+    @Published var selected: UUID?
     @Published var isLoading = true
     @Published private(set) var importing: ImportStatus?
     @Published var problem: String?
@@ -51,18 +54,19 @@ final class LibraryModel: ObservableObject {
 
     func localURL(for video: Video) -> URL? { library?.mediaURL(for: video) }
 
-    /// Starts importing in the background of the app; `cancelImport()` stops it.
-    func startImport(_ urls: [URL]) {
+    /// Starts importing in the background of the app; `cancelImport()` stops it. With `target`,
+    /// the first file becomes that video's new copy and keeps its name and progress.
+    func startImport(_ urls: [URL], replacing target: Video? = nil) {
         guard importTask == nil, !urls.isEmpty else { return }
         importTask = Task { [weak self] in
-            await self?.importFiles(urls)
+            await self?.importFiles(target == nil ? urls : Array(urls.prefix(1)), replacing: target)
             self?.importTask = nil
         }
     }
 
     func cancelImport() { importTask?.cancel() }
 
-    func importFiles(_ urls: [URL]) async {
+    func importFiles(_ urls: [URL], replacing target: Video? = nil) async {
         guard let library, importing == nil else { return }
         // iOS gives a backgrounded import a little more time; if that runs out the import is
         // cancelled and its partial copy removed (or swept at the next launch).
@@ -88,7 +92,8 @@ final class LibraryModel: ObservableObject {
                     try Task.checkCancellation()
                     let duration = try await Self.playableDuration(of: staged.url)
                     try Task.checkCancellation()
-                    _ = try await library.commitImport(staged, duration: duration)
+                    let video = try await library.commitImport(staged, duration: duration, replacing: target?.id)
+                    if let target, selected == target.id { selected = video.id }
                 } catch {
                     library.discard(staged)
                     throw error
@@ -126,7 +131,10 @@ final class LibraryModel: ObservableObject {
         catch { problem = "Playback progress could not be saved. \(error.localizedDescription)" }
     }
 
-    private func refresh() async { videos = await library?.allVideos() ?? [] }
+    private func refresh() async {
+        videos = await library?.allVideos() ?? []
+        missing = await library?.missingVideoIDs() ?? []
+    }
 
     /// Adds back copies whose catalog entries were lost, as "Recovered video". A copy that cannot
     /// be played stays where it is.

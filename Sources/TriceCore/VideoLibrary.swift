@@ -186,6 +186,12 @@ public actor VideoLibrary {
 
     public nonisolated func mediaURL(for video: Video) -> URL { mediaDirectory.appendingPathComponent(video.fileName) }
 
+    /// Videos whose copy is not on this device, for example after restoring a backup (copies are
+    /// not backed up). Re-import one with `commitImport(_:duration:replacing:)` or remove it.
+    public func missingVideoIDs() -> Set<UUID> {
+        Set(videos.filter { !FileManager.default.fileExists(atPath: mediaURL(for: $0).path) }.map(\.id))
+    }
+
     /// Copies `source` into `Media/` under a staging name. Runs outside the actor, so playback
     /// saves and other library calls are not held up by a long copy. `progress` is called with
     /// the copied fraction, from a background thread. Cancelling the calling task stops the copy
@@ -220,12 +226,34 @@ public actor VideoLibrary {
 
     /// Adds a staged copy to the library. The catalog is written before the copy gets its final
     /// name, so an interrupted import is either completed or cleaned up at the next launch.
-    public func commitImport(_ staged: StagedImport, duration: Double) throws -> Video {
+    ///
+    /// With `replacing`, the copy takes over that video's title, import date, saved position and
+    /// last-played date: this is how a video whose copy is missing is re-imported. The old entry,
+    /// and its old copy if there is one, go in the same commit.
+    public func commitImport(_ staged: StagedImport, duration: Double, replacing replaced: UUID? = nil) throws -> Video {
         guard duration.isFinite, duration > 0, isOwnStaging(staged),
               FileManager.default.fileExists(atPath: staged.url.path) else { throw LibraryError.invalidVideo }
-        let video = Video(id: staged.id, title: staged.title, fileName: staged.fileName, duration: duration,
+        var video = Video(id: staged.id, title: staged.title, fileName: staged.fileName, duration: duration,
                           byteCount: staged.byteCount, importedAt: Date(), position: 0)
-        try commit(videos + [video])
+        var oldCopy: (file: URL, staging: URL)?
+        if let replaced {
+            guard let old = videos.first(where: { $0.id == replaced }) else { throw LibraryError.missingVideo }
+            video = Video(id: staged.id, title: old.title, fileName: staged.fileName, duration: duration,
+                          byteCount: staged.byteCount, importedAt: old.importedAt,
+                          position: old.position < duration ? old.position : 0, lastPlayedAt: old.lastPlayedAt)
+            let file = mediaURL(for: old)
+            if FileManager.default.fileExists(atPath: file.path) {
+                let staging = mediaDirectory.appendingPathComponent(Self.removingPrefix + old.id.uuidString)
+                try FileManager.default.moveItem(at: file, to: staging)
+                oldCopy = (file, staging)
+            }
+        }
+        do { try commit(videos.filter { $0.id != replaced } + [video]) }
+        catch {
+            if let oldCopy { try? FileManager.default.moveItem(at: oldCopy.staging, to: oldCopy.file) }
+            throw error
+        }
+        if let oldCopy { try? FileManager.default.removeItem(at: oldCopy.staging) }
         try? FileManager.default.moveItem(at: staged.url, to: mediaURL(for: video))
         Self.excludeFromBackup(mediaURL(for: video))
         return video

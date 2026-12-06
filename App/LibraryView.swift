@@ -5,9 +5,10 @@ import UniformTypeIdentifiers
 
 struct LibraryView: View {
     @ObservedObject var model: LibraryModel
-    @State private var selected: UUID?
     @State private var search = ""
     @State private var showImporter = false
+    /// Set while the file picker chooses a new copy for a video that is not on this device.
+    @State private var relinking: Video?
     @State private var continueOnly = false
     @State private var renaming: Video?
     @State private var removing: Video?
@@ -65,13 +66,17 @@ struct LibraryView: View {
                         if !continueOnly && search.isEmpty { importButton }
                     }
                 } else {
-                    List(selection: $selected) {
+                    List(selection: $model.selected) {
                         ForEach(visible) { video in
+                            let isMissing = model.missing.contains(video.id)
                             NavigationLink(value: video.id) {
-                                VideoRow(video: video, url: model.localURL(for: video))
+                                VideoRow(video: video, url: model.localURL(for: video), isMissing: isMissing)
                             }
                             .contextMenu {
                                 if !model.isReadOnly {
+                                    if isMissing {
+                                        Button("Re-import…", systemImage: "square.and.arrow.down") { reimport(video) }
+                                    }
                                     Button("Rename", systemImage: "pencil") { renaming = video }
                                     Button("Remove from library", systemImage: "trash", role: .destructive) { removing = video }
                                 }
@@ -81,7 +86,8 @@ struct LibraryView: View {
                                     Button("Remove", role: .destructive) { removing = video }
                                 }
                             }
-                            .accessibilityHint("Open video. More actions include rename and remove.")
+                            .accessibilityHint(isMissing ? "Not on this device. Open it to re-import or remove it."
+                                                         : "Open video. More actions include rename and remove.")
                         }
                     }
                     .listStyle(.plain)
@@ -104,9 +110,16 @@ struct LibraryView: View {
             .searchable(text: $search, prompt: "Find a video")
             .toolbar { ToolbarItem(placement: .primaryAction) { importButton } }
         } detail: {
-            if let video = model.videos.first(where: { $0.id == selected }), let url = model.localURL(for: video) {
-                PlayerScreen(video: video, url: url) { seconds in
-                    await model.saveProgress(video, seconds: seconds)
+            if let video = model.videos.first(where: { $0.id == model.selected }) {
+                Group {
+                    if model.missing.contains(video.id) {
+                        MissingVideoView(video: video, canChange: !model.isReadOnly,
+                                         reimport: { reimport(video) }, remove: { removing = video })
+                    } else if let url = model.localURL(for: video) {
+                        PlayerScreen(video: video, url: url) { seconds in
+                            await model.saveProgress(video, seconds: seconds)
+                        }
+                    }
                 }
                 .id(video.id)
                 .toolbar {
@@ -123,9 +136,11 @@ struct LibraryView: View {
             }
         }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.movie],
-                      allowsMultipleSelection: true) { result in
+                      allowsMultipleSelection: relinking == nil) { result in
             switch result {
-            case .success(let urls): model.startImport(urls)
+            case .success(let urls):
+                model.startImport(urls, replacing: relinking)
+                relinking = nil
             case .failure(let error):
                 if (error as NSError).code != NSUserCancelledError { model.problem = error.localizedDescription }
             }
@@ -150,22 +165,56 @@ struct LibraryView: View {
     }
 
     private var importButton: some View {
-        Button("Import video", systemImage: "plus") { showImporter = true }
+        Button("Import video", systemImage: "plus") {
+            relinking = nil
+            showImporter = true
+        }
             .disabled(!model.isAvailable || model.isReadOnly || model.importing != nil)
             .accessibilityIdentifier("import-video")
+    }
+
+    private func reimport(_ video: Video) {
+        relinking = video
+        showImporter = true
+    }
+}
+
+/// Shown instead of the player when Trice's copy of a video is not on this device.
+private struct MissingVideoView: View {
+    let video: Video
+    let canChange: Bool
+    let reimport: () -> Void
+    let remove: () -> Void
+
+    var body: some View {
+        ContentUnavailableView {
+            Label("Not on this device", systemImage: "exclamationmark.icloud")
+        } description: {
+            Text("Trice’s copy of “\(video.title)” isn’t on this device. Copies aren’t included in backups, "
+                 + "so this happens after restoring one. Re-import the file to keep its name and progress, or remove it.")
+        } actions: {
+            if canChange {
+                Button("Re-import…", action: reimport).buttonStyle(.borderedProminent)
+                Button("Remove from library", role: .destructive, action: remove)
+            }
+        }
+        .navigationTitle(video.title)
     }
 }
 
 private struct VideoRow: View {
     let video: Video
     let url: URL?
+    let isMissing: Bool
     @State private var thumbnail: UIImage?
 
     var body: some View {
         HStack(spacing: 14) {
             ZStack {
                 RoundedRectangle(cornerRadius: 10).fill(.indigo.opacity(0.12))
-                if let thumbnail {
+                if isMissing {
+                    Image(systemName: "exclamationmark.icloud").foregroundStyle(.orange)
+                } else if let thumbnail {
                     Image(uiImage: thumbnail).resizable().scaledToFill()
                 } else {
                     Image(systemName: "play.fill").foregroundStyle(.indigo)
@@ -174,8 +223,12 @@ private struct VideoRow: View {
             .frame(width: 96, height: 64).clipShape(RoundedRectangle(cornerRadius: 10)).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 5) {
                 Text(video.title).font(.headline).lineLimit(2)
-                Text("\(Duration.seconds(video.duration).formatted(.time(pattern: .hourMinuteSecond))) · \(ByteCountFormatter.string(fromByteCount: video.byteCount, countStyle: .file))")
-                    .font(.caption).foregroundStyle(.secondary)
+                if isMissing {
+                    Text("Not on this device. Re-import or remove it.").font(.caption).foregroundStyle(.orange)
+                } else {
+                    Text("\(Duration.seconds(video.duration).formatted(.time(pattern: .hourMinuteSecond))) · \(ByteCountFormatter.string(fromByteCount: video.byteCount, countStyle: .file))")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 if video.position > 0 {
                     ProgressView(value: video.progress).accessibilityLabel("Playback progress")
                     Text("Resume at \(Duration.seconds(video.position).formatted(.time(pattern: .hourMinuteSecond)))")
@@ -184,8 +237,8 @@ private struct VideoRow: View {
             }
         }
         .padding(.vertical, 6)
-        .task(id: video.id) {
-            guard let url else { return }
+        .task(id: isMissing ? nil : video.id) {
+            guard !isMissing, let url else { return }
             let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
             generator.appliesPreferredTrackTransform = true
             generator.maximumSize = CGSize(width: 320, height: 180)

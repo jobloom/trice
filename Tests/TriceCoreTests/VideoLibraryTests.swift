@@ -259,6 +259,49 @@ import Testing
         #expect(try !excluded(directory.appendingPathComponent("library.json")))
     }
 
+    @Test func missingCopiesAreReportedAndCanBeReimportedOrRemoved() async throws {
+        let directory = temporary.appendingPathComponent("Library")
+        let library = try VideoLibrary(directory: directory)
+        let kept = try await library.importVideo(from: source("Kept.mp4"), duration: 100)
+        let lost = try await library.importVideo(from: source("Lost.mp4"), duration: 100)
+        let gone = try await library.importVideo(from: source("Gone.mp4"), duration: 100)
+        try await library.rename(lost.id, to: "Holiday")
+        try await library.recordPlayback(lost.id, at: 40)
+        // As after restoring a backup: the catalog comes back, the copies do not.
+        try FileManager.default.removeItem(at: library.mediaURL(for: lost))
+        try FileManager.default.removeItem(at: library.mediaURL(for: gone))
+
+        let reopened = try VideoLibrary(directory: directory)
+        var missing = await reopened.missingVideoIDs()
+        #expect(missing == [lost.id, gone.id])
+        try await reopened.remove(gone.id)
+
+        let staged = try await reopened.stageImport(from: source("Holiday again.mov"))
+        let replacement = try await reopened.commitImport(staged, duration: 90, replacing: lost.id)
+        #expect(replacement.id != lost.id)
+        #expect(replacement.title == "Holiday")
+        #expect(replacement.position == 40)
+        #expect(replacement.lastPlayedAt != nil)
+        #expect(abs(replacement.importedAt.timeIntervalSince(lost.importedAt)) < 0.001)
+        missing = await reopened.missingVideoIDs()
+        #expect(missing.isEmpty)
+        var saved = await reopened.allVideos()
+        #expect(Set(saved.map(\.id)) == [kept.id, replacement.id])
+        #expect(Set(try mediaContents(directory)) == [kept.fileName, replacement.fileName])
+
+        // Replacing a video whose copy is present removes the old copy in the same commit.
+        let newer = try await reopened.stageImport(from: source("Kept v2.mp4"))
+        let swapped = try await reopened.commitImport(newer, duration: 20, replacing: kept.id)
+        saved = await reopened.allVideos()
+        #expect(Set(saved.map(\.id)) == [swapped.id, replacement.id])
+        #expect(Set(try mediaContents(directory)) == [swapped.fileName, replacement.fileName])
+
+        let orphan = try await reopened.stageImport(from: source())
+        await #expect(throws: LibraryError.missingVideo) { try await reopened.commitImport(orphan, duration: 10, replacing: UUID()) }
+        reopened.discard(orphan)
+        #expect(Set(try mediaContents(directory)) == [swapped.fileName, replacement.fileName])
+    }
+
     @Test func reopenRecoversInterruptedRemoval() async throws {
         let directory = temporary.appendingPathComponent("Library")
         let library = try VideoLibrary(directory: directory)
