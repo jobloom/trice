@@ -515,4 +515,181 @@ import Testing
         #expect(Set(try contents(library, "Downloads"))
             == [pending.uuidString.lowercased(), newer.uuidString.lowercased(), "Notes"])
     }
+
+    // MARK: The sound alone, the channel and the thumbnail
+
+    @Test func theSoundAloneIsSavedAsM4AAtItsRealLengthWithItsChannelAndArtwork() async throws {
+        let samples = try await SampleMedia.files.value
+        // YouTube's shape: the sound stream states its whole length on top of its fragments' own.
+        let shaped = temporary.appendingPathComponent("audio.m4a")
+        try samples.audio.write(to: shaped)
+        try SampleMedia.declareFullLength(of: shaped, seconds: 2)
+        let sound = try Data(contentsOf: shaped)
+        let files = [137: samples.video, 140: sound, 18: samples.movie]
+        fake.answers.value = ["101": [try FakeYouTube.answer("player-ok", files: files)]]
+        fake.media.value = files
+        fake.serveThumbnail()
+        let library = try library()
+        let music = try await library.createFolder(named: "Music", kind: .music)
+        let engine = try makeEngine(library)
+        defer { engine.shutDown() }
+
+        let video = try await engine.resolve("https://youtu.be/Fx7_q2Lr9aZ")
+        #expect(video.thumbnailURL?.absoluteString == "https://i.ytimg.com/vi/Fx7_q2Lr9aZ/maxresdefault.jpg")
+        let audio = try #require(video.audioOnly)
+        #expect(audio.label == "Audio only" && audio.codec == .aac && audio.format.itag == 140)
+        #expect(audio.bitrate == 129_500 && audio.estimatedBytes == Int64(sound.count))
+
+        let reports = Locked<[DownloadProgress]>([])
+        let saved = try await engine.downloadAudio(video, into: music.id) { progress in reports.update { $0.append(progress) } }
+        #expect(saved.fileName.hasSuffix(".m4a") && saved.isAudio)
+        #expect(saved.title == "Llamas at dawn (fixture)" && saved.sourceURL == video.sourceURL)
+        #expect(saved.channel == "Trice fixtures" && saved.folderID == music.id)
+        // Without the repair of the stated length it would last four seconds and not be added.
+        #expect(abs(saved.duration - 2) < 0.1, "\(saved.duration) s")
+        #expect(try Data(contentsOf: #require(library.artworkURL(for: saved))) == FakeYouTube.thumbnail)
+        #expect(await library.allVideos() == [saved])
+        #expect(try contents(library, "Media") == [saved.fileName])
+        #expect(try contents(library, "Downloads").isEmpty)
+        let inspection = try await MediaMuxer.inspect(library.mediaURL(for: saved))
+        #expect(inspection.hasAudio && !inspection.hasVideo && inspection.isPlayable)
+
+        // Only the sound was fetched, and the thumbnail once, without a cookie or the visitor ID.
+        let media = StubServer.shared.mediaRequests
+        #expect(media.count == segments(sound))
+        #expect(media.allSatisfy { $0.url?.query?.hasPrefix("itag=140") == true })
+        let images = StubServer.shared.imageRequests
+        #expect(images.map { $0.url?.absoluteString } == ["https://i.ytimg.com/vi/Fx7_q2Lr9aZ/maxresdefault.jpg"])
+        #expect(images.allSatisfy {
+            $0.value(forHTTPHeaderField: "Cookie") == nil && $0.value(forHTTPHeaderField: "X-Goog-Visitor-Id") == nil
+        })
+        // Nothing is combined.
+        let phases = reports.value.map(\.phase)
+        #expect(phases.first == .downloading && phases.last == .importing && !phases.contains(.combining))
+    }
+
+    /// What a download saves, its folder, its channel and its thumbnail are part of its record, so
+    /// a sound-only download stopped before a relaunch still lands as sound, in its folder.
+    @Test func aSoundOnlyDownloadResumesAfterARelaunchAsSoundInItsFolder() async throws {
+        let samples = try await SampleMedia.files.value
+        try serveOK(samples)
+        fake.serveThumbnail()
+        var library = try library()
+        let music = try await library.createFolder(named: "Music", kind: .music)
+        var engine = try makeEngine(library, retries: [])
+        let video = try await engine.resolve("https://youtu.be/Fx7_q2Lr9aZ")
+        let cut = 2 * segmentSize
+        fake.rule.value = { itag, range, _ in
+            itag == 140 && (range?.lowerBound ?? 0) >= cut ? StubServer.Reply(failure: .networkConnectionLost) : nil
+        }
+        await #expect(throws: DownloadError.network(code: URLError.Code.networkConnectionLost.rawValue)) {
+            try await engine.downloadAudio(video, into: music.id)
+        }
+        engine.shutDown()
+        let folder = try #require(try FileManager.default.contentsOfDirectory(at: engine.directory,
+                                                                              includingPropertiesForKeys: nil).first)
+        let record = try #require(try JSONSerialization.jsonObject(
+            with: Data(contentsOf: folder.appendingPathComponent("job.json"))) as? [String: Any])
+        #expect(record["version"] as? Int == 2 && record["kind"] as? String == "audio")
+        #expect(record["channel"] as? String == "Trice fixtures")
+        #expect(record["thumbnailURL"] as? String == "https://i.ytimg.com/vi/Fx7_q2Lr9aZ/maxresdefault.jpg")
+        #expect(try Data(contentsOf: folder.appendingPathComponent("thumbnail.jpg")) == FakeYouTube.thumbnail)
+
+        // A relaunch: a new library and engine on the same folders. The thumbnail fetched before
+        // is used, so it isn't asked for again.
+        library = try self.library()
+        engine = try makeEngine(library, retries: [])
+        defer { engine.shutDown() }
+        let stopped = try #require(await engine.interruptedDownloads().first)
+        #expect(stopped.isAudioOnly && stopped.folderID == music.id && stopped.qualityLabel == "Audio only")
+        #expect(stopped.receivedBytes == cut && stopped.totalBytes == Int64(samples.audio.count))
+        fake.rule.value = nil
+        let saved = try await engine.resume(stopped)
+        #expect(saved.fileName.hasSuffix(".m4a") && saved.folderID == music.id && saved.channel == "Trice fixtures")
+        #expect(library.artworkURL(for: saved) != nil)
+        #expect(await library.allVideos() == [saved])
+        #expect(try contents(library, "Downloads").isEmpty)
+        #expect(StubServer.shared.mediaRequests.allSatisfy { $0.url?.query?.hasPrefix("itag=140") == true })
+        #expect(StubServer.shared.imageRequests.count == 1)
+    }
+
+    @Test func aThumbnailThatCantBeFetchedNeverFailsADownload() async throws {
+        let samples = try await SampleMedia.files.value
+        try serveOK(samples)
+        let library = try library()
+        let engine = try makeEngine(library)
+        defer { engine.shutDown() }
+        let video = try await engine.resolve("https://youtu.be/Fx7_q2Lr9aZ")
+        let quality = try #require(video.qualities.first)
+
+        // Fetched, the thumbnail becomes a video's artwork too, next to its channel.
+        fake.serveThumbnail()
+        let withArtwork = try await engine.download(video, quality: quality)
+        #expect(withArtwork.channel == "Trice fixtures" && !withArtwork.isAudio)
+        #expect(try Data(contentsOf: #require(library.artworkURL(for: withArtwork))) == FakeYouTube.thumbnail)
+
+        // Not found, cut off, not a JPEG or too large: the video arrives without artwork.
+        let failures: [StubServer.Reply] = [
+            StubServer.Reply(status: 404),
+            StubServer.Reply(failure: .cannotFindHost),
+            StubServer.Reply(headers: ["Content-Type": "image/webp"], body: Data("RIFF\u{0}\u{0}\u{0}\u{0}WEBPVP8 ".utf8)),
+            StubServer.Reply(body: FakeYouTube.thumbnail + Data(count: VideoLibrary.maximumArtworkBytes)),
+        ]
+        for failure in failures {
+            fake.images.value["/vi/Fx7_q2Lr9aZ/maxresdefault.jpg"] = failure
+            let saved = try await engine.download(video, quality: quality)
+            #expect(library.artworkURL(for: saved) == nil && saved.channel == "Trice fixtures")
+        }
+        #expect(await library.allVideos().count == 1 + failures.count)
+        #expect(try contents(library, "Downloads").isEmpty)
+        #expect(StubServer.shared.imageRequests.count == 1 + failures.count)
+    }
+
+    @Test func anAnswerWithoutAACOffersNoSoundOnlyChoice() async throws {
+        let samples = try await SampleMedia.files.value
+        // Besides the single-file stream, the only sound is Opus in WebM, which AVFoundation can't read.
+        try serveOK(samples) { object in
+            var streaming = object["streamingData"] as? [String: Any] ?? [:]
+            streaming["adaptiveFormats"] = (streaming["adaptiveFormats"] as? [[String: Any]] ?? []).filter {
+                ($0["mimeType"] as? String)?.hasPrefix("audio/mp4") != true
+            }
+            object["streamingData"] = streaming
+        }
+        let library = try library()
+        let engine = try makeEngine(library)
+        defer { engine.shutDown() }
+        let video = try await engine.resolve("https://youtu.be/Fx7_q2Lr9aZ")
+        #expect(video.audioOnly == nil && video.qualities.map(\.id) == ["v18"])
+        await #expect(throws: DownloadError.audioOnlyUnavailable) { try await engine.downloadAudio(video) }
+        #expect(DownloadError.audioOnlyUnavailable.errorDescription
+            == "YouTube doesn't offer this video's sound on its own as AAC, so Trice can't save it as audio only. "
+                + "Download the video instead.")
+        #expect(StubServer.shared.mediaRequests.isEmpty && StubServer.shared.imageRequests.isEmpty)
+        #expect(try contents(library, "Downloads").isEmpty)
+    }
+
+    /// A download stopped by an older Trice, whose record is version 1, still resumes as a video.
+    @Test func aRecordFromBeforeSoundOnlyDownloadsStillResumesAsAVideo() async throws {
+        let samples = try await SampleMedia.files.value
+        try serveOK(samples)
+        let library = try library()
+        let engine = try makeEngine(library)
+        defer { engine.shutDown() }
+        let id = UUID()
+        let folder = engine.directory.appendingPathComponent(id.uuidString.lowercased())
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        // As version 1 wrote it: keys sorted, dates in ISO 8601, and no kind, channel or thumbnail.
+        let record = """
+            {"client":"VISIONOS","createdAt":"2026-12-06T15:21:00Z","id":"\(id.uuidString)","qualityLabel":"360p",\
+            "statedDuration":2,"streams":[{"contentLength":\(samples.movie.count),"itag":18,"role":"single"}],\
+            "title":"Llamas at dawn (fixture)","version":1,"videoID":"Fx7_q2Lr9aZ"}
+            """
+        try Data(record.utf8).write(to: folder.appendingPathComponent("job.json"))
+        let stopped = try #require(await engine.interruptedDownloads().first)
+        #expect(!stopped.isAudioOnly && stopped.qualityLabel == "360p" && stopped.folderID == nil)
+        let saved = try await engine.resume(stopped)
+        #expect(!saved.isAudio && saved.fileName.hasSuffix(".mp4") && saved.channel == nil)
+        #expect(abs(saved.duration - 2) < 0.1)
+        #expect(library.artworkURL(for: saved) == nil && StubServer.shared.imageRequests.isEmpty)
+    }
 }

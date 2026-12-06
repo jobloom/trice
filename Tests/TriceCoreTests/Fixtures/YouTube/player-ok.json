@@ -767,9 +767,34 @@
   "thumbnail": {
    "thumbnails": [
     {
+     "url": "https://i.ytimg.com/vi/Fx7_q2Lr9aZ/default.jpg",
+     "width": 120,
+     "height": 90
+    },
+    {
+     "url": "https://i.ytimg.com/vi/Fx7_q2Lr9aZ/mqdefault.jpg",
+     "width": 320,
+     "height": 180
+    },
+    {
      "url": "https://i.ytimg.com/vi/Fx7_q2Lr9aZ/hqdefault.jpg",
      "width": 480,
      "height": 360
+    },
+    {
+     "url": "https://i.ytimg.com/vi/Fx7_q2Lr9aZ/sddefault.jpg",
+     "width": 640,
+     "height": 480
+    },
+    {
+     "url": "https://i.ytimg.com/vi_webp/Fx7_q2Lr9aZ/maxresdefault.webp",
+     "width": 1280,
+     "height": 720
+    },
+    {
+     "url": "https://i.ytimg.com/vi/Fx7_q2Lr9aZ/maxresdefault.jpg",
+     "width": 1280,
+     "height": 720
     }
    ]
   },

@@ -211,6 +211,55 @@ import Testing
         #expect(answer.availableAt == received.addingTimeInterval(20))
     }
 
+    @Test func theThumbnailIsTheLargestJPEGOnYouTubesImageHosts() throws {
+        // The fixture lists five sizes and a WebP copy of the largest: the largest JPEG is taken.
+        let answer = try Fixture.answer("player-ok", videoID: Fixture.okVideo)
+        #expect(answer.thumbnail?.absoluteString == "https://i.ytimg.com/vi/Fx7_q2Lr9aZ/maxresdefault.jpg")
+        func thumbnail(_ entries: [[String: Any]]) throws -> URL? {
+            var object = try Fixture.object("player-ok")
+            var details = try #require(object["videoDetails"] as? [String: Any])
+            details["thumbnail"] = ["thumbnails": entries]
+            object["videoDetails"] = details
+            let data = try JSONSerialization.data(withJSONObject: object)
+            guard case let .playable(answer) = PlayerAnswer.read(data, videoID: Fixture.okVideo, client: .visionOS,
+                                                                 receivedAt: Date()) else {
+                Issue.record("not playable")
+                return nil
+            }
+            return answer.thumbnail
+        }
+        // Wider than 1280, on another host, over HTTP or not a JPEG: left out.
+        let mixed: [[String: Any]] = [
+            ["url": "https://i.ytimg.com/vi/Fx7_q2Lr9aZ/hqdefault.jpg?sqp=-oaymwEc&rs=AOn4CLC", "width": 480, "height": 360],
+            ["url": "https://i.ytimg.com/vi/Fx7_q2Lr9aZ/large.jpg", "width": 1920, "height": 1080],
+            ["url": "https://images.example.com/vi/Fx7_q2Lr9aZ/sddefault.jpg", "width": 640, "height": 480],
+            ["url": "https://i.ytimg.com.example.com/vi/Fx7_q2Lr9aZ/sddefault.jpg", "width": 640, "height": 480],
+            ["url": "http://i.ytimg.com/vi/Fx7_q2Lr9aZ/sddefault.jpg", "width": 640, "height": 480],
+            ["url": "https://i.ytimg.com/vi_webp/Fx7_q2Lr9aZ/sddefault.webp", "width": 640, "height": 480],
+        ]
+        #expect(try thumbnail(mixed)?.absoluteString
+            == "https://i.ytimg.com/vi/Fx7_q2Lr9aZ/hqdefault.jpg?sqp=-oaymwEc&rs=AOn4CLC")
+        // Only wider ones: the narrowest of them.
+        #expect(try thumbnail([["url": "https://i.ytimg.com/vi/Fx7_q2Lr9aZ/a.jpg", "width": 2560],
+                               ["url": "https://yt3.ggpht.com/b.jpg", "width": 1920]])?.host == "yt3.ggpht.com")
+        #expect(try thumbnail([]) == nil)
+        #expect(try thumbnail([["url": "https://example.com/a.jpg", "width": 640]]) == nil)
+        #expect(try Fixture.answer("player-kids-producer", videoID: Fixture.kidsVideo, client: .iOSProducer).thumbnail?
+            .lastPathComponent == "hqdefault.jpg")
+    }
+
+    @Test func thumbnailsComeOnlyFromYouTubesImageHostsOverHTTPS() throws {
+        for address in ["https://i.ytimg.com/vi/x/hqdefault.jpg", "https://i9.ytimg.com/vi/x/hqdefault.jpg",
+                        "https://yt3.ggpht.com/a.jpg", "https://ytimg.com/a.jpg", "HTTPS://I.YTIMG.COM/a.jpg"] {
+            #expect(PlayerAnswer.isThumbnailAddress(try #require(URL(string: address))), "\(address)")
+        }
+        for address in ["http://i.ytimg.com/vi/x/hqdefault.jpg", "https://i.ytimg.com.example.com/a.jpg",
+                        "https://notytimg.com/a.jpg", "https://user:secret@i.ytimg.com/a.jpg", "file:///i.ytimg.com/a.jpg",
+                        "https://example.com/i.ytimg.com/a.jpg", "https://i.ytimg.com@example.com/a.jpg"] {
+            #expect(!PlayerAnswer.isThumbnailAddress(try #require(URL(string: address))), "\(address)")
+        }
+    }
+
     @Test func visitorIDsAreReadOnlyWhenPlausible() throws {
         // The real bot-check answer issues one, as YouTube does for a request without it.
         #expect(PlayerAnswer.visitorData(in: try Fixture.data("player-bot-check")) == "FIXTURE_VISITOR")

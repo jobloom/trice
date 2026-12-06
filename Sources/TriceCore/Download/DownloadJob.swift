@@ -1,10 +1,20 @@
 import Foundation
 
-/// What a download needs to continue after Trice quits: the video, the chosen streams and their
-/// sizes. Stored as `job.json` in the download's folder; the streams' addresses are not stored,
-/// as they expire, and are asked for again when a download resumes.
+/// What a download needs to continue after Trice quits: the video, what is saved of it, the chosen
+/// streams and their sizes, and the channel and thumbnail. Stored as `job.json` in the download's
+/// folder; the streams' addresses are not stored, as they expire, and are asked for again when a
+/// download resumes.
 struct DownloadJob: Codable, Sendable, Equatable {
-    static let currentVersion = 1
+    /// 1: video downloads. 2: sound-only downloads, and the channel and thumbnail of every
+    /// download. An older Trice leaves a newer record alone.
+    static let currentVersion = 2
+    /// The thumbnail, once fetched, in the download's folder.
+    static let thumbnailFileName = "thumbnail.jpg"
+
+    /// What the download saves: a video, or its sound on its own as an M4A file.
+    enum Kind: String, Codable, Sendable {
+        case video, audio
+    }
 
     struct Stream: Codable, Sendable, Hashable {
         let role: StreamRole
@@ -32,8 +42,36 @@ struct DownloadJob: Codable, Sendable, Equatable {
     /// The library folder the video goes into; nil for Unfiled. Kept with the job, so a download
     /// that resumes after Trice was relaunched still lands there.
     var folderID: UUID? = nil
+    var kind = Kind.video
+    /// The channel's name, which the library keeps as the item's channel.
+    var channel: String? = nil
+    /// The thumbnail to fetch into `thumbnail.jpg`, which becomes the item's artwork. Nil when
+    /// YouTube's answer had none.
+    var thumbnailURL: URL? = nil
 
     var totalBytes: Int64 { streams.reduce(0) { $0 + $1.contentLength } }
+}
+
+extension DownloadJob {
+    /// Reads version 1 records too, which have no kind, channel or thumbnail: they are video
+    /// downloads.
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decode(Int.self, forKey: .version)
+        id = try container.decode(UUID.self, forKey: .id)
+        videoID = try container.decode(String.self, forKey: .videoID)
+        title = try container.decode(String.self, forKey: .title)
+        client = try container.decode(String.self, forKey: .client)
+        qualityLabel = try container.decode(String.self, forKey: .qualityLabel)
+        createdAt = try container.decode(Date.self, forKey: .createdAt)
+        streams = try container.decode([Stream].self, forKey: .streams)
+        stagedID = try container.decodeIfPresent(UUID.self, forKey: .stagedID)
+        statedDuration = try container.decodeIfPresent(Double.self, forKey: .statedDuration)
+        folderID = try container.decodeIfPresent(UUID.self, forKey: .folderID)
+        kind = try container.decodeIfPresent(Kind.self, forKey: .kind) ?? .video
+        channel = try container.decodeIfPresent(String.self, forKey: .channel)
+        thumbnailURL = try container.decodeIfPresent(URL.self, forKey: .thumbnailURL)
+    }
 }
 
 /// Collects byte counts from segment tasks and reports them at most once per half percent.

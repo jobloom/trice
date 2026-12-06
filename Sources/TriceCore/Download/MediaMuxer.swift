@@ -7,6 +7,7 @@ enum MediaMuxer {
     struct Inspection: Sendable {
         let duration: Double
         let hasVideo: Bool
+        let hasAudio: Bool
         let isPlayable: Bool
     }
 
@@ -85,13 +86,15 @@ enum MediaMuxer {
         return Combined(file: output, notes: notes)
     }
 
-    /// Length, presence of a picture and playability on this device, read from the file itself.
+    /// Length, presence of a picture and of sound, and playability on this device, read from the
+    /// file itself.
     static func inspect(_ url: URL) async throws -> Inspection {
         let asset = AVURLAsset(url: url)
         let (duration, playable) = try await asset.load(.duration, .isPlayable)
         let hasVideo = try await !asset.loadTracks(withMediaType: .video).isEmpty
+        let hasAudio = try await !asset.loadTracks(withMediaType: .audio).isEmpty
         return Inspection(duration: duration.seconds.isFinite ? duration.seconds : 0, hasVideo: hasVideo,
-                          isPlayable: playable)
+                          hasAudio: hasAudio, isPlayable: playable)
     }
 
     private static func run(_ export: AVAssetExportSession, to url: URL, as fileType: AVFileType) async throws {

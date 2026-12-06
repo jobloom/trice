@@ -96,6 +96,8 @@ struct PlayerAnswer: Sendable {
     let author: String?
     let duration: Double
     let formats: [MediaFormat]
+    /// The video's largest JPEG thumbnail on YouTube's image hosts, up to 1280 pixels wide.
+    let thumbnail: URL?
     let client: InnerTubeClient
     /// YouTube serves the streams only once the length of any preroll ad has passed.
     let availableAt: Date
@@ -207,7 +209,8 @@ extension PlayerAnswer {
         let expiresIn = streaming["expiresInSeconds"]?.double ?? 21_540
         return .playable(PlayerAnswer(
             videoID: videoID, title: title.flatMap { $0.isEmpty ? nil : $0 } ?? "YouTube video",
-            author: details?["author"]?.string, duration: duration, formats: formats, client: client,
+            author: details?["author"]?.string, duration: duration, formats: formats,
+            thumbnail: thumbnail(in: details), client: client,
             availableAt: receivedAt.addingTimeInterval(prerollSeconds(json)),
             expiresAt: receivedAt.addingTimeInterval(expiresIn)))
     }
@@ -220,6 +223,30 @@ extension PlayerAnswer {
         "the following content is not available on this app",
         "watch this content on the latest version of youtube",
     ]
+
+    /// Thumbnails up to this width are taken. YouTube's largest, `maxresdefault.jpg`, is 1280 wide.
+    static let maximumThumbnailWidth = 1280
+
+    /// The thumbnail a download keeps as the item's artwork. Of the JPEGs on YouTube's image hosts
+    /// in `videoDetails.thumbnail.thumbnails`, the widest up to `maximumThumbnailWidth` (as the
+    /// answer states it), else the narrowest. Nil when there is none.
+    static func thumbnail(in details: JSONValue?) -> URL? {
+        let candidates = (details?["thumbnail"]?["thumbnails"]?.array ?? []).compactMap { entry -> (url: URL, width: Int)? in
+            guard let address = entry["url"]?.string, let url = URL(string: address), isThumbnailAddress(url),
+                  ["jpg", "jpeg"].contains(url.pathExtension.lowercased()) else { return nil }
+            return (url, entry["width"]?.int ?? 0)
+        }
+        let fitting = candidates.filter { $0.width <= maximumThumbnailWidth }
+        return (fitting.max { $0.width < $1.width } ?? candidates.min { $0.width < $1.width })?.url
+    }
+
+    /// Whether `url` is on YouTube's image hosts (`ytimg.com`, `ggpht.com`) and goes over HTTPS.
+    /// Thumbnails are taken from nowhere else.
+    static func isThumbnailAddress(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "https", url.user == nil, url.password == nil,
+              let host = url.host?.lowercased() else { return false }
+        return ["ytimg.com", "ggpht.com"].contains { host == $0 || host.hasSuffix("." + $0) }
+    }
 
     /// The anonymous visitor ID YouTube issues in an answer's `responseContext.visitorData`, as it
     /// does with its bot check for a request that had none. Only a plausible ID is taken: URL-safe

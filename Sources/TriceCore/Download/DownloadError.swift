@@ -17,6 +17,8 @@ public enum DownloadError: LocalizedError, Equatable, Sendable {
     case botCheck
     case rateLimited
     case noPlayableFormat
+    /// YouTube offers no AAC stream of the video's sound on its own (`YouTubeVideo.audioOnly` is nil).
+    case audioOnlyUnavailable
     case network(code: Int)
     case notEnoughSpace(needed: Int64, available: Int64)
     case couldNotCombine(detail: String)
@@ -61,6 +63,9 @@ public enum DownloadError: LocalizedError, Equatable, Sendable {
             "YouTube is receiving too many requests from this network. Try again later."
         case .noPlayableFormat:
             "YouTube doesn't offer this video in a format this device can play."
+        case .audioOnlyUnavailable:
+            "YouTube doesn't offer this video's sound on its own as AAC, so Trice can't save it as audio only. "
+                + "Download the video instead."
         case .network:
             "The connection to YouTube failed. Check your network and try again; the download continues "
                 + "where it stopped."
