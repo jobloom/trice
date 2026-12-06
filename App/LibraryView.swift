@@ -76,9 +76,18 @@ struct LibraryView: View {
                     }
                     .listStyle(.plain)
                 }
-                if let name = model.importingName {
-                    HStack { ProgressView(); Text("Importing \(name)").font(.footnote).lineLimit(2); Spacer() }
-                        .padding().background(.bar)
+                if let status = model.importing {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(status.count > 1 ? "Importing \(status.index) of \(status.count): \(status.name)"
+                                                  : "Importing \(status.name)")
+                                .font(.footnote).lineLimit(2)
+                            Spacer()
+                            Button("Cancel") { model.cancelImport() }.font(.footnote)
+                        }
+                        ProgressView(value: status.fraction).accessibilityLabel("Import progress")
+                    }
+                    .padding().background(.bar)
                 }
             }
             .navigationTitle("Trice")
@@ -104,7 +113,7 @@ struct LibraryView: View {
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.movie],
                       allowsMultipleSelection: true) { result in
             switch result {
-            case .success(let urls): Task { await model.importFiles(urls) }
+            case .success(let urls): model.startImport(urls)
             case .failure(let error):
                 if (error as NSError).code != NSUserCancelledError { model.problem = error.localizedDescription }
             }
@@ -130,7 +139,7 @@ struct LibraryView: View {
 
     private var importButton: some View {
         Button("Import video", systemImage: "plus") { showImporter = true }
-            .disabled(!model.isAvailable || model.importingName != nil)
+            .disabled(!model.isAvailable || model.importing != nil)
             .accessibilityIdentifier("import-video")
     }
 }
