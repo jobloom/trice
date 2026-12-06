@@ -37,10 +37,8 @@ import Testing
         StubServer.shared.install(fake.handle)
     }
 
-    deinit {
-        StubServer.shared.reset()
-        try? FileManager.default.removeItem(at: temporary)
-    }
+    // The stub is not reset here: a test instance may be released after the next test installed its handler.
+    deinit { try? FileManager.default.removeItem(at: temporary) }
 
     private func makeEngine(_ library: VideoLibrary, retries: [TimeInterval] = [0, 0], av1: Bool = false) throws -> DownloadEngine {
         var options = DownloadEngine.Options()

@@ -34,11 +34,6 @@ final class StubServer: @unchecked Sendable {
         self.handler.value = handler
     }
 
-    func reset() {
-        handler.value = nil
-        requests.value = []
-    }
-
     var log: [URLRequest] { requests.value }
     var playerRequests: [URLRequest] { log.filter { $0.url?.path == "/youtubei/v1/player" } }
     var mediaRequests: [URLRequest] { log.filter { $0.url?.path == "/videoplayback" } }
