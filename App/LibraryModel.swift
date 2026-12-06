@@ -11,7 +11,6 @@ final class LibraryModel: ObservableObject {
     @Published var problem: String?
     @Published var isAvailable = false
     private var library: VideoLibrary?
-    private var directory: URL?
     private let suppliedDirectory: URL?
 
     init(directory: URL? = nil) { suppliedDirectory = directory }
@@ -29,15 +28,12 @@ final class LibraryModel: ObservableObject {
                 folder = support.appendingPathComponent("Trice", isDirectory: true)
             }
             library = try VideoLibrary(directory: folder)
-            directory = folder
             await refresh()
             isAvailable = true
         } catch { problem = error.localizedDescription }
     }
 
-    func localURL(for video: Video) -> URL? {
-        directory?.appendingPathComponent("Media", isDirectory: true).appendingPathComponent(video.fileName)
-    }
+    func localURL(for video: Video) -> URL? { library?.mediaURL(for: video) }
 
     func importFiles(_ urls: [URL]) async {
         guard let library, importingName == nil else { return }
@@ -47,13 +43,14 @@ final class LibraryModel: ObservableObject {
             let access = url.startAccessingSecurityScopedResource()
             defer { if access { url.stopAccessingSecurityScopedResource() } }
             do {
-                let asset = AVURLAsset(url: url)
-                guard try await asset.load(.isPlayable),
-                      !(try await asset.loadTracks(withMediaType: .video)).isEmpty else {
-                    throw LibraryError.invalidVideo
+                let staged = try await library.stageImport(from: url)
+                do {
+                    let duration = try await Self.playableDuration(of: staged.url)
+                    _ = try await library.commitImport(staged, duration: duration)
+                } catch {
+                    library.discard(staged)
+                    throw error
                 }
-                let duration = try await asset.load(.duration).seconds
-                _ = try await library.importVideo(from: url, duration: duration)
                 await refresh()
             } catch {
                 failures.append("\(url.lastPathComponent): \(error.localizedDescription)")
@@ -83,4 +80,20 @@ final class LibraryModel: ObservableObject {
     }
 
     private func refresh() async { videos = await library?.allVideos() ?? [] }
+
+    /// Checks the library's own copy, which is complete and local, rather than the picked file.
+    private static func playableDuration(of url: URL) async throws -> Double {
+        let asset = AVURLAsset(url: url)
+        do {
+            guard try await asset.load(.isPlayable),
+                  !(try await asset.loadTracks(withMediaType: .video)).isEmpty else { throw LibraryError.invalidVideo }
+            let seconds = try await asset.load(.duration).seconds
+            guard seconds.isFinite, seconds > 0 else { throw LibraryError.invalidVideo }
+            return seconds
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            throw LibraryError.invalidVideo
+        }
+    }
 }
