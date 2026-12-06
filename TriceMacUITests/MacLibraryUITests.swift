@@ -29,6 +29,38 @@ final class MacLibraryUITests: XCTestCase {
         XCTAssertTrue(add.isEnabled)
     }
 
+    /// Paste a link, pick a quality, watch the progress and find the video in the sidebar. The app
+    /// talks to its stand-in YouTube (debug builds only), never to the real site.
+    func testDownloadFromYouTubeIntoTheLibrary() {
+        let app = XCUIApplication()
+        app.launchEnvironment["TRICE_UI_TEST_LIBRARY"] = "1"
+        app.launchEnvironment["TRICE_UI_TEST_YOUTUBE"] = "1"
+        app.launch()
+
+        XCTAssertTrue(app.staticTexts["Make room for your favorites"].waitForExistence(timeout: 20))
+        let download = app.buttons.matching(identifier: "download-video").firstMatch
+        XCTAssertTrue(download.waitForExistence(timeout: 10))
+        download.click()
+        XCTAssertTrue(app.staticTexts["YouTube downloads are for personal use"].waitForExistence(timeout: 10))
+        app.buttons["accept-notice"].click()
+
+        let link = app.textFields["youtube-link"]
+        XCTAssertTrue(link.waitForExistence(timeout: 10))
+        link.click()
+        link.typeText("https://youtu.be/UiTestVideo")
+        app.buttons["find-video"].click()
+        let quality = app.buttons["quality-360p"]
+        XCTAssertTrue(quality.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["quality-720p"].exists)
+        quality.click()
+        app.buttons["start-download"].click()
+
+        let progress = app.descendants(matching: .any)["download-progress"]
+        XCTAssertTrue(progress.waitForExistence(timeout: 10), "the download's progress shows")
+        XCTAssertTrue(app.staticTexts["Sunrise over the bay"].waitForExistence(timeout: 60), "the video is in the library")
+        XCTAssertTrue(progress.waitForNonExistence(timeout: 30))
+    }
+
     /// The Open panel shows as a sheet on the window; Escape cancels it.
     private func assertImporterOpensAndCancels(in app: XCUIApplication,
                                                file: StaticString = #filePath, line: UInt = #line) {
