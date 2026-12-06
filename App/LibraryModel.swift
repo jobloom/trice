@@ -84,8 +84,8 @@ final class LibraryModel: ObservableObject {
             let access = url.startAccessingSecurityScopedResource()
             defer { if access { url.stopAccessingSecurityScopedResource() } }
             do {
-                let staged = try await library.stageImport(from: url) { fraction in
-                    Task { @MainActor [weak self] in
+                let staged = try await library.stageImport(from: url) { [weak self] fraction in
+                    Task { @MainActor in
                         guard let self, self.importing?.index == index else { return }
                         self.importing?.fraction = fraction
                     }
