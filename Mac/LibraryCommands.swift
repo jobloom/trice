@@ -25,6 +25,10 @@ extension FocusedValues {
 /// is playing, next to the standard App, Edit, View, Window and Help menus. ⌘←, ⌘→ and ⌘⌫ are
 /// text-editing keys too; `TextEditingKeys` keeps them with a text field that is being edited.
 struct LibraryCommands: Commands {
+    /// The Delete key sends U+007F. SwiftUI's `.delete` is U+0008, which the menu bar shows as ⌫
+    /// but never matches to the key, so ⌘⌫ would do nothing.
+    static let deleteKey = KeyEquivalent("\u{7F}")
+
     @ObservedObject var model: LibraryModel
     @FocusedValue(\.libraryActions) private var actions
 
@@ -42,7 +46,7 @@ struct LibraryCommands: Commands {
                 .disabled(actions?.reimportSelected == nil)
             Divider()
             Button("Remove from Library…") { actions?.removeSelected?() }
-                .keyboardShortcut(.delete)
+                .keyboardShortcut(Self.deleteKey)
                 .disabled(actions?.removeSelected == nil)
         }
         CommandMenu("Controls") {

@@ -820,12 +820,19 @@
 			path = SandboxTests.swift;
 			sourceTree = "<group>";
 		};
+		F6D379C42912A77BEDC959A8 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = MenuBarTests.swift;
+			sourceTree = "<group>";
+		};
 		B548732C30BC7C60C106ECFD = {
 			isa = PBXGroup;
 			children = (
 				3544FB574F33DCBD99EF0503,
 				6740B14ED3068BF97C25C6CA,
 				882B8181A43093CE32F431DC,
+				F6D379C42912A77BEDC959A8,
 			);
 			path = TriceMacTests;
 			sourceTree = "<group>";
@@ -849,6 +856,10 @@
 			isa = PBXBuildFile;
 			fileRef = 882B8181A43093CE32F431DC;
 		};
+		5A914BED184E73AB4BFD62BE = {
+			isa = PBXBuildFile;
+			fileRef = F6D379C42912A77BEDC959A8;
+		};
 		078F8F68FE684BAD37BC1444 = {
 			isa = PBXBuildFile;
 			fileRef = 17B479929624884183D2346D;
@@ -864,6 +875,7 @@
 				EB10FE200D8723642A786461,
 				42DEC2EE23D4C1C112D78394,
 				5978EEFCF366909BC795B692,
+				5A914BED184E73AB4BFD62BE,
 				078F8F68FE684BAD37BC1444,
 				6C9F3B3EA89DDCAB877C8FDF,
 			);
