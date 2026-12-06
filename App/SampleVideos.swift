@@ -1,4 +1,5 @@
 #if DEBUG
+import AVFoundation
 import CoreGraphics
 import CoreText
 import Foundation
@@ -26,10 +27,17 @@ extension LibraryModel {
             // The newest import is listed first, so the first sample is imported last.
             for sample in SampleVideo.all.reversed() {
                 let file = folder.appendingPathComponent(sample.title + ".mp4")
-                // One frame every four seconds keeps a several-minute video quick to make.
-                try await makeTestMovie(at: file, width: 1280, height: 720, seconds: sample.seconds,
-                                        framesPerSecond: 0.25) { context, time in
-                    sample.draw(in: context, at: time)
+                // A busy simulator now and then writes a first frame with a band of garbage across
+                // it, which the video's row shows as its thumbnail. Such a movie is written again.
+                for attempt in 1...3 {
+                    try? FileManager.default.removeItem(at: file)
+                    // One frame every four seconds keeps a several-minute video quick to make.
+                    try await makeTestMovie(at: file, width: 1280, height: 720, seconds: sample.seconds,
+                                            framesPerSecond: 0.25) { context, time in
+                        sample.draw(in: context, at: time)
+                    }
+                    if attempt == 3 { break }
+                    if await sample.hasCleanFirstFrame(file) { break }
                 }
                 files.append(file)
             }
@@ -201,6 +209,43 @@ private struct SampleVideo: Sendable {
             return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
         }
         return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+    }
+
+    /// Whether the first frame of the movie at `url` shows what `draw` paints: in small copies of
+    /// both, no row differs much. Garbage from the encoder fills whole rows.
+    func hasCleanFirstFrame(_ url: URL) async -> Bool {
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        let (width, height) = (64, 36)
+        let small = CGRect(x: 0, y: 0, width: width, height: height)
+        guard let frame = try? await generator.image(at: .zero).image,
+              let picture = Self.bitmap(width: frame.width, height: frame.height, { draw(in: $0, at: 0) })?.makeImage(),
+              let shown = Self.bitmap(width: width, height: height, { $0.draw(frame, in: small) }),
+              let drawn = Self.bitmap(width: width, height: height, { $0.draw(picture, in: small) }),
+              let shownBytes = shown.data?.assumingMemoryBound(to: UInt8.self),
+              let drawnBytes = drawn.data?.assumingMemoryBound(to: UInt8.self) else { return false }
+        for row in 0..<height {
+            var difference = 0
+            for column in 0..<width {
+                for channel in 0..<3 {
+                    difference += abs(Int(shownBytes[row * shown.bytesPerRow + column * 4 + channel])
+                                      - Int(drawnBytes[row * drawn.bytesPerRow + column * 4 + channel]))
+                }
+            }
+            if difference / (width * 3) > 40 { return false }
+        }
+        return true
+    }
+
+    private static func bitmap(width: Int, height: Int, _ paint: (CGContext) -> Void) -> CGContext? {
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        context.interpolationQuality = .medium
+        paint(context)
+        return context
     }
 
     private static func color(_ rgb: UInt32, alpha: Double = 1) -> CGColor {
