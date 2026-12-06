@@ -36,9 +36,16 @@ public enum LibraryScope: Hashable, Sendable {
         })
     }
 
-    /// How a list starts out sorted until it is changed: newest first, and Continue Watching by
-    /// what was played last.
-    public var defaultOrder: ItemOrder { self == .continueWatching ? .lastPlayed : .dateAdded }
+    /// How a list is sorted until its order is changed. A Video folder goes by title, so a series
+    /// plays 1, 2, 3; a Music folder keeps the order its items were added; Continue Watching starts
+    /// with what was played last; All and Unfiled show the newest first.
+    public func defaultOrder(among folders: [Folder]) -> ItemOrder {
+        switch self {
+        case .all, .unfiled: .newestFirst
+        case .continueWatching: .lastPlayed
+        case let .folder(id): folders.first { $0.id == id }?.kind == .music ? .oldestFirst : .title
+        }
+    }
 
     /// A stable text form, for remembering the scope a window shows and each list's order.
     public var key: String {
@@ -64,21 +71,25 @@ public enum LibraryScope: Hashable, Sendable {
 
 /// How a list is sorted. Ties keep a fixed order, so a list never shuffles between refreshes.
 public enum ItemOrder: String, CaseIterable, Sendable {
-    /// Newest first.
-    case dateAdded
-    /// A to Z, as Finder sorts names.
+    /// A to Z, with numbers in numeric order ("Part 2" before "Part 10"), as Finder sorts names.
     case title
+    /// The order the items were added, oldest first.
+    case oldestFirst
+    /// The newest first.
+    case newestFirst
     /// Most recently played first; items never played follow, newest first.
     case lastPlayed
 
     public func sorted(_ videos: [Video]) -> [Video] {
         videos.sorted { lhs, rhs in
             switch self {
-            case .dateAdded:
-                break
             case .title:
                 let order = lhs.title.localizedStandardCompare(rhs.title)
                 if order != .orderedSame { return order == .orderedAscending }
+            case .oldestFirst:
+                if lhs.importedAt != rhs.importedAt { return lhs.importedAt < rhs.importedAt }
+            case .newestFirst:
+                break
             case .lastPlayed:
                 if lhs.lastPlayedAt != rhs.lastPlayedAt {
                     return (lhs.lastPlayedAt ?? .distantPast) > (rhs.lastPlayedAt ?? .distantPast)
@@ -89,9 +100,10 @@ public enum ItemOrder: String, CaseIterable, Sendable {
         }
     }
 
-    /// Where each list's order is kept: `UserDefaults`, under one key per scope.
-    public static func saved(for scope: LibraryScope, in defaults: UserDefaults) -> ItemOrder {
-        defaults.string(forKey: defaultsKey(scope)).flatMap(ItemOrder.init(rawValue:)) ?? scope.defaultOrder
+    /// The order chosen for `scope`, kept in `UserDefaults` under one key per scope, or its
+    /// default while none was chosen.
+    public static func saved(for scope: LibraryScope, among folders: [Folder], in defaults: UserDefaults) -> ItemOrder {
+        defaults.string(forKey: defaultsKey(scope)).flatMap(ItemOrder.init(rawValue:)) ?? scope.defaultOrder(among: folders)
     }
 
     public func save(for scope: LibraryScope, in defaults: UserDefaults) {

@@ -357,7 +357,7 @@ import Testing
         let fresh = video("Fresh", added: 4)
         let all = [film, song, loose, fresh]
         func ids(_ scope: LibraryScope, _ search: String = "") -> [UUID] {
-            scope.items(all, folders: [films, music], search: search, order: .dateAdded).map(\.id)
+            scope.items(all, folders: [films, music], search: search, order: .newestFirst).map(\.id)
         }
         #expect(ids(.all) == [fresh.id, loose.id, song.id, film.id])
         #expect(ids(.unfiled) == [fresh.id, loose.id])
@@ -376,7 +376,11 @@ import Testing
         let c = video("a clip", added: 2, played: 70)
         let d = video("Same", added: 2)
         let all = [a, b, c, d]
-        #expect(ItemOrder.dateAdded.sorted(all).map(\.id) == [b.id] + [c.id, d.id].sorted { $0.uuidString < $1.uuidString } + [a.id])
+        let sameDay = [c.id, d.id].sorted { $0.uuidString < $1.uuidString }
+        #expect(ItemOrder.newestFirst.sorted(all).map(\.id) == [b.id] + sameDay + [a.id])
+        // Items added at the same moment keep one fixed order in both directions.
+        #expect(ItemOrder.oldestFirst.sorted(all).map(\.id) == [a.id] + sameDay + [b.id])
+        // Numbers in titles sort as numbers, so a series plays 1, 2, … 9, 10.
         #expect(ItemOrder.title.sorted(all).map(\.title) == ["a clip", "B clip 9", "b clip 10", "Same"])
         // Played most recently first, then the rest newest first.
         #expect(ItemOrder.lastPlayed.sorted(all).first?.id == c.id)
@@ -389,13 +393,19 @@ import Testing
         let suite = "trice.tests." + UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let films = LibraryScope.folder(UUID())
-        #expect(ItemOrder.saved(for: .all, in: defaults) == .dateAdded)
-        #expect(ItemOrder.saved(for: .continueWatching, in: defaults) == .lastPlayed)
-        ItemOrder.title.save(for: films, in: defaults)
-        #expect(ItemOrder.saved(for: films, in: defaults) == .title)
-        #expect(ItemOrder.saved(for: .folder(UUID()), in: defaults) == .dateAdded)
-        #expect(ItemOrder.saved(for: .unfiled, in: defaults) == .dateAdded)
+        let videos = Folder(name: "Series", kind: .video)
+        let songs = Folder(name: "Songs", kind: .music)
+        let folders = [videos, songs]
+        let films = LibraryScope.folder(videos.id)
+        // Until a list's order is chosen: Video folders by title, Music folders oldest first.
+        #expect(ItemOrder.saved(for: films, among: folders, in: defaults) == .title)
+        #expect(ItemOrder.saved(for: .folder(songs.id), among: folders, in: defaults) == .oldestFirst)
+        #expect(ItemOrder.saved(for: .all, among: folders, in: defaults) == .newestFirst)
+        #expect(ItemOrder.saved(for: .unfiled, among: folders, in: defaults) == .newestFirst)
+        #expect(ItemOrder.saved(for: .continueWatching, among: folders, in: defaults) == .lastPlayed)
+        ItemOrder.lastPlayed.save(for: films, in: defaults)
+        #expect(ItemOrder.saved(for: films, among: folders, in: defaults) == .lastPlayed)
+        #expect(ItemOrder.saved(for: .folder(songs.id), among: folders, in: defaults) == .oldestFirst)
         for scope in [LibraryScope.all, .continueWatching, .unfiled, films] {
             #expect(LibraryScope(key: scope.key) == scope)
         }
