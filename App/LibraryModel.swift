@@ -10,7 +10,6 @@ final class LibraryModel: ObservableObject {
     @Published var importingName: String?
     @Published var problem: String?
     @Published var isAvailable = false
-    var checkpointPlayback: (() async -> Void)?
     private var library: VideoLibrary?
     private var directory: URL?
     private let suppliedDirectory: URL?

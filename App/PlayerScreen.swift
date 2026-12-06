@@ -17,12 +17,10 @@ final class Playback: ObservableObject {
     init(video: Video, url: URL, save: @escaping (Double) async -> Void) {
         self.save = save
         player = AVPlayer(url: url)
-        #if os(iOS)
         do {
             try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
             try AVAudioSession.sharedInstance().setActive(true)
         } catch { problem = "Audio playback could not start. \(error.localizedDescription)" }
-        #endif
         status = player.currentItem?.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
             Task { @MainActor in
                 guard let self else { return }
@@ -55,12 +53,6 @@ final class Playback: ObservableObject {
         if player.rate != 0 { player.playImmediately(atRate: value) }
     }
 
-    func saveNow() async {
-        guard ready else { return }
-        let seconds = player.currentTime().seconds
-        if seconds.isFinite { await save(seconds) }
-    }
-
     func skip(_ seconds: Double) {
         guard ready, let duration = player.currentItem?.duration.seconds, duration.isFinite else { return }
         let target = max(0, min(duration, player.currentTime().seconds + seconds))
@@ -77,16 +69,12 @@ final class Playback: ObservableObject {
 
 struct PlayerScreen: View {
     let video: Video
-    let model: LibraryModel
     @StateObject private var playback: Playback
     @Environment(\.scenePhase) private var scenePhase
 
-    init(video: Video, url: URL, model: LibraryModel) {
+    init(video: Video, url: URL, save: @escaping (Double) async -> Void) {
         self.video = video
-        self.model = model
-        _playback = StateObject(wrappedValue: Playback(video: video, url: url) { seconds in
-            await model.saveProgress(video, seconds: seconds)
-        })
+        _playback = StateObject(wrappedValue: Playback(video: video, url: url, save: save))
     }
 
     var body: some View {
@@ -100,7 +88,6 @@ struct PlayerScreen: View {
             HStack(spacing: 28) {
                 Button("Back 10 seconds", systemImage: "gobackward.10") { playback.skip(-10) }
                     .labelStyle(.iconOnly)
-                    .keyboardShortcut(.leftArrow, modifiers: .command)
                 Menu {
                     ForEach([Float(0.5), 0.75, 1, 1.25, 1.5, 2], id: \.self) { speed in
                         Button("\(speed.formatted())×") { playback.changeSpeed(speed) }
@@ -111,43 +98,18 @@ struct PlayerScreen: View {
                 .accessibilityLabel("Playback speed, \(playback.speed.formatted()) times")
                 Button("Forward 10 seconds", systemImage: "goforward.10") { playback.skip(10) }
                     .labelStyle(.iconOnly)
-                    .keyboardShortcut(.rightArrow, modifiers: .command)
             }
             .buttonStyle(.bordered).controlSize(.large).padding()
             Text("Playback controls include available audio tracks, subtitles and Picture in Picture.")
                 .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 .padding(.horizontal).padding(.bottom)
         }
-        .navigationTitle(video.title)
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
-        .onAppear {
-            let current = playback
-            model.checkpointPlayback = { [weak current] in await current?.saveNow() }
-        }
+        .navigationTitle(video.title).navigationBarTitleDisplayMode(.inline)
         .onChange(of: scenePhase) { _, phase in if phase != .active { playback.persist() } }
-        .onDisappear { playback.stop(); model.checkpointPlayback = nil }
+        .onDisappear { playback.stop() }
     }
 }
 
-#if os(macOS)
-private struct NativePlayer: NSViewRepresentable {
-    let player: AVPlayer
-
-    func makeNSView(context: Context) -> AVPlayerView {
-        let view = AVPlayerView()
-        view.player = player
-        view.controlsStyle = .inline
-        view.showsFullScreenToggleButton = true
-        view.showsFrameSteppingButtons = true
-        view.allowsPictureInPicturePlayback = true
-        return view
-    }
-
-    func updateNSView(_ view: AVPlayerView, context: Context) { view.player = player }
-}
-#else
 private struct NativePlayer: UIViewControllerRepresentable {
     let player: AVPlayer
 
@@ -163,4 +125,3 @@ private struct NativePlayer: UIViewControllerRepresentable {
         controller.player = player
     }
 }
-#endif
