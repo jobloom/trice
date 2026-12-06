@@ -5,6 +5,19 @@ A local-video library and player for iPhone, iPad and Mac.
 The first milestone is importing files, organizing a private on-device library and resuming
 playback with native controls. Development is tracked in [issue #1](https://github.com/jobloom/trice/issues/1).
 
+## Screenshots
+
+| iPhone: your library | iPhone: watching | iPhone: before the first import |
+| --- | --- | --- |
+| [![The library on iPhone: five videos with thumbnails, two of them with a progress bar and the time to resume at](docs/screenshots/iphone-library.png)](docs/screenshots/iphone-library.png) | [![A video playing on iPhone in the native player, with 10-second skip buttons below it](docs/screenshots/iphone-player.png)](docs/screenshots/iphone-player.png) | [![The empty library on iPhone, with its Import video and Download from YouTube buttons](docs/screenshots/iphone-empty.png)](docs/screenshots/iphone-empty.png) |
+
+| iPad: the list next to the video | Mac: the sidebar and the player in one window |
+| --- | --- |
+| [![An iPad in landscape: the library in the sidebar and the selected video playing beside it](docs/screenshots/ipad-split-view.png)](docs/screenshots/ipad-split-view.png) | [![The Mac window: the library in the sidebar and the selected video playing, with the player's controls](docs/screenshots/mac-window.png)](docs/screenshots/mac-window.png) |
+
+The [Screenshots workflow](.github/workflows/screenshots.yml) takes these in the app itself, on
+iPhone and iPad simulators and on macOS, with sample videos the app generates for it.
+
 ## Platforms
 
 | | Requires | Xcode scheme |
@@ -47,6 +60,10 @@ Tests:
 - CI runs all of them with Xcode 26.3, on iPhone and iPad simulators and on macOS. It also builds a
   universal Release Mac app and checks its architectures, signature, entitlements and version, and
   that the hardened runtime is on in its settings.
+- The README screenshots come from UI tests of their own, in the TriceScreenshots and
+  TriceMacScreenshots schemes, which the Check workflow leaves out. A Debug build of the app
+  first fills their library with five generated sample videos. The Screenshots workflow runs them
+  on request (`gh workflow run screenshots.yml`) and uploads the pictures as artifacts.
 
 ## Library
 
