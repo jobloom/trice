@@ -53,6 +53,14 @@ import Testing
 
     private func segments(_ bytes: Data) -> Int { (bytes.count + Int(segmentSize) - 1) / Int(segmentSize) }
 
+    private func finishedSegments(in engine: DownloadEngine, role: String) throws -> Int {
+        try FileManager.default.contentsOfDirectory(atPath: engine.directory.path).reduce(0) { count, folder in
+            let names = (try? FileManager.default.contentsOfDirectory(
+                atPath: engine.directory.appendingPathComponent(folder).path)) ?? []
+            return count + names.filter { $0.hasPrefix(role + "-") && $0.hasSuffix(".part") }.count
+        }
+    }
+
     @Test func downloadsTheBestQualityThroughTheImportPipeline() async throws {
         let samples = try await SampleMedia.files.value
         try serveOK(samples)
@@ -216,13 +224,19 @@ import Testing
         fake.rule.value = { itag, _, _ in
             itag == 140 ? StubServer.Reply(status: 503, delay: 30) : nil
         }
-        let videoBytes = Int64(samples.video.count)
-        let cancel = CancelWhen()
-        let task = Task { try await engine.download(video, quality: video.qualities[0]) { progress in
-            if progress.receivedBytes >= videoBytes { cancel.fire() }
-        } }
-        cancel.arm(task)
+        let task = Task { try await engine.download(video, quality: video.qualities[0]) }
+        // Cancel once every picture segment is on disk; the stub holds the sound segments back.
+        let deadline = Date().addingTimeInterval(30)
+        while try finishedSegments(in: engine, role: "video") < segments(samples.video) {
+            guard Date() < deadline else {
+                Issue.record("The picture segments never arrived.")
+                break
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        task.cancel()
         await #expect(throws: CancellationError.self) { _ = try await task.value }
+        let videoBytes = Int64(samples.video.count)
 
         let pending = try #require(await engine.interruptedDownloads().first)
         #expect(pending.receivedBytes == videoBytes)
@@ -319,22 +333,5 @@ import Testing
         #expect(listed.first?.sourceURL.absoluteString == "https://www.youtube.com/watch?v=Fx7_q2Lr9aZ")
         #expect(Set(try contents(library, "Downloads"))
             == [pending.uuidString.lowercased(), newer.uuidString.lowercased(), "Notes"])
-    }
-}
-
-/// Cancels a task from its own progress callback, even if progress arrives before the task is stored.
-private final class CancelWhen: @unchecked Sendable {
-    private let lock = NSLock()
-    private var task: Task<Video, any Error>?
-    private var fired = false
-
-    func arm(_ task: Task<Video, any Error>) {
-        let cancelNow: Bool = lock.withLock { self.task = task; return fired }
-        if cancelNow { task.cancel() }
-    }
-
-    func fire() {
-        let task: Task<Video, any Error>? = lock.withLock { fired = true; return self.task }
-        task?.cancel()
     }
 }
