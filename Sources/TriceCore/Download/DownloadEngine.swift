@@ -187,8 +187,10 @@ public actor DownloadEngine {
             streams.append(DownloadJob.Stream(role: role, itag: format.itag, contentLength: length,
                                               audioTrackID: format.audioTrack?.id))
         }
+        let stated = ([answer.duration] + parts.compactMap { $0.1.duration }).max() ?? 0
         let job = DownloadJob(id: UUID(), videoID: video.videoID, title: video.title, client: answer.client.name,
-                              qualityLabel: quality.label, createdAt: options.now(), streams: streams)
+                              qualityLabel: quality.label, createdAt: options.now(), streams: streams,
+                              statedDuration: stated > 0 ? stated : nil)
         try checkSpace(for: job)
         try FileManager.default.createDirectory(at: folder(for: job.id), withIntermediateDirectories: false)
         try save(job)
@@ -261,6 +263,7 @@ public actor DownloadEngine {
         defer { downloader.observe(job: job.id, nil) }
 
         var output = finishedOutput(job)
+        var notes: [String] = []
         if output == nil {
             let pending = job.streams.filter { VideoLibrary.fileSize(folder.appendingPathComponent($0.fileName)) != $0.contentLength }
             if !pending.isEmpty {
@@ -273,10 +276,10 @@ public actor DownloadEngine {
                 for stream in pending { try await join(stream, of: job) }
             }
             reporter.setPhase(.combining)
-            output = try await combine(job)
+            (output, notes) = try await combine(job)
         }
         reporter.setPhase(.importing)
-        return try await importOutput(output!, of: job)
+        return try await importOutput(output!, of: job, notes: notes)
     }
 
     /// Fetches the missing segments of `streams`, asking YouTube for fresh addresses when they
@@ -449,13 +452,20 @@ public actor DownloadEngine {
     }
 
     /// Produces `output.mp4` (or `.mov`): the single-file stream as it is, or picture and sound
-    /// combined without re-encoding.
-    private nonisolated func combine(_ job: DownloadJob) async throws -> URL {
+    /// combined without re-encoding. Also returns what could not be read while checking the
+    /// streams' stated durations.
+    private nonisolated func combine(_ job: DownloadJob) async throws -> (URL, [String]) {
         let folder = folder(for: job.id)
         let finished: URL
+        var notes: [String] = []
         if let single = job.streams.first(where: { $0.role == .single }) {
+            let file = folder.appendingPathComponent(single.fileName)
+            // An ordinary movie is left as it is; a fragmented one gets the same repair as below.
+            if case let .unreadable(reason) = FragmentedMP4.clearDeclaredDurations(in: file) {
+                notes.append("The stream's structure was left as it was: \(reason)")
+            }
             finished = folder.appendingPathComponent("output.mp4")
-            try FileManager.default.moveItem(at: folder.appendingPathComponent(single.fileName), to: finished)
+            try FileManager.default.moveItem(at: file, to: finished)
         } else {
             guard let video = job.streams.first(where: { $0.role == .video }),
                   let audio = job.streams.first(where: { $0.role == .audio }) else {
@@ -465,19 +475,27 @@ public actor DownloadEngine {
             let audioFile = folder.appendingPathComponent(audio.fileName)
             let combined = try await MediaMuxer.combine(video: videoFile, audio: audioFile,
                                                         into: folder.appendingPathComponent("combining"))
-            finished = folder.appendingPathComponent("output").appendingPathExtension(combined.pathExtension)
-            try FileManager.default.moveItem(at: combined, to: finished)
+            notes = combined.notes
+            finished = folder.appendingPathComponent("output").appendingPathExtension(combined.file.pathExtension)
+            try FileManager.default.moveItem(at: combined.file, to: finished)
             try? FileManager.default.removeItem(at: videoFile)
             try? FileManager.default.removeItem(at: audioFile)
         }
-        return finished
+        return (finished, notes)
     }
 
-    /// Adds the finished file through the library's import pipeline and deletes the download's folder.
-    private func importOutput(_ output: URL, of job: DownloadJob) async throws -> Video {
+    /// Adds the finished file through the library's import pipeline and deletes the download's
+    /// folder. A file more than a second longer than YouTube says the video is, as a stream with
+    /// a doubled length would make it, is not added.
+    private func importOutput(_ output: URL, of job: DownloadJob, notes: [String]) async throws -> Video {
         let inspection = try await MediaMuxer.inspect(output)
         guard inspection.hasVideo, inspection.duration > 0 else {
             throw DownloadError.couldNotCombine(detail: "The finished file has no picture.")
+        }
+        if let stated = job.statedDuration, inspection.duration > stated + 1 {
+            let detail = (["The finished file lasts \(inspection.duration) s; YouTube states \(stated) s."] + notes)
+                .joined(separator: " ")
+            throw DownloadError.combinedTooLong(seconds: inspection.duration, expected: stated, detail: detail)
         }
         guard inspection.isPlayable else { throw DownloadError.noPlayableFormat }
         let staged = try await library.stageImport(from: output, title: job.title,

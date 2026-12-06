@@ -339,6 +339,55 @@ import Testing
         #expect(await library.allVideos().isEmpty)
     }
 
+    @Test func streamsThatStateTheirFullLengthAreSavedAtTheirRealLength() async throws {
+        let samples = try await SampleMedia.files.value
+        let folder = temporary.appendingPathComponent("youtube-shaped")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let video = folder.appendingPathComponent("video.mp4"), audio = folder.appendingPathComponent("audio.m4a")
+        try samples.video.write(to: video)
+        try samples.audio.write(to: audio)
+        try SampleMedia.declareFullLength(of: video, seconds: 2)
+        try SampleMedia.declareFullLength(of: audio, seconds: 2)
+        let files = [137: try Data(contentsOf: video), 140: try Data(contentsOf: audio), 18: samples.movie]
+        fake.answers.value = ["101": [try FakeYouTube.answer("player-ok", files: files)]]
+        fake.media.value = files
+        let library = try library()
+        let engine = try makeEngine(library)
+        defer { engine.shutDown() }
+        let found = try await engine.resolve("https://youtu.be/Fx7_q2Lr9aZ")
+        let saved = try await engine.download(found, quality: found.qualities[0])
+        #expect(abs(saved.duration - 2) < 0.1, "\(saved.duration) s")
+    }
+
+    @Test func aFileLongerThanTheVideoIsNotAdded() async throws {
+        let samples = try await SampleMedia.files.value
+        let files = [137: samples.video, 140: samples.audio, 18: samples.movie]
+        // YouTube states half a second, for the video and every stream; the streams last two.
+        fake.answers.value = ["101": [try FakeYouTube.answer("player-ok", files: files, milliseconds: 500) { object in
+            var streaming = object["streamingData"] as? [String: Any] ?? [:]
+            for key in ["formats", "adaptiveFormats"] {
+                streaming[key] = (streaming[key] as? [[String: Any]] ?? []).map { $0.merging(["approxDurationMs": "500"]) { $1 } }
+            }
+            object["streamingData"] = streaming
+        }]]
+        fake.media.value = files
+        let library = try library()
+        let engine = try makeEngine(library)
+        defer { engine.shutDown() }
+        let found = try await engine.resolve("https://youtu.be/Fx7_q2Lr9aZ")
+        do {
+            _ = try await engine.download(found, quality: found.qualities[0])
+            Issue.record("A file four times longer than the video was added")
+        } catch let DownloadError.combinedTooLong(seconds, expected, detail) {
+            #expect(abs(seconds - 2) < 0.1 && expected == 0.5)
+            #expect(detail.contains("YouTube states 0.5 s"))
+            #expect(DownloadError.combinedTooLong(seconds: seconds, expected: expected, detail: detail)
+                .errorDescription?.hasPrefix("The combined file is longer than the video (2 s instead of") == true)
+        }
+        #expect(await library.allVideos().isEmpty)
+        #expect(try contents(library, "Media").isEmpty)
+    }
+
     @Test func expiredAddressesAreAskedForAgain() async throws {
         let samples = try await SampleMedia.files.value
         let files = [137: samples.video, 140: samples.audio, 18: samples.movie]

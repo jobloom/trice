@@ -22,6 +22,8 @@ public enum DownloadError: LocalizedError, Equatable, Sendable {
     case couldNotCombine(detail: String)
     /// The stream being downloaded changed on YouTube, so the parts already downloaded don't fit.
     case streamChanged
+    /// The finished file is longer than YouTube says the video is, so it was not added.
+    case combinedTooLong(seconds: Double, expected: Double, detail: String)
     case alreadyDownloading
     case downloadNotFound
     /// YouTube answered in a way this version of Trice doesn't understand. Nothing is retried in
@@ -69,6 +71,9 @@ public enum DownloadError: LocalizedError, Equatable, Sendable {
             "The downloaded picture and sound couldn't be combined into one video."
         case .streamChanged:
             "This video changed on YouTube while it was downloading. Remove the download and start it again."
+        case let .combinedTooLong(seconds, expected, _):
+            "The combined file is longer than the video (\(Int(seconds.rounded())) s instead of "
+                + "\(Int(expected.rounded())) s), so it wasn't added to the library. An update to Trice is needed."
         case .alreadyDownloading:
             "This video is already downloading."
         case .downloadNotFound:

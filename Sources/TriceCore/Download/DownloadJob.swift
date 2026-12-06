@@ -26,6 +26,9 @@ struct DownloadJob: Codable, Sendable, Equatable {
     let streams: [Stream]
     /// Set just before the library commit, so a download interrupted after it is recognised as done.
     var stagedID: UUID?
+    /// The video's length as YouTube states it, the longest of `lengthSeconds` and the chosen
+    /// streams' `approxDurationMs`. The finished file may not be more than a second longer.
+    var statedDuration: Double? = nil
 
     var totalBytes: Int64 { streams.reduce(0) { $0 + $1.contentLength } }
 }

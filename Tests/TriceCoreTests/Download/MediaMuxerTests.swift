@@ -20,8 +20,10 @@ import Testing
         try samples.video.write(to: video)
         try samples.audio.write(to: audio)
 
-        let output = try await MediaMuxer.combine(video: video, audio: audio,
-                                                  into: temporary.appendingPathComponent("combining"))
+        let combined = try await MediaMuxer.combine(video: video, audio: audio,
+                                                    into: temporary.appendingPathComponent("combining"))
+        #expect(combined.notes.isEmpty)
+        let output = combined.file
         #expect(output.lastPathComponent == "combining.mp4")
         let inspection = try await MediaMuxer.inspect(output)
         #expect(inspection.hasVideo && inspection.isPlayable)
@@ -34,6 +36,25 @@ import Testing
         #expect(pictureFormats.map(CMFormatDescriptionGetMediaSubType) == [kCMVideoCodecType_H264])
         #expect(soundFormats.map(CMFormatDescriptionGetMediaSubType) == [kAudioFormatMPEG4AAC])
         #expect(VideoLibrary.fileSize(output) < VideoLibrary.fileSize(video) + VideoLibrary.fileSize(audio) + 16_384)
+    }
+
+    /// YouTube's streams are fragmented but their moov states the whole length, which AVFoundation
+    /// adds to the fragments' own: without the repair this video would come out four seconds long.
+    @Test func streamsThatStateTheirFullLengthAreCombinedAtTheirRealLength() async throws {
+        let samples = try await SampleMedia.files.value
+        let video = temporary.appendingPathComponent("video.mp4")
+        let audio = temporary.appendingPathComponent("audio.m4a")
+        try samples.video.write(to: video)
+        try samples.audio.write(to: audio)
+        try SampleMedia.declareFullLength(of: video, seconds: 2)
+        try SampleMedia.declareFullLength(of: audio, seconds: 2)
+        #expect(abs(try await AVURLAsset(url: video).load(.duration).seconds - 4) < 0.1, "YouTube's shape")
+
+        let combined = try await MediaMuxer.combine(video: video, audio: audio,
+                                                    into: temporary.appendingPathComponent("combining"))
+        let inspection = try await MediaMuxer.inspect(combined.file)
+        #expect(abs(inspection.duration - 2) < 0.1, "\(inspection.duration) s")
+        #expect(combined.notes.isEmpty)
     }
 
     @Test func aStreamWithoutTheExpectedTrackIsReported() async throws {

@@ -156,7 +156,10 @@ The engine is in `Sources/TriceCore/Download`; the [design note](docs/downloader
 From the network this was built on, YouTube answers a first request with "Sign in to confirm
 you're not a bot" and issues an anonymous visitor ID. Trice asks once more with that ID, as a
 browser does, and a second bot check is final. A request made that way by hand was answered with
-playable streams. A full download against the real site is still to be run with the manual check.
+playable streams. The first full download by hand played but was saved twice as long as the video,
+because YouTube's streams state their full length in a way AVFoundation counts twice. Trice now
+repairs that before combining, and refuses a file longer than the video. The check is to be run
+again on the repaired build.
 The engine and the screens are tested against a stand-in YouTube.
 
 ## Device checklist before release

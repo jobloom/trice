@@ -180,6 +180,17 @@ change.
    - A stream whose length changed on YouTube stops the download, as its parts no longer fit.
 5. **Finishing.**
    - Segments are joined into one file per stream, and picture and sound are combined.
+   - YouTube's separate streams are fragmented MP4 files: every sample is in a fragment, yet
+     their `moov` still states the whole length in `mvhd` and in each track's `tkhd` and `mdhd`.
+     AVFoundation adds that to the fragments' own length, so a 150-second stream reads as
+     300 seconds. The first full download by hand found this.
+   - So before combining, those duration fields are set to zero in place (`FragmentedMP4`):
+     - They have a fixed width, 32 or 64 bits, so nothing is resized.
+     - A bounds-checked walk over `moov`, `trak` and `mdia` reads the whole structure first.
+     - A file that doesn't read cleanly is left as it is and reported, and an ordinary,
+       unfragmented movie is never touched.
+   - A finished file more than a second longer than YouTube states (`lengthSeconds` or the
+     streams' `approxDurationMs`) is not added: "The combined file is longer than the video."
    - The file must play on this device.
    - It then goes through the library's import pipeline: staged in `Media/`, committed to the
      catalog with its title, watch page (`Video.sourceURL`) and the length read from the file,
@@ -253,5 +264,9 @@ the Blender channel.
   - an `expiresInSeconds`.
 
   A ranged request for itag 134 returned `206` with MP4 bytes. This is the retry Trice now makes.
-- **Still to do:** a full download with `trice-youtube-check` against the real site, which also
-  joins, combines and imports the streams. It has not been run yet.
+- **First full download by hand,** with `trice-youtube-check … --quality 360p`. It resolved through
+  the visitor-ID retry and offered 1080p to 144p in AV1 with AAC. It downloaded 6.7 MB in 2.1 s,
+  then combined and added the video, which plays.
+- **What it found:** the saved length was 300.1 s for a 150.04 s video, because of the stated
+  durations described under Finishing. That is now repaired, and the length guard was added.
+- **Still to do:** run the same check again on the repaired build.
