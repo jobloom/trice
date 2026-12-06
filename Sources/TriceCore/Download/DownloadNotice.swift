@@ -17,7 +17,8 @@ public enum DownloadNotice {
         """
     public static let acceptTitle = "I Understand"
 
-    static let defaultsKey = "downloadNoticeAcceptedVersion"
+    /// Where acceptance is kept in `UserDefaults`: the accepted `version`.
+    public static let defaultsKey = "downloadNoticeAcceptedVersion"
 
     public static func isAccepted(in defaults: UserDefaults = .standard) -> Bool {
         defaults.integer(forKey: defaultsKey) >= version
