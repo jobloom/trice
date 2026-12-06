@@ -55,6 +55,9 @@ public struct StagedImport: Sendable, Equatable {
 /// providers are downloaded before they are read. A copy on the same volume is an APFS clone,
 /// which is instant and uses no extra space; any other copy first checks free space and then
 /// reports progress and can be cancelled.
+///
+/// Opening a library sweeps leftovers of interrupted work from `Media/`, so a process must keep
+/// one `VideoLibrary` per directory and not open a second one while an import is running.
 public actor VideoLibrary {
     private struct Catalog: Codable {
         let version: Int
@@ -101,6 +104,7 @@ public actor VideoLibrary {
         let media = directory.appendingPathComponent("Media", isDirectory: true)
         try fileManager.createDirectory(at: media, withIntermediateDirectories: true)
         Self.finishInterruptedWork(for: videos, in: media)
+        Self.sweep(media, listing: videos)
         self.videos = videos
     }
 
@@ -227,6 +231,40 @@ public actor VideoLibrary {
             } else if fileManager.fileExists(atPath: importing.path) {
                 try? fileManager.moveItem(at: importing, to: destination)
             }
+        }
+    }
+
+    /// Deletes what interrupted work left in `Media/`: copies whose import was never committed
+    /// (or was already completed) and copies whose removal was committed. Only names this library
+    /// writes are considered, and only directly inside `Media/`. Final copies (`<uuid>.<ext>`) are
+    /// never deleted here: a copy gets its final name only after its catalog entry is written, so
+    /// an unlisted final copy means the catalog lost its entry and it may be the only copy left.
+    private static func sweep(_ media: URL, listing videos: [Video]) {
+        let fileManager = FileManager.default
+        let listedNames = Set(videos.map(\.fileName))
+        guard let names = try? fileManager.contentsOfDirectory(atPath: media.path) else { return }
+        for name in names {
+            let leftover: Bool
+            if name.hasPrefix(importingPrefix) {
+                let finalName = String(name.dropFirst(importingPrefix.count))
+                guard mediaID(fromFileName: finalName) != nil else { continue }
+                leftover = !listedNames.contains(finalName)
+                    || fileManager.fileExists(atPath: media.appendingPathComponent(finalName).path)
+            } else if name.hasPrefix(removingPrefix) {
+                let idText = String(name.dropFirst(removingPrefix.count))
+                guard let id = UUID(uuidString: idText), id.uuidString == idText else { continue }
+                if let video = videos.first(where: { $0.id == id }) {
+                    // Still listed: the copy was put back already, so this one is a duplicate.
+                    leftover = fileManager.fileExists(atPath: media.appendingPathComponent(video.fileName).path)
+                } else {
+                    leftover = true
+                }
+            } else {
+                continue
+            }
+            let url = media.appendingPathComponent(name)
+            guard leftover, (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else { continue }
+            try? fileManager.removeItem(at: url)
         }
     }
 

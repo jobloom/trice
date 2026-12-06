@@ -193,6 +193,41 @@ import Testing
         #expect(try mediaContents(directory) == [video.fileName])
     }
 
+    @Test func launchSweepsInterruptedWorkOnlyInsideMediaAndOnlyItsOwnNames() async throws {
+        let directory = temporary.appendingPathComponent("Library")
+        let library = try VideoLibrary(directory: directory)
+        let video = try await library.importVideo(from: source(), duration: 100)
+        let media = directory.appendingPathComponent("Media")
+        func write(_ name: String, in folder: URL? = nil) throws {
+            try Data([5, 5]).write(to: (folder ?? media).appendingPathComponent(name))
+        }
+        let uncommitted = ".importing-" + UUID().uuidString.lowercased() + ".mp4"
+        let committedRemoval = ".removing-" + UUID().uuidString
+        let unlistedFinal = UUID().uuidString.lowercased() + ".mov"
+        try write(uncommitted)                         // copy interrupted before its catalog commit
+        try write(".importing-" + video.fileName)      // duplicate of a completed import
+        try write(committedRemoval)                    // removal committed, delete interrupted
+        try write(unlistedFinal)                       // final name the catalog does not list
+        try write("notes.txt")
+        try write(".DS_Store")
+        try write(".importing-notes.txt")
+        try write(".removing-not-a-uuid")
+        try FileManager.default.createDirectory(at: media.appendingPathComponent(".importing-" + UUID().uuidString.lowercased() + ".m4v"),
+                                                withIntermediateDirectories: false)
+        let outsideName = ".importing-" + UUID().uuidString.lowercased() + ".mp4"
+        try write(outsideName, in: directory)          // same pattern, but outside Media/
+
+        _ = try VideoLibrary(directory: directory)
+        let remaining = Set(try mediaContents(directory))
+        #expect(!remaining.contains(uncommitted))
+        #expect(!remaining.contains(".importing-" + video.fileName))
+        #expect(!remaining.contains(committedRemoval))
+        #expect(remaining.isSuperset(of: [video.fileName, unlistedFinal, "notes.txt", ".DS_Store",
+                                          ".importing-notes.txt", ".removing-not-a-uuid"]))
+        #expect(remaining.contains { $0.hasPrefix(".importing-") && $0.hasSuffix(".m4v") })
+        #expect(FileManager.default.fileExists(atPath: directory.appendingPathComponent(outsideName).path))
+    }
+
     @Test func corruptCatalogIsNotReplaced() throws {
         let directory = temporary.appendingPathComponent("Library")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
