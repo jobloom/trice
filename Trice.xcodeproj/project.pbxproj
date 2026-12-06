@@ -15,6 +15,8 @@
 				A94A8FE5CCB19BA61C4C0873,
 				930253BFA2FD5DB7CE652832,
 				EC65C9C23F72B4368B507FD7,
+				C654EE505670D9BA3EDAFBF2,
+				6396DFF744A964DF844C007A,
 			);
 			developmentRegion = en;
 			knownRegions = (
@@ -44,6 +46,14 @@
 					EC65C9C23F72B4368B507FD7 = {
 						CreatedOnToolsVersion = 26.3;
 					};
+					C654EE505670D9BA3EDAFBF2 = {
+						CreatedOnToolsVersion = 26.3;
+						TestTargetID = EC65C9C23F72B4368B507FD7;
+					};
+					6396DFF744A964DF844C007A = {
+						CreatedOnToolsVersion = 26.3;
+						TestTargetID = EC65C9C23F72B4368B507FD7;
+					};
 				};
 			};
 			hasScannedForEncodings = 0;
@@ -62,6 +72,8 @@
 				6C7CCDEB3609F1FAA874E941,
 				24A657AB9B3EE34DB0F5C56C,
 				8D0F4C6538EEAC261D8C099B,
+				9E719A96E4101623F1249963,
+				135C395EC098C95AE90DCC5E,
 			);
 			sourceTree = "<group>";
 		};
@@ -178,6 +190,8 @@
 				B552D7D7ED88248F50B8DDEF,
 				8B7A6DECC0651D269EA794C7,
 				4C1AC56C270AFA4086A7276C,
+				B548732C30BC7C60C106ECFD,
+				13E8C1EAAA529EB65BC10C25,
 				FBDC4F23F93125BBEEAE800C,
 			);
 		};
@@ -787,6 +801,290 @@
 			productName = Trice;
 			productReference = 8D0F4C6538EEAC261D8C099B;
 			productType = "com.apple.product-type.application";
+		};
+		3544FB574F33DCBD99EF0503 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = QuitCheckpointTests.swift;
+			sourceTree = "<group>";
+		};
+		6740B14ED3068BF97C25C6CA = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = TextEditingKeysTests.swift;
+			sourceTree = "<group>";
+		};
+		882B8181A43093CE32F431DC = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = SandboxTests.swift;
+			sourceTree = "<group>";
+		};
+		B548732C30BC7C60C106ECFD = {
+			isa = PBXGroup;
+			children = (
+				3544FB574F33DCBD99EF0503,
+				6740B14ED3068BF97C25C6CA,
+				882B8181A43093CE32F431DC,
+			);
+			path = TriceMacTests;
+			sourceTree = "<group>";
+		};
+		9E719A96E4101623F1249963 = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.cfbundle;
+			includeInIndex = 0;
+			path = TriceMacTests.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		EB10FE200D8723642A786461 = {
+			isa = PBXBuildFile;
+			fileRef = 3544FB574F33DCBD99EF0503;
+		};
+		42DEC2EE23D4C1C112D78394 = {
+			isa = PBXBuildFile;
+			fileRef = 6740B14ED3068BF97C25C6CA;
+		};
+		5978EEFCF366909BC795B692 = {
+			isa = PBXBuildFile;
+			fileRef = 882B8181A43093CE32F431DC;
+		};
+		078F8F68FE684BAD37BC1444 = {
+			isa = PBXBuildFile;
+			fileRef = 17B479929624884183D2346D;
+		};
+		6C9F3B3EA89DDCAB877C8FDF = {
+			isa = PBXBuildFile;
+			fileRef = 2EAA9C5E6314AF299A8557B6;
+		};
+		8D1EA3EC053E7BB2E65CE6C5 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				EB10FE200D8723642A786461,
+				42DEC2EE23D4C1C112D78394,
+				5978EEFCF366909BC795B692,
+				078F8F68FE684BAD37BC1444,
+				6C9F3B3EA89DDCAB877C8FDF,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		1CDC9544841D592BEFD691BB = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E8970BE3849E4571D4C06C7E = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 98F54143AB4E86B28C3AFEE0;
+			proxyType = 1;
+			remoteGlobalIDString = EC65C9C23F72B4368B507FD7;
+			remoteInfo = TriceMac;
+		};
+		E1625AD7EA85134ABBCCE3D1 = {
+			isa = PBXTargetDependency;
+			target = EC65C9C23F72B4368B507FD7;
+			targetProxy = E8970BE3849E4571D4C06C7E;
+		};
+		A6DC71B8CD1DF2E21C1D9F47 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Automatic;
+				ENABLE_TESTABILITY = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jobloom.trice.mac.apptests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Trice.app/Contents/MacOS/Trice";
+			};
+			name = Debug;
+		};
+		C915BF60FFCA0FA0C3A21D1F = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jobloom.trice.mac.apptests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Trice.app/Contents/MacOS/Trice";
+			};
+			name = Release;
+		};
+		B003DB951FD4C8E24A79F17A = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A6DC71B8CD1DF2E21C1D9F47,
+				C915BF60FFCA0FA0C3A21D1F,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C654EE505670D9BA3EDAFBF2 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B003DB951FD4C8E24A79F17A;
+			buildPhases = (
+				8D1EA3EC053E7BB2E65CE6C5,
+				1CDC9544841D592BEFD691BB,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				E1625AD7EA85134ABBCCE3D1,
+			);
+			name = TriceMacTests;
+			productName = TriceMacTests;
+			productReference = 9E719A96E4101623F1249963;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		CA130D33E21A694A11C08B13 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = MacLibraryUITests.swift;
+			sourceTree = "<group>";
+		};
+		13E8C1EAAA529EB65BC10C25 = {
+			isa = PBXGroup;
+			children = (
+				CA130D33E21A694A11C08B13,
+			);
+			path = TriceMacUITests;
+			sourceTree = "<group>";
+		};
+		135C395EC098C95AE90DCC5E = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.cfbundle;
+			includeInIndex = 0;
+			path = TriceMacUITests.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		29229390E4D740C595CD3713 = {
+			isa = PBXBuildFile;
+			fileRef = CA130D33E21A694A11C08B13;
+		};
+		FA67A54B2AA6ACDAF9A466B1 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				29229390E4D740C595CD3713,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		3917DAA22EFD53BF5A04B9AB = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		394B5A7D5CB298E3733239FD = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 98F54143AB4E86B28C3AFEE0;
+			proxyType = 1;
+			remoteGlobalIDString = EC65C9C23F72B4368B507FD7;
+			remoteInfo = TriceMac;
+		};
+		16E15BB262E55D6842D96019 = {
+			isa = PBXTargetDependency;
+			target = EC65C9C23F72B4368B507FD7;
+			targetProxy = 394B5A7D5CB298E3733239FD;
+		};
+		0CD6F1D019764B7994F6F59A = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Automatic;
+				ENABLE_TESTABILITY = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jobloom.trice.mac.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				TEST_TARGET_NAME = TriceMac;
+			};
+			name = Debug;
+		};
+		0DA13CBBD04E0A58011BE23E = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jobloom.trice.mac.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				TEST_TARGET_NAME = TriceMac;
+			};
+			name = Release;
+		};
+		C521D876683934B0832344EC = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0CD6F1D019764B7994F6F59A,
+				0DA13CBBD04E0A58011BE23E,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		6396DFF744A964DF844C007A = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C521D876683934B0832344EC;
+			buildPhases = (
+				FA67A54B2AA6ACDAF9A466B1,
+				3917DAA22EFD53BF5A04B9AB,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				16E15BB262E55D6842D96019,
+			);
+			name = TriceMacUITests;
+			productName = TriceMacUITests;
+			productReference = 135C395EC098C95AE90DCC5E;
+			productType = "com.apple.product-type.bundle.ui-testing";
 		};
 	};
 	rootObject = 98F54143AB4E86B28C3AFEE0;
