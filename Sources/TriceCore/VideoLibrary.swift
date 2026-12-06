@@ -175,6 +175,8 @@ public actor VideoLibrary {
     }
 
     static let mediaExtensions: Set<String> = ["mp4", "mov", "m4v"]
+    /// Sound files, which play as music outside folders (`Video.isAudio`).
+    static let audioExtensions: Set<String> = ["m4a", "mp3", "aac", "wav", "aif", "aiff", "flac"]
     static let importingPrefix = ".importing-"
     static let removingPrefix = ".removing-"
 
@@ -361,14 +363,18 @@ public actor VideoLibrary {
         try commit(next)
     }
 
-    /// Does nothing in a read-only library, so playback never fails over a newer catalog.
+    /// Saves where playback is and when the item was last played. Music keeps no position, so a
+    /// song always starts from the beginning and never shows progress; a finished video starts from
+    /// the beginning next time. Does nothing in a read-only library, so playback never fails over a
+    /// newer catalog.
     public func recordPlayback(_ id: UUID, at seconds: Double) throws {
         guard !health.isReadOnly, seconds.isFinite, seconds >= 0 else { return }
         guard let index = contents.videos.firstIndex(where: { $0.id == id }) else { throw LibraryError.missingVideo }
         var next = contents
-        let duration = next.videos[index].duration
-        // A finished video starts from the beginning next time.
-        next.videos[index].position = seconds >= duration - min(2, duration / 10) ? 0 : min(seconds, duration)
+        let video = next.videos[index]
+        let restarts = video.playbackKind(among: next.folders) == .music
+            || Video.isFinished(at: seconds, duration: video.duration)
+        next.videos[index].position = restarts ? 0 : min(seconds, video.duration)
         next.videos[index].lastPlayedAt = Date()
         try commit(next)
     }

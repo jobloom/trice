@@ -4,7 +4,7 @@ import Foundation
 /// one folder. The sidebar lists them in that order.
 public enum LibraryScope: Hashable, Sendable {
     case all
-    /// Items started but not finished, outside Music folders.
+    /// Videos started but not finished. Music never shows here: it keeps no position.
     case continueWatching
     /// Items in no folder.
     case unfiled
@@ -22,7 +22,7 @@ public enum LibraryScope: Hashable, Sendable {
         switch self {
         case .all: true
         case .continueWatching:
-            video.position > 0 && folders.first { $0.id == video.folderID }?.kind != .music
+            video.position > 0 && video.playbackKind(among: folders) == .video
         case .unfiled: video.folderID == nil
         case let .folder(id): video.folderID == id
         }
