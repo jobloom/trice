@@ -15,7 +15,9 @@ enum SampleMedia {
         let input = videoInput()
         writer.add(input.input)
         try start(writer)
-        try await appendFrames(to: input, writer: writer)
+        let frame = try pixelBuffer()
+        try await appendFrames(0..<(30 * seconds), from: frame, to: input, writer: writer)
+        input.input.markAsFinished()
         try await finish(writer)
         try collector.data.write(to: url)
     }
@@ -26,7 +28,9 @@ enum SampleMedia {
         let input = audioInput()
         writer.add(input)
         try start(writer)
-        try await appendSound(to: input, writer: writer)
+        let format = try soundFormat()
+        try await appendSound(0..<(10 * seconds), format: format, to: input, writer: writer)
+        input.markAsFinished()
         try await finish(writer)
         try collector.data.write(to: url)
     }
@@ -39,8 +43,29 @@ enum SampleMedia {
         writer.add(picture.input)
         writer.add(sound)
         try start(writer)
-        try await appendFrames(to: picture, writer: writer)
-        try await appendSound(to: sound, writer: writer)
+        let frame = try pixelBuffer()
+        let format = try soundFormat()
+        // A writer with two inputs interleaves them and stops accepting one while it waits for the
+        // other, so feed whichever input is ready.
+        var nextFrame = 0, nextChunk = 0
+        let deadline = Date().addingTimeInterval(20)
+        while nextFrame < 30 * seconds || nextChunk < 10 * seconds {
+            if nextFrame < 30 * seconds, picture.input.isReadyForMoreMediaData {
+                try await appendFrames(nextFrame..<(nextFrame + 1), from: frame, to: picture, writer: writer)
+                nextFrame += 1
+                if nextFrame == 30 * seconds { picture.input.markAsFinished() }
+            } else if nextChunk < 10 * seconds, sound.isReadyForMoreMediaData {
+                try await appendSound(nextChunk..<(nextChunk + 1), format: format, to: sound, writer: writer)
+                nextChunk += 1
+                if nextChunk == 10 * seconds { sound.markAsFinished() }
+            } else {
+                guard writer.status == .writing, Date() < deadline else {
+                    writer.cancelWriting()
+                    throw writer.error ?? CocoaError(.fileWriteUnknown)
+                }
+                try await Task.sleep(for: .milliseconds(2))
+            }
+        }
         try await finish(writer)
     }
 
@@ -110,12 +135,17 @@ enum SampleMedia {
         }
     }
 
-    /// Thirty frames a second, each a different shade, so the encoder writes real frames.
-    private static func appendFrames(to picture: PictureInput, writer: AVAssetWriter) async throws {
+    private static func pixelBuffer() throws -> CVPixelBuffer {
         var buffer: CVPixelBuffer?
         guard CVPixelBufferCreate(kCFAllocatorDefault, 64, 64, kCVPixelFormatType_32BGRA, nil, &buffer) == kCVReturnSuccess,
               let frame = buffer else { throw CocoaError(.fileWriteUnknown) }
-        for index in 0..<(30 * seconds) {
+        return frame
+    }
+
+    /// Frames at thirty a second, each a different shade, so the encoder writes real frames.
+    private static func appendFrames(_ indexes: Range<Int>, from frame: CVPixelBuffer, to picture: PictureInput,
+                                     writer: AVAssetWriter) async throws {
+        for index in indexes {
             try await waitUntilReady(picture.input, writer: writer)
             CVPixelBufferLockBaseAddress(frame, [])
             if let base = CVPixelBufferGetBaseAddress(frame) {
@@ -126,11 +156,9 @@ enum SampleMedia {
                 throw writer.error ?? CocoaError(.fileWriteUnknown)
             }
         }
-        picture.input.markAsFinished()
     }
 
-    /// A 440 Hz tone in 0.1-second buffers of 16-bit stereo PCM, encoded to AAC by the writer.
-    private static func appendSound(to input: AVAssetWriterInput, writer: AVAssetWriter) async throws {
+    private static func soundFormat() throws -> CMAudioFormatDescription {
         var description = AudioStreamBasicDescription(
             mSampleRate: 44_100, mFormatID: kAudioFormatLinearPCM,
             mFormatFlags: kLinearPCMFormatFlagIsSignedInteger | kLinearPCMFormatFlagIsPacked,
@@ -142,8 +170,14 @@ enum SampleMedia {
                                              formatDescriptionOut: &format) == noErr, let format else {
             throw CocoaError(.fileWriteUnknown)
         }
+        return format
+    }
+
+    /// A 440 Hz tone in 0.1-second buffers of 16-bit stereo PCM, encoded to AAC by the writer.
+    private static func appendSound(_ chunks: Range<Int>, format: CMAudioFormatDescription, to input: AVAssetWriterInput,
+                                    writer: AVAssetWriter) async throws {
         let frames = 4_410
-        for chunk in 0..<(10 * seconds) {
+        for chunk in chunks {
             try await waitUntilReady(input, writer: writer)
             var samples = [Int16](repeating: 0, count: frames * 2)
             for index in 0..<frames {
@@ -171,6 +205,5 @@ enum SampleMedia {
                     packetDescriptions: nil, sampleBufferOut: &sample) == noErr, let sample,
                   input.append(sample) else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
         }
-        input.markAsFinished()
     }
 }
