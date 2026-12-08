@@ -25,6 +25,29 @@ final class ScreenshotTests: XCTestCase {
         settle(3) // for the thumbnails
         snap("library")
 
+        // The folders, one step back on iPhone and beside the list on iPad, then one folder.
+        let landscapes = app.descendants(matching: .any).matching(identifier: "folder-Landscapes").firstMatch
+        if !landscapes.waitForExistence(timeout: 3) { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        if landscapes.waitForExistence(timeout: 5) {
+            if device == "iPhone" { snap("folders") }
+            landscapes.tap()
+            settle(2)
+            snap("folder")
+            let forest = row("Forest Trail", in: app)
+            forest.swipeLeft()
+            let move = app.buttons["Move"].firstMatch
+            if move.waitForExistence(timeout: 5) {
+                move.tap()
+                settle(1)
+                snap("move-sheet")
+                app.buttons["Cancel"].firstMatch.tap()
+            }
+            if device == "iPhone" { app.navigationBars.buttons.element(boundBy: 0).tap() }
+            let all = app.descendants(matching: .any).matching(identifier: "all").firstMatch
+            if all.waitForExistence(timeout: 5) { all.tap() }
+            settle(1)
+        }
+
         row("Midnight Hills", in: app).tap()
         XCTAssertTrue(app.buttons["Forward 10 seconds"].waitForExistence(timeout: 30))
         settle(2) // the saved position is restored
@@ -50,9 +73,9 @@ final class ScreenshotTests: XCTestCase {
         return app
     }
 
-    /// A video's row: its label, or the label of one of its texts, starts with the title.
+    /// A list row, which UI tests find by its title.
     private func row(_ title: String, in app: XCUIApplication) -> XCUIElement {
-        app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+        app.descendants(matching: .any).matching(identifier: "item-" + title).firstMatch
     }
 
     /// Waits without checking anything, so thumbnails and playback can catch up.

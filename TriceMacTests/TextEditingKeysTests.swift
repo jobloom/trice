@@ -1,22 +1,26 @@
 import AppKit
 import AVKit
 import Testing
+import TriceCore
 @testable import Trice
 
-/// ⌘← and ⌘→ skip 10 seconds and ⌘⌫ removes the selected video, except while a text field is
-/// being edited: then the field gets them and moves its caret or deletes, like everywhere else.
+/// Space, Return, ← and → are menu shortcuts (Play/Pause, Play, the 10-second skips), and so are ⌘↑,
+/// ⌘↓ and ⌘⌫. While a text field is being edited the field gets them, to type a space or move the
+/// caret, like everywhere else. Which key goes where is tested in TriceCore's KeyRoutingTests; these
+/// tests check the AppKit side: the events, the field editor and the menus.
 @MainActor
 @Suite(.serialized)
 struct TextEditingKeysTests {
-    @Test func onlyCommandArrowsAndCommandDeleteAreShared() {
-        #expect(TextEditingKeys.isSharedWithText(keyDown(.leftArrow, .command)))
-        #expect(TextEditingKeys.isSharedWithText(keyDown(.rightArrow, .command)))
-        #expect(TextEditingKeys.isSharedWithText(keyDown(.delete, .command)))
-        #expect(!TextEditingKeys.isSharedWithText(keyDown(.leftArrow, [])))
-        #expect(!TextEditingKeys.isSharedWithText(keyDown(.leftArrow, [.command, .shift])))
-        #expect(!TextEditingKeys.isSharedWithText(keyDown(.rightArrow, [.command, .option])))
-        #expect(!TextEditingKeys.isSharedWithText(keyDown(.upArrow, .command)))
-        #expect(!TextEditingKeys.isSharedWithText(keyDown(.delete, [])))
+    @Test func keyEventsBecomeKeyPresses() {
+        #expect(KeyPress(keyDown(.leftArrow, .command)) == KeyPress(.leftArrow, .command))
+        #expect(KeyPress(keyDown(.rightArrow, [])) == KeyPress(.rightArrow))
+        // The arrows' numeric-pad and function-key flags are no modifiers.
+        #expect(KeyPress(keyDown(.upArrow, .command))?.modifiers == .command)
+        // The Delete key types U+007F, and is ⌫, not ⌦.
+        #expect(KeyPress(keyDown(.delete, .command)) == KeyPress(.delete, .command))
+        #expect(KeyPress(keyDown(.carriageReturn, [])) == KeyPress(.returnKey))
+        #expect(KeyPress(character(" ", code: 49)) == KeyPress(.character(" ")))
+        #expect(KeyPress(character("N", code: 45, [.command, .shift])) == Shortcuts.newFolder.press)
     }
 
     @Test func onlyEditableTextCountsAsEditing() {
@@ -33,7 +37,8 @@ struct TextEditingKeysTests {
     /// Why the field needs help: AppKit offers a key to the menus before the focused field, and a
     /// menu that claims it ends its journey there.
     @Test func aMenuItemWouldOtherwiseTakeTheKey() {
-        #expect(SkipBackMenu().menu.performKeyEquivalent(with: keyDown(.leftArrow, .command)))
+        #expect(ShortcutMenu().menu.performKeyEquivalent(with: keyDown(.leftArrow, [])))
+        #expect(ShortcutMenu().menu.performKeyEquivalent(with: character(" ", code: 49)))
     }
 
     @Test func whileAFieldIsEditedItGetsTheKeys() throws {
@@ -42,12 +47,18 @@ struct TextEditingKeysTests {
         let editor = try window.edit()
         editor.setSelectedRange(NSRange(location: 11, length: 0))
 
-        #expect(TextEditingKeys.sendToEditedText(keyDown(.leftArrow, .command, in: window.window)))
+        #expect(TextEditingKeys.handle(keyDown(.leftArrow, .command, in: window.window)))
         #expect(editor.selectedRange() == NSRange(location: 0, length: 0))
-        #expect(TextEditingKeys.sendToEditedText(keyDown(.rightArrow, .command, in: window.window)))
+        #expect(TextEditingKeys.handle(keyDown(.rightArrow, .command, in: window.window)))
         #expect(editor.selectedRange() == NSRange(location: 11, length: 0))
-        #expect(TextEditingKeys.sendToEditedText(keyDown(.delete, .command, in: window.window)))
-        #expect(editor.string.isEmpty)
+        #expect(TextEditingKeys.handle(keyDown(.leftArrow, [], in: window.window)))
+        #expect(editor.selectedRange() == NSRange(location: 10, length: 0))
+        #expect(TextEditingKeys.handle(character(" ", code: 49, in: window.window)))
+        #expect(editor.string == "hello worl d")
+        #expect(TextEditingKeys.handle(keyDown(.delete, [], in: window.window)))
+        #expect(editor.string == "hello world")
+        #expect(TextEditingKeys.handle(keyDown(.delete, .command, in: window.window)))
+        #expect(editor.string == "d")
     }
 
     @Test func theAppGivesTheKeysToTheFieldBeforeItsMenus() async throws {
@@ -55,38 +66,45 @@ struct TextEditingKeysTests {
         defer { window.close() }
         let editor = try window.edit()
         editor.setSelectedRange(NSRange(location: 11, length: 0))
-        // An enabled ⌘← item in the menu bar, as Controls > Skip Back is while a video plays.
-        let skipBack = SkipBackMenu()
+        // Enabled items on ←, Space and ⌘⌫ in the menu bar, as Controls and Video have while a
+        // video plays.
+        let shortcuts = ShortcutMenu()
         let holder = NSMenuItem(title: "Test Controls", action: nil, keyEquivalent: "")
-        holder.submenu = skipBack.menu
+        holder.submenu = shortcuts.menu
         let mainMenu = try #require(NSApp.mainMenu)
         mainMenu.addItem(holder)
         defer { mainMenu.removeItem(holder) }
 
-        // Dispatched like a real key press, through the key monitor the app installs at launch.
-        NSApp.sendEvent(keyDown(.leftArrow, .command, in: window.window))
-        #expect(editor.selectedRange() == NSRange(location: 0, length: 0))
+        // Dispatched like real key presses, through the key monitor the app installs at launch.
+        NSApp.sendEvent(keyDown(.leftArrow, [], in: window.window))
+        NSApp.sendEvent(character(" ", code: 49, in: window.window))
+        #expect(editor.string == "hello worl d")
+        NSApp.sendEvent(keyDown(.delete, .command, in: window.window))
+        #expect(editor.string == "d")
         // A menu runs its action a moment after claiming a key, once it has flashed its title.
         try await Task.sleep(for: .milliseconds(300))
-        #expect(skipBack.performed == 0)
+        #expect(shortcuts.performed.isEmpty)
     }
 
-    @Test func outsideTextTheMenusGetTheKeys() {
+    @Test func outsideTextTheKeysAreNotKeptForAField() {
         let window = FieldWindow()
         defer { window.close() }
         let player = AVPlayerView()
         window.window.contentView?.addSubview(player)
         window.window.makeFirstResponder(player)
-        #expect(!TextEditingKeys.sendToEditedText(keyDown(.rightArrow, .command, in: window.window)))
+        // ⌘→ is no shortcut, so it goes AppKit's usual way. (→ is one: the menus get it first, and
+        // AppKit keeps the key of a disabled item too.)
+        #expect(!TextEditingKeys.handle(keyDown(.rightArrow, .command, in: window.window)))
         window.window.makeFirstResponder(nil)
-        #expect(!TextEditingKeys.sendToEditedText(keyDown(.leftArrow, .command, in: window.window)))
+        #expect(!TextEditingKeys.handle(keyDown(.leftArrow, .command, in: window.window)))
     }
 
     /// A key-down event as the keyboard sends it: arrow keys also carry the numeric-pad and
     /// function-key flags.
     private func keyDown(_ key: NSEvent.SpecialKey, _ modifiers: NSEvent.ModifierFlags,
                          in window: NSWindow? = nil) -> NSEvent {
-        let codes: [NSEvent.SpecialKey: UInt16] = [.leftArrow: 123, .rightArrow: 124, .upArrow: 126, .delete: 51]
+        let codes: [NSEvent.SpecialKey: UInt16] = [.leftArrow: 123, .rightArrow: 124, .upArrow: 126, .delete: 51,
+                                                   .carriageReturn: 36]
         let isArrow = [.leftArrow, .rightArrow, .upArrow].contains(key)
         let characters = String(Character(key.unicodeScalar))
         return NSEvent.keyEvent(with: .keyDown, location: .zero,
@@ -94,6 +112,14 @@ struct TextEditingKeysTests {
                                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window?.windowNumber ?? 0,
                                 context: nil, characters: characters, charactersIgnoringModifiers: characters,
                                 isARepeat: false, keyCode: codes[key] ?? 0)!
+    }
+
+    private func character(_ text: String, code: UInt16, _ modifiers: NSEvent.ModifierFlags = [],
+                           in window: NSWindow? = nil) -> NSEvent {
+        NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers,
+                         timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window?.windowNumber ?? 0,
+                         context: nil, characters: text, charactersIgnoringModifiers: text,
+                         isARepeat: false, keyCode: code)!
     }
 }
 
@@ -120,19 +146,22 @@ private final class FieldWindow {
     func close() { window.close() }
 }
 
-/// A menu with an enabled Skip Back 10 Seconds item on ⌘←, counting how often it runs.
-private final class SkipBackMenu: NSObject {
+/// A menu with enabled items on ←, Space and ⌘⌫, recording which of them run.
+private final class ShortcutMenu: NSObject {
     let menu = NSMenu(title: "Test Controls")
-    private(set) var performed = 0
+    private(set) var performed: [String] = []
 
     override init() {
         super.init()
-        let item = NSMenuItem(title: "Skip Back 10 Seconds", action: #selector(skipBack(_:)),
-                              keyEquivalent: String(Character(NSEvent.SpecialKey.leftArrow.unicodeScalar)))
-        item.keyEquivalentModifierMask = .command
-        item.target = self
-        menu.addItem(item)
+        for shortcut in [Shortcuts.skipBack, Shortcuts.playPause, Shortcuts.remove] {
+            let item = NSMenuItem(title: shortcut.title, action: #selector(run(_:)),
+                                  keyEquivalent: String(shortcut.press.menuCharacter))
+            let mask: NSEvent.ModifierFlags = shortcut.press.modifiers.contains(.command) ? .command : []
+            item.keyEquivalentModifierMask = mask
+            item.target = self
+            menu.addItem(item)
+        }
     }
 
-    @objc private func skipBack(_ sender: Any?) { performed += 1 }
+    @objc private func run(_ sender: NSMenuItem) { performed.append(sender.title) }
 }

@@ -10,6 +10,8 @@ import UIKit
 struct ActiveDownload: Equatable {
     var title: String
     var qualityLabel: String
+    /// The folder it goes into, or nil for Unfiled.
+    var folderName: String? = nil
     var progress: DownloadProgress?
 }
 
@@ -53,6 +55,9 @@ final class DownloadsModel: ObservableObject {
     @Published private(set) var found: YouTubeVideo?
     @Published var chosenQualityID: DownloadQuality.ID?
     @Published private(set) var lookupProblem: String?
+    /// The folder the next download goes into, nil for Unfiled: the folder on screen when the sheet
+    /// opens, or another one chosen in it.
+    @Published var destination: UUID?
     @Published private(set) var active: ActiveDownload?
     @Published private(set) var interrupted: [InterruptedDownload] = []
     /// iPhone and iPad only: without it, downloads wait for Wi-Fi.
@@ -64,6 +69,8 @@ final class DownloadsModel: ObservableObject {
     }
 
     let engine: DownloadEngine
+    /// The name of a library folder, for the downloads bar.
+    var folderName: (UUID) -> String? = { _ in nil }
     private let settings: DownloadSettings
     private let finished: (Video) async -> Void
     private let report: (String) -> Void
@@ -142,13 +149,30 @@ final class DownloadsModel: ObservableObject {
         lookupProblem = nil
     }
 
+    /// Downloads the chosen quality into `destination`.
     func startDownload() {
         guard running == nil, let video = found, let quality = chosenQuality else { return }
-        active = ActiveDownload(title: video.title, qualityLabel: quality.label)
+        let folderID = destination
+        active = ActiveDownload(title: video.title, qualityLabel: quality.label, folderName: folderID.flatMap(folderName))
         running = Task { [weak self] in
-            await self?.run { engine, progress in try await engine.download(video, quality: quality, progress: progress) }
+            await self?.run { engine, progress in
+                try await engine.download(video, quality: quality, into: folderID, progress: progress)
+            }
         }
     }
+
+    #if os(macOS)
+    /// Fills in a YouTube link that is on the clipboard when the sheet opens. From macOS 15.4 a
+    /// program that reads the clipboard makes macOS ask first, unless the person allowed Trice in
+    /// System Settings; then the sheet's Paste button does it instead, which never asks.
+    func fillInLinkFromClipboard() {
+        guard link.isEmpty else { return }
+        let pasteboard = NSPasteboard.general
+        if #available(macOS 15.4, *), pasteboard.accessBehavior != .alwaysAllow { return }
+        guard let text = pasteboard.string(forType: .string), YouTubeLink(text) != nil else { return }
+        link = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    #endif
 
     /// Stops the running download; what it downloaded is kept for Resume.
     func cancel() { running?.cancel() }
@@ -156,7 +180,8 @@ final class DownloadsModel: ObservableObject {
     func resume(_ download: InterruptedDownload) {
         guard running == nil else { return }
         interrupted.removeAll { $0.id == download.id }
-        active = ActiveDownload(title: download.title, qualityLabel: download.qualityLabel)
+        active = ActiveDownload(title: download.title, qualityLabel: download.qualityLabel,
+                                folderName: download.folderID.flatMap(folderName))
         running = Task { [weak self] in
             await self?.run { engine, progress in try await engine.resume(download, progress: progress) }
         }

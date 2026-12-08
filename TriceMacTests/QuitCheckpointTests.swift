@@ -22,12 +22,12 @@ final class QuitCheckpointTests {
 
     @Test func lateDisappearOfThePreviousVideoLeavesTheNextOnePlaying() async throws {
         let (model, first, second) = try await libraryWithTwoVideos()
-        model.selected = first
+        model.nowPlaying = first
         let firstPlayback = try #require(model.playback)
         firstPlayback.screenAppeared()
         try await waitUntilReady(firstPlayback)
 
-        model.selected = second
+        model.nowPlaying = second
         let secondPlayback = try #require(model.playback)
         #expect(secondPlayback !== firstPlayback)
         #expect(secondPlayback.videoID == second)
@@ -44,13 +44,13 @@ final class QuitCheckpointTests {
 
     @Test func quittingAfterSwitchingVideosSavesTheVideoThatIsPlaying() async throws {
         let (model, first, second) = try await libraryWithTwoVideos()
-        model.selected = first
+        model.nowPlaying = first
         let firstPlayback = try #require(model.playback)
         firstPlayback.screenAppeared()
         try await waitUntilReady(firstPlayback)
         try await seek(firstPlayback, to: 1.0)
 
-        model.selected = second
+        model.nowPlaying = second
         let secondPlayback = try #require(model.playback)
         secondPlayback.screenAppeared()
         try await waitUntilReady(secondPlayback)
@@ -67,13 +67,13 @@ final class QuitCheckpointTests {
 
     @Test func quittingSavesAVideoInPictureInPictureWithNothingSelected() async throws {
         let (model, first, _) = try await libraryWithTwoVideos()
-        model.selected = first
+        model.nowPlaying = first
         let playback = try #require(model.playback)
         playback.screenAppeared()
         try await waitUntilReady(playback)
         playback.playerViewWillStartPicture(inPicture: playback.playerView)
 
-        model.selected = nil
+        model.nowPlaying = nil
         playback.screenDisappeared()
         #expect(model.playback === playback, "Picture in Picture keeps playing without a player view")
         try await seek(playback, to: 1.2)

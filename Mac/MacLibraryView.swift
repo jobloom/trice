@@ -1,42 +1,63 @@
+import AVFoundation
 import SwiftUI
 import TriceCore
 import UniformTypeIdentifiers
 
-/// The Mac window: the videos in the sidebar and the selected one playing in the detail.
+/// The Mac window: All, Continue Watching, Unfiled and the folders in the sidebar, the chosen
+/// list in the middle and the player on the right. A click selects, ⌘-click and ⇧-click select
+/// several; Play, a double-click, Return or Space plays, and what plays stays in the player while
+/// the lists are browsed.
 struct MacLibraryView: View {
     @ObservedObject var model: LibraryModel
+    @Bindable var state: LibraryWindowState
     /// Restored with the window, like its size and position.
-    @SceneStorage("selectedVideo") private var savedSelection = ""
-    @SceneStorage("continueOnly") private var continueOnly = false
-    @State private var search = ""
-    @State private var showImporter = false
-    /// Set while the importer chooses a new copy for a video that is not on this Mac.
-    @State private var relinking: Video?
-    @State private var renaming: Video?
-    @State private var removing: Video?
-    @State private var isDropTargeted = false
-    @State private var showDownload = false
+    @SceneStorage("selectedVideo") private var savedNowPlaying = ""
+    @SceneStorage("selectedScope") private var savedScope = LibraryScope.all.key
 
-    private var visible: [Video] { model.videos(matching: search, continueOnly: continueOnly) }
-    private var selectedVideo: Video? { model.videos.first { $0.id == model.selected } }
+    private var currentScope: LibraryScope { state.scope ?? .all }
+    private var visible: [Video] { model.items(in: currentScope, search: state.search) }
+    private var selectedVideos: [Video] { visible.filter { state.selection.contains($0.id) } }
+    private var nowPlayingVideo: Video? { model.videos.first { $0.id == model.nowPlaying } }
+    /// Where imports and downloads go: the folder on screen, else Unfiled.
+    private var destination: UUID? { currentScope.folderID }
     private var canImport: Bool { model.isAvailable && !model.isReadOnly && model.importing == nil }
-    private var isPresenting: Bool {
-        showImporter || showDownload || renaming != nil || removing != nil || model.problem != nil
-    }
     private var canDownload: Bool { model.downloads != nil && !model.isReadOnly }
+    private var canChange: Bool { model.isAvailable && !model.isReadOnly }
+    private var isPresenting: Bool {
+        state.showDownload || state.renaming != nil || state.removing != nil || state.folderSheet != nil || state.deletingFolder != nil
+            || model.problem != nil
+    }
 
     var body: some View {
+        withDialogs(splitView)
+            .focusedSceneValue(\.libraryActions, menuActions)
+            .onChange(of: model.nowPlaying) { _, id in savedNowPlaying = id?.uuidString ?? "" }
+            .onChange(of: state.scope) { _, scope in
+                savedScope = (scope ?? .all).key
+                state.selection = []
+            }
+            .onChange(of: model.folders) { _, folders in
+                // The folder on screen was deleted.
+                if let id = state.scope?.folderID, !folders.contains(where: { $0.id == id }) { state.scope = .all }
+            }
+            .onChange(of: model.isLoading) { _, isLoading in if !isLoading { restoreState() } }
+    }
+
+    private var splitView: some View {
         NavigationSplitView {
             sidebar
-                .navigationSplitViewColumnWidth(min: 220, ideal: 280, max: 420)
+                .navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 320)
+        } content: {
+            itemList
+                .navigationSplitViewColumnWidth(min: 280, ideal: 340, max: 560)
         } detail: {
             detail
         }
-        .searchable(text: $search, placement: .sidebar, prompt: "Find a video")
+        .searchable(text: $state.search, placement: .sidebar, prompt: "Find in \(model.title(of: currentScope))")
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 if model.downloads != nil {
-                    Button("Download from YouTube", systemImage: "arrow.down.circle") { showDownload = true }
+                    Button("Download from YouTube", systemImage: "arrow.down.circle") { openDownload() }
                         .help("Download a YouTube video (⇧⌘D)")
                         .disabled(!canDownload)
                         .accessibilityIdentifier("download-video")
@@ -48,86 +69,159 @@ struct MacLibraryView: View {
             }
         }
         .dropDestination(for: URL.self) { urls, _ in
-            guard canImport, !urls.isEmpty else { return false }
-            model.startImport(urls.map(Self.filePathURL))
-            return true
+            drop(urls, on: currentScope)
         } isTargeted: { targeted in
-            isDropTargeted = targeted && canImport
+            state.isDropTargeted = targeted && canImport
         }
-        .overlay { if isDropTargeted { DropHighlight() } }
-        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.movie],
-                      allowsMultipleSelection: relinking == nil) { result in
-            switch result {
-            case .success(let urls):
-                model.startImport(urls, replacing: relinking)
-            case .failure(let error):
-                if (error as NSError).code != NSUserCancelledError { model.problem = error.localizedDescription }
+        .overlay { if state.isDropTargeted, state.dropTarget == nil { DropHighlight() } }
+    }
+
+    private func withDialogs(_ content: some View) -> some View {
+        content
+        .sheet(item: $state.renaming) { video in RenameSheet(video: video, model: model) }
+        .sheet(item: $state.folderSheet) { sheet in
+            FolderEditor(draft: sheet, model: model) { folder in
+                // A folder made with New Folder opens; one made to move items into stays put.
+                if case let .create(items) = sheet.purpose, items.isEmpty { state.scope = .folder(folder.id) }
             }
-            relinking = nil
         }
-        .sheet(item: $renaming) { video in RenameSheet(video: video, model: model) }
-        .sheet(isPresented: $showDownload) {
-            if let downloads = model.downloads { DownloadSheet(downloads: downloads) }
+        .sheet(isPresented: $state.showDownload) {
+            if let downloads = model.downloads {
+                DownloadSheet(downloads: downloads, folders: model.folders)
+            }
         }
-        .confirmationDialog("Remove this video?", isPresented: Binding(
-            get: { removing != nil }, set: { if !$0 { removing = nil } }
-        ), titleVisibility: .visible, presenting: removing) { video in
-            Button("Remove “\(video.title)”", role: .destructive) {
-                Task { await model.remove(video) }
+        .confirmationDialog(state.removing.map(removalTitle) ?? "", isPresented: Binding(
+            get: { state.removing != nil }, set: { if !$0 { state.removing = nil } }
+        ), titleVisibility: .visible, presenting: state.removing) { removal in
+            Button(removalButton(removal), role: .destructive) {
+                state.selection.subtract(removal.ids)
+                Task { await model.remove(removal.ids) }
             }
             Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("This removes Trice’s copy and its playback progress. Your original file stays where it is.")
+        } message: { removal in
+            Text(removalMessage(removal))
+        }
+        .confirmationDialog(state.deletingFolder.map { "Delete the folder “\($0.name)”?" } ?? "", isPresented: Binding(
+            get: { state.deletingFolder != nil }, set: { if !$0 { state.deletingFolder = nil } }
+        ), titleVisibility: .visible, presenting: state.deletingFolder) { folder in
+            let count = model.count(in: .folder(folder.id))
+            Button(count == 0 ? "Delete Folder" : "Delete Folder, Keep Items") {
+                Task { await model.deleteFolder(folder, deletingItems: false) }
+            }
+            if count > 0 {
+                Button(count == 1 ? "Delete Folder and Its Item" : "Delete Folder and Its \(count) Items", role: .destructive) {
+                    Task { await model.deleteFolder(folder, deletingItems: true) }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { folder in
+            Text(deletionMessage(folder))
         }
         .alert("Something needs attention", isPresented: Binding(
             get: { model.problem != nil }, set: { if !$0 { model.problem = nil } }
         )) { Button("OK") { model.problem = nil } } message: { Text(model.problem ?? "") }
-        .focusedSceneValue(\.libraryActions, menuActions)
-        .onChange(of: model.selected) { _, id in savedSelection = id?.uuidString ?? "" }
-        .onChange(of: model.isLoading) { _, isLoading in if !isLoading { restoreSelection() } }
     }
 
+    // MARK: Sidebar
+
     private var sidebar: some View {
-        VStack(spacing: 0) {
-            Picker("Show", selection: $continueOnly) {
-                Text("All Videos").tag(false)
-                Text("Continue Watching").tag(true)
+        List(selection: $state.scope) {
+            Section {
+                scopeRow(.all)
+                scopeRow(.continueWatching)
+                scopeRow(.unfiled)
             }
-            .pickerStyle(.segmented).labelsHidden()
-            .padding(.horizontal, 10).padding(.vertical, 8)
+            Section("Folders") {
+                ForEach(model.folders) { folder in
+                    scopeRow(.folder(folder.id))
+                        .contextMenu {
+                            if canChange {
+                                Button("Edit Folder…") { state.folderSheet = FolderDraft(.edit(folder)) }
+                                Divider()
+                                Button("Delete Folder…", role: .destructive) { state.deletingFolder = folder }
+                            }
+                        }
+                }
+            }
+        }
+        .listStyle(.sidebar)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            HStack {
+                Button { state.folderSheet = FolderDraft(.create(moving: [])) } label: {
+                    Label("New Folder", systemImage: "folder.badge.plus")
+                }
+                .buttonStyle(.borderless)
+                .disabled(!canChange)
+                .help("Make a folder for music or videos (⇧⌘N)")
+                .accessibilityIdentifier("new-folder")
+                Spacer()
+            }
+            .padding(.horizontal, 12).padding(.vertical, 10)
+        }
+        .navigationTitle("Trice")
+    }
+
+    /// A list in the sidebar. Items dragged onto Unfiled or a folder move there; files dropped on
+    /// it are imported into it.
+    private func scopeRow(_ scope: LibraryScope) -> some View {
+        ScopeLabel(title: model.title(of: scope), systemImage: model.systemImage(of: scope), count: model.count(in: scope))
+            .overlay {
+                if state.dropTarget == scope {
+                    RoundedRectangle(cornerRadius: 6).strokeBorder(.tint, lineWidth: 2).padding(-3)
+                }
+            }
+            .onDrop(of: [.url, .fileURL], isTargeted: Binding(
+                get: { state.dropTarget == scope },
+                set: { targeted in
+                    if targeted { state.dropTarget = scope } else if state.dropTarget == scope { state.dropTarget = nil }
+                })) { providers in
+                    loadURLs(from: providers) { urls in _ = drop(urls, on: scope) }
+                    return !providers.isEmpty
+                }
+            .accessibilityIdentifier(model.identifier(of: scope))
+            .tag(scope)
+    }
+
+    // MARK: List
+
+    private var itemList: some View {
+        let items = visible
+        return VStack(spacing: 0) {
             if model.isReadOnly {
                 Label("This library was saved by a newer version of Trice. You can watch your videos; "
                       + "update Trice to import, rename or remove them, or to save progress.", systemImage: "lock")
                     .font(.footnote).foregroundStyle(.secondary)
-                    .padding(.horizontal, 10).padding(.bottom, 8)
+                    .padding(.horizontal, 10).padding(.vertical, 8)
+            }
+            if let hint = model.sortingHintFolder, currentScope == .folder(hint) {
+                SortingHint { model.dismissSortingHint() }
             }
             if model.isLoading || !model.isAvailable {
                 Spacer()
-            } else if visible.isEmpty {
-                Group {
-                    if !search.isEmpty {
-                        ContentUnavailableView.search(text: search)
-                    } else if continueOnly {
-                        ContentUnavailableView("All caught up", systemImage: "checkmark.circle",
-                                               description: Text("Videos you start will appear here."))
-                    } else {
-                        ContentUnavailableView("No videos yet", systemImage: "play.rectangle")
-                    }
-                }
-                .frame(maxHeight: .infinity)
+            } else if items.isEmpty {
+                ScopeEmptyView(scope: currentScope, title: model.title(of: currentScope),
+                               libraryIsEmpty: model.videos.isEmpty, search: state.search, canAdd: canImport,
+                               importFiles: openImporter,
+                               download: model.downloads == nil ? nil : { openDownload() })
+                    .frame(maxHeight: .infinity)
             } else {
-                List(selection: $model.selected) {
-                    ForEach(visible) { video in
-                        let isMissing = model.missing.contains(video.id)
-                        NavigationLink(value: video.id) {
-                            VideoRow(video: video, url: model.localURL(for: video), isMissing: isMissing)
-                        }
-                        .contextMenu { rowActions(for: video, isMissing: isMissing) }
-                        .accessibilityHint(isMissing ? "Not on this Mac. Select it to re-import or remove it."
-                                                     : "Select it to play. Rename and remove are in the Video menu.")
+                List(selection: $state.selection) {
+                    ForEach(items) { video in
+                        VideoRow(video: video, url: model.localURL(for: video), isMissing: model.missing.contains(video.id),
+                                 isPlaying: model.nowPlaying == video.id, folderName: folderName(of: video))
+                            // The list's own dragging, which keeps clicks selecting; a drag of a selected row
+                            // carries the whole selection.
+                            .itemProvider { NSItemProvider(object: ItemDrag.url(for: dragged(video.id, among: items)) as NSURL) }
+                            .accessibilityIdentifier("item-" + video.title)
                     }
                 }
-                .listStyle(.sidebar)
+                .contextMenu(forSelectionType: UUID.self) { ids in
+                    itemMenu(ids)
+                } primaryAction: { ids in
+                    play(ids)
+                }
+                .onDeleteCommand { if canChange, !state.selection.isEmpty { state.removing = ItemSet(state.selection) } }
+                .accessibilityIdentifier("item-list")
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -138,8 +232,51 @@ struct MacLibraryView: View {
                 if let downloads = model.downloads { DownloadsBar(downloads: downloads) }
             }
         }
-        .navigationTitle("Trice")
+        .navigationTitle(model.title(of: currentScope))
+        .toolbar {
+            ToolbarItem { SortMenu(model: model, scope: currentScope) }
+        }
     }
+
+    /// The folder of each item, in the lists that show several folders.
+    private func folderName(of video: Video) -> String? {
+        switch currentScope {
+        case .all, .continueWatching: model.folder(video.folderID)?.name ?? "Unfiled"
+        case .unfiled, .folder: nil
+        }
+    }
+
+    /// A drag from a selected row carries the whole state.selection, in the list's order.
+    private func dragged(_ id: UUID, among items: [Video]) -> [UUID] {
+        state.selection.contains(id) ? items.filter { state.selection.contains($0.id) }.map(\.id) : [id]
+    }
+
+    @ViewBuilder private func itemMenu(_ ids: Set<UUID>) -> some View {
+        let videos = visible.filter { ids.contains($0.id) }
+        if let first = videos.first {
+            Button("Play") { play(ids) }
+            if canChange {
+                Menu("Move to") { moveItems(ids) }
+                if videos.count == 1 {
+                    Button("Rename…") { state.renaming = first }
+                    if model.missing.contains(first.id) {
+                        Button("Re-import…") { reimport(first) }.disabled(!canImport)
+                    }
+                }
+                Divider()
+                Button(videos.count == 1 ? "Remove from Library…" : "Remove \(videos.count) Items from Library…",
+                       role: .destructive) { state.removing = ItemSet(ids) }
+            }
+        }
+    }
+
+    private func moveItems(_ ids: Set<UUID>) -> some View {
+        MoveMenuItems(folders: model.folders, current: model.sharedFolder(of: ids),
+                      move: { target in Task { await model.move(ids, to: target) } },
+                      newFolder: { state.folderSheet = FolderDraft(.create(moving: ids)) })
+    }
+
+    // MARK: Detail
 
     @ViewBuilder private var detail: some View {
         if model.isLoading {
@@ -152,80 +289,272 @@ struct MacLibraryView: View {
             } actions: {
                 Button("Try Again") { Task { await model.load() } }
             }
-        } else if let video = selectedVideo {
+        } else if let video = nowPlayingVideo {
             Group {
                 if model.missing.contains(video.id) {
-                    MissingVideoView(video: video, canChange: !model.isReadOnly,
-                                     reimport: { reimport(video) }, remove: { removing = video })
+                    MissingVideoView(video: video, canChange: canChange,
+                                     reimport: { reimport(video) }, remove: { state.removing = ItemSet([video.id]) })
                 } else if let playback = model.playback, playback.videoID == video.id {
-                    MacPlayerView(video: video, playback: playback)
+                    MacPlayerView(video: video, playback: playback) { model.stop() }
                 } else {
                     ProgressView()
                 }
             }
             .id(video.id)
-        } else if model.videos.isEmpty {
+        } else if state.selection.count == 1, let video = selectedVideos.first {
+            if model.missing.contains(video.id) {
+                MissingVideoView(video: video, canChange: canChange,
+                                 reimport: { reimport(video) }, remove: { state.removing = ItemSet([video.id]) })
+            } else {
+                ItemPreview(video: video, url: model.localURL(for: video),
+                            folderName: model.folder(video.folderID)?.name ?? "Unfiled") { model.play(video.id) }
+                    .id(video.id)
+            }
+        } else if state.selection.count > 1 {
             ContentUnavailableView {
-                Label("Make room for your favorites", systemImage: "play.rectangle")
+                Label("\(state.selection.count) items selected", systemImage: "square.stack.3d.up")
             } description: {
-                Text("Import a video, or drop one here, to watch it in Trice. The original stays where it is.")
+                Text("Drag them onto a folder in the sidebar, or move or remove them all at once.")
             } actions: {
-                Button("Import Videos…") { openImporter() }.disabled(!canImport)
-                if model.downloads != nil {
-                    Button("Download from YouTube…") { showDownload = true }.disabled(!canDownload)
+                if canChange {
+                    Menu("Move to") { moveItems(state.selection) }.fixedSize()
+                    Button("Remove from Library…", role: .destructive) { state.removing = ItemSet(state.selection) }
                 }
             }
         } else {
-            ContentUnavailableView("Pick something to watch", systemImage: "play.rectangle.on.rectangle",
-                                   description: Text("Your library, at your pace."))
+            ContentUnavailableView("Nothing playing", systemImage: "play.rectangle.on.rectangle",
+                                   description: Text("Double-click an item to play it, or select it and press Return."))
         }
     }
 
-    @ViewBuilder private func rowActions(for video: Video, isMissing: Bool) -> some View {
-        if !model.isReadOnly {
-            if isMissing {
-                Button("Re-import…") { reimport(video) }.disabled(!canImport)
-            }
-            Button("Rename…") { renaming = video }
-            Divider()
-            Button("Remove from Library…", role: .destructive) { removing = video }
-        }
-    }
+    // MARK: Actions
 
     /// The menu bar's actions for this window, unavailable while a sheet or dialog is open.
     private var menuActions: LibraryActions {
-        guard !isPresenting else { return LibraryActions() }
+        guard !isPresenting, model.isAvailable else { return LibraryActions() }
         var actions = LibraryActions()
-        if canImport { actions.importVideos = { openImporter() } }
-        if canDownload { actions.downloadFromYouTube = { showDownload = true } }
-        if let video = selectedVideo, !model.isReadOnly {
-            actions.renameSelected = { renaming = video }
-            actions.removeSelected = { removing = video }
-            if canImport, model.missing.contains(video.id) { actions.reimportSelected = { reimport(video) } }
+        actions.find = { SearchField.focus(in: NSApp.keyWindow) }
+        if canImport { actions.importFiles = { openImporter() } }
+        if canDownload { actions.downloadFromYouTube = { openDownload() } }
+        actions.folders = model.folders
+        actions.order = Binding(get: { model.order(for: currentScope) }, set: { model.setOrder($0, for: currentScope) })
+        if canChange { actions.newFolder = { state.folderSheet = FolderDraft(.create(moving: [])) } }
+        let ids = state.selection
+        guard !ids.isEmpty else { return actions }
+        actions.playSelected = { play(ids) }
+        if canChange {
+            actions.removeSelected = { state.removing = ItemSet(ids) }
+            actions.moveSelected = { target in Task { await model.move(ids, to: target) } }
+            actions.moveSelectedToNewFolder = { state.folderSheet = FolderDraft(.create(moving: ids)) }
+            actions.selectionFolder = model.sharedFolder(of: ids)
+            if ids.count == 1, let video = selectedVideos.first {
+                actions.renameSelected = { state.renaming = video }
+                if canImport, model.missing.contains(video.id) { actions.reimportSelected = { reimport(video) } }
+            }
         }
         return actions
     }
 
-    private func openImporter() {
-        relinking = nil
-        showImporter = true
+    /// Plays the first of `ids` in the list's order. One that is not on this Mac opens with
+    /// Re-import and Remove.
+    private func play(_ ids: Set<UUID>) {
+        guard let first = visible.first(where: { ids.contains($0.id) }) else { return }
+        model.play(first.id)
     }
 
-    private func reimport(_ video: Video) {
-        relinking = video
-        showImporter = true
+    private func openImporter() { runImporter(replacing: nil) }
+
+    /// Opens the YouTube sheet, set to download into the folder on screen.
+    private func openDownload() {
+        model.downloads?.destination = destination
+        state.showDownload = true
     }
 
-    /// Selects the video the window showed when it was closed, once the library is open.
-    private func restoreSelection() {
-        guard model.selected == nil, let id = UUID(uuidString: savedSelection),
+    private func reimport(_ video: Video) { runImporter(replacing: video) }
+
+    private func runImporter(replacing target: Video?) {
+        #if DEBUG
+        if LibraryModel.usesStandInImports {
+            model.importStandInClip(into: target == nil ? destination : nil, replacing: target)
+            return
+        }
+        #endif
+        ImportPanel.run(folders: model.folders, destination: destination, allowsMultipleSelection: target == nil,
+                        showsDestination: target == nil) { urls, folderID in
+            guard !urls.isEmpty else { return }
+            model.startImport(urls, into: folderID, replacing: target)
+        }
+    }
+
+    /// Items dragged from a list move to `target`'s folder; files dropped from Finder are imported
+    /// into it (All and Continue Watching import into Unfiled and take no items).
+    private func drop(_ urls: [URL], on target: LibraryScope) -> Bool {
+        state.dropTarget = nil
+        let ids = urls.compactMap(ItemDrag.ids(in:)).flatMap { $0 }
+        if !ids.isEmpty {
+            guard canChange else { return false }
+            switch target {
+            case .unfiled: Task { await model.move(Set(ids), to: nil) }
+            case let .folder(id): Task { await model.move(Set(ids), to: id) }
+            case .all, .continueWatching: return false
+            }
+            return true
+        }
+        let files = urls.filter(\.isFileURL).map(Self.filePathURL)
+        guard canImport, !files.isEmpty else { return false }
+        model.startImport(files, into: target.folderID)
+        return true
+    }
+
+    /// Reads the URLs a drop carries: library items dragged from a list, or files from Finder.
+    private func loadURLs(from providers: [NSItemProvider], then handle: @escaping @MainActor ([URL]) -> Void) {
+        let group = DispatchGroup()
+        let collected = URLCollector()
+        for provider in providers where provider.canLoadObject(ofClass: NSURL.self) {
+            group.enter()
+            _ = provider.loadObject(ofClass: NSURL.self) { object, _ in
+                if let url = object as? URL { collected.add(url) }
+                group.leave()
+            }
+        }
+        group.notify(queue: .main) { MainActor.assumeIsolated { handle(collected.urls) } }
+    }
+
+    /// Opens the list and the item the window showed when it was closed, once the library is open.
+    /// The item comes back paused where it stopped.
+    private func restoreState() {
+        if let saved = LibraryScope(key: savedScope), saved.folderID == nil || model.folder(saved.folderID) != nil {
+            state.scope = saved
+        }
+        guard model.nowPlaying == nil, let id = UUID(uuidString: savedNowPlaying),
               model.videos.contains(where: { $0.id == id }) else { return }
-        model.selected = id
+        model.nowPlaying = id
+    }
+
+    private func removalMessage(_ removal: ItemSet) -> String {
+        removal.ids.count == 1
+            ? "This removes Trice’s copy and its playback progress. Your original file stays where it is."
+            : "This removes Trice’s copies and their playback progress. Your original files stay where they are."
+    }
+
+    private func deletionMessage(_ folder: Folder) -> String {
+        let count = model.count(in: .folder(folder.id))
+        guard count > 0 else { return "The folder is empty." }
+        let items = count == 1 ? "Its item moves" : "Its \(count) items move"
+        return items + " to Unfiled, unless you delete " + (count == 1 ? "it" : "them")
+            + " too. Deleting removes Trice’s copies and their progress; your original files stay where they are."
+    }
+
+    private func removalTitle(_ removal: ItemSet) -> String {
+        removal.ids.count == 1 ? "Remove this video?" : "Remove \(removal.ids.count) items?"
+    }
+
+    private func removalButton(_ removal: ItemSet) -> String {
+        guard removal.ids.count == 1, let id = removal.ids.first, let video = model.videos.first(where: { $0.id == id }) else {
+            return "Remove \(removal.ids.count) Items"
+        }
+        return "Remove “\(video.title)”"
     }
 
     /// Finder can drag file reference URLs (`file:///.file/id=…`); the importer needs the path.
     private static func filePathURL(_ url: URL) -> URL {
         url.isFileURL ? ((url as NSURL).filePathURL ?? url) : url
+    }
+}
+
+/// What the library window shows and asks: the list chosen in the sidebar, the selection, the
+/// search, and the sheet or dialog that is open. The app keeps it, so it outlasts the window.
+@Observable @MainActor
+final class LibraryWindowState {
+    var scope: LibraryScope? = .all
+    var selection = Set<UUID>()
+    var search = ""
+    var renaming: Video?
+    var removing: ItemSet?
+    var folderSheet: FolderDraft?
+    var deletingFolder: Folder?
+    var showDownload = false
+    var isDropTargeted = false
+    /// The sidebar row a drag is over.
+    var dropTarget: LibraryScope?
+}
+
+/// The URLs of a drop, collected from the item providers' callbacks.
+private final class URLCollector: @unchecked Sendable {
+    private let lock = NSLock()
+    private var collected: [URL] = []
+
+    var urls: [URL] { lock.withLock { collected } }
+
+    func add(_ url: URL) { lock.withLock { collected.append(url) } }
+}
+
+/// Finds the window's search field, for ⌘F. SwiftUI's `searchFocused` needs macOS 15.
+@MainActor
+enum SearchField {
+    static func focus(in window: NSWindow?) {
+        guard let window else { return }
+        let toolbarField = window.toolbar?.items.lazy.compactMap { ($0 as? NSSearchToolbarItem)?.searchField }.first
+        guard let field = find(in: window.contentView) ?? toolbarField else { return }
+        window.makeFirstResponder(field)
+    }
+
+    private static func find(in view: NSView?) -> NSSearchField? {
+        guard let view else { return nil }
+        if let field = view as? NSSearchField { return field }
+        for subview in view.subviews {
+            if let field = find(in: subview) { return field }
+        }
+        return nil
+    }
+}
+
+/// The selected item while nothing plays: its picture, name and length, and Play.
+private struct ItemPreview: View {
+    let video: Video
+    let url: URL?
+    let folderName: String
+    let play: () -> Void
+    @State private var thumbnail: CGImage?
+
+    var body: some View {
+        VStack(spacing: 14) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 12).fill(.indigo.opacity(0.12))
+                if let thumbnail {
+                    Image(decorative: thumbnail, scale: 1).resizable().scaledToFill()
+                } else {
+                    Image(systemName: "play.rectangle").font(.largeTitle).foregroundStyle(.indigo)
+                }
+            }
+            .frame(maxWidth: 420).aspectRatio(16 / 9, contentMode: .fit)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .accessibilityHidden(true)
+            Text(video.title).font(.title2.bold()).multilineTextAlignment(.center).lineLimit(3)
+            Text("\(folderName) · \(Duration.seconds(video.duration).formatted(.time(pattern: .hourMinuteSecond)))")
+                .foregroundStyle(.secondary)
+            Button(action: play) {
+                Label(video.position > 0
+                      ? "Resume at \(Duration.seconds(video.position).formatted(.time(pattern: .hourMinuteSecond)))"
+                      : "Play", systemImage: "play.fill")
+                    .padding(.horizontal, 8)
+            }
+            .buttonStyle(.borderedProminent).controlSize(.large)
+            .accessibilityIdentifier("play-selected")
+            Text("Or press Return or Space. Double-click an item in the list to play it straight away.")
+                .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        }
+        .padding(30)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task(id: video.id) {
+            guard let url else { return }
+            // A frame a tenth of the way in: the first one is often black.
+            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+            generator.appliesPreferredTrackTransform = true
+            generator.maximumSize = CGSize(width: 840, height: 472)
+            let time = CMTime(seconds: video.duration / 10, preferredTimescale: 600)
+            if let frame = try? await generator.image(at: time), !Task.isCancelled { thumbnail = frame.image }
+        }
     }
 }
 

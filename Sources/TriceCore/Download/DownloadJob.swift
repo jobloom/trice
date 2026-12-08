@@ -29,6 +29,9 @@ struct DownloadJob: Codable, Sendable, Equatable {
     /// The video's length as YouTube states it, the longest of `lengthSeconds` and the chosen
     /// streams' `approxDurationMs`. The finished file may not be more than a second longer.
     var statedDuration: Double? = nil
+    /// The library folder the video goes into; nil for Unfiled. Kept with the job, so a download
+    /// that resumes after Trice was relaunched still lands there.
+    var folderID: UUID? = nil
 
     var totalBytes: Int64 { streams.reduce(0) { $0 + $1.contentLength } }
 }

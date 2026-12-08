@@ -57,10 +57,120 @@ final class MacLibraryUITests: XCTestCase {
 
         let progress = app.descendants(matching: .any)["download-progress"]
         XCTAssertTrue(progress.waitForExistence(timeout: 10), "the download's progress shows")
-        // A sidebar row reads as one button: "Sunrise over the bay, 0:00:02 · 13 KB".
-        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Sunrise over the bay")).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 60), "the video is in the library")
+        XCTAssertTrue(row("Sunrise over the bay", in: app).waitForExistence(timeout: 60), "the video is in the library")
         XCTAssertTrue(progress.waitForNonExistence(timeout: 30))
+    }
+
+    /// Folders: ⇧⌘N makes one, ⌘O imports into it, Move to and a drag move the item between it and
+    /// Unfiled, and deleting the folder keeps its item. A generated clip stands in for the Open
+    /// panel (debug builds only).
+    func testFoldersImportMoveDragAndDelete() {
+        let app = XCUIApplication()
+        app.launchEnvironment["TRICE_UI_TEST_LIBRARY"] = "1"
+        app.launchEnvironment["TRICE_UI_TEST_IMPORTS"] = "1"
+        app.launchArguments += ["-ApplePersistenceIgnoreState", "YES"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Make room for your favorites"].waitForExistence(timeout: 20))
+
+        app.typeKey("n", modifierFlags: [.command, .shift])
+        let name = app.textFields["folder-name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5), "⇧⌘N opens New Folder")
+        name.typeText("Films")
+        app.buttons["save-folder"].click()
+        let films = element("folder-Films", in: app)
+        XCTAssertTrue(films.waitForExistence(timeout: 5), "the folder is in the sidebar")
+        XCTAssertTrue(app.staticTexts["“Films” is empty"].waitForExistence(timeout: 5), "and open, empty")
+
+        app.typeKey("o", modifierFlags: .command)
+        let clip = row("Test clip", in: app)
+        XCTAssertTrue(clip.waitForExistence(timeout: 60), "⌘O imports into the folder on screen")
+
+        clip.click()
+        app.menuBars.menuBarItems["Video"].click()
+        app.menuBars.menuItems["Move to"].click()
+        app.menuBars.menuItems["Unfiled"].click()
+        XCTAssertTrue(app.staticTexts["“Films” is empty"].waitForExistence(timeout: 10), "Video ▸ Move to ▸ Unfiled")
+        element("unfiled", in: app).click()
+        XCTAssertTrue(clip.waitForExistence(timeout: 10))
+
+        // Slowly, holding over the folder, so the list starts a drag and the folder takes it.
+        clip.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+            .click(forDuration: 1, thenDragTo: films.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
+                   withVelocity: .slow, thenHoldForDuration: 1)
+        XCTAssertTrue(app.staticTexts["Nothing unfiled"].waitForExistence(timeout: 10), "dragged onto Films")
+
+        films.rightClick()
+        app.menuItems["Delete Folder…"].click()
+        // The dialog's own button: the Touch Bar shows one with the same name.
+        let keep = app.sheets.firstMatch.buttons["Delete Folder, Keep Items"].firstMatch
+        XCTAssertTrue(keep.waitForExistence(timeout: 5))
+        keep.click()
+        XCTAssertTrue(films.waitForNonExistence(timeout: 10), "the folder is gone")
+        element("unfiled", in: app).click()
+        XCTAssertTrue(clip.waitForExistence(timeout: 10), "and its item is Unfiled")
+    }
+
+    /// The keys a Mac user expects, with the focus in the list: Return plays the selected video,
+    /// Space pauses it, → skips forward, ⌘. closes the player, ⌘⌫ asks before removing, and ⌘W
+    /// closes the window without quitting, ⌘0 bringing it back.
+    func testKeyboard() {
+        let app = XCUIApplication()
+        app.launchEnvironment["TRICE_UI_TEST_LIBRARY"] = "1"
+        app.launchEnvironment["TRICE_UI_TEST_SAMPLES"] = "1"
+        app.launchArguments += ["-ApplePersistenceIgnoreState", "YES"]
+        app.launch()
+        let hills = row("Midnight Hills", in: app)
+        XCTAssertTrue(hills.waitForExistence(timeout: 240), "the sample videos are in the library")
+        XCTAssertTrue(hills.label.contains("resume at 3:13"), hills.label)
+
+        hills.click()
+        XCTAssertTrue(app.buttons["play-selected"].waitForExistence(timeout: 10), "a click only selects")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(app.buttons["Forward 10 Seconds"].waitForExistence(timeout: 30), "Return plays")
+        XCTAssertEqual(controlsTitle(in: app), "Pause", "it is playing")
+        app.typeKey(" ", modifierFlags: [])
+        XCTAssertEqual(controlsTitle(in: app), "Play", "Space pauses")
+        for _ in 1...3 { app.typeKey(.rightArrow, modifierFlags: []) }
+        app.typeKey(".", modifierFlags: .command)
+        XCTAssertTrue(app.buttons["play-selected"].waitForExistence(timeout: 10), "⌘. closes the player")
+        XCTAssertTrue(hills.label.contains("resume at 3:4"), "three skips of 10 s: \(hills.label)")
+
+        app.typeKey(.delete, modifierFlags: .command)
+        XCTAssertTrue(app.staticTexts["Remove this video?"].waitForExistence(timeout: 5), "⌘⌫ asks first")
+        app.sheets.firstMatch.buttons["Cancel"].firstMatch.click()
+        XCTAssertTrue(hills.waitForExistence(timeout: 5))
+
+        app.typeKey("w", modifierFlags: .command)
+        XCTAssertTrue(app.windows.firstMatch.waitForNonExistence(timeout: 10), "⌘W closes the window")
+        XCTAssertEqual(app.state, .runningForeground, "and Trice keeps running")
+        app.typeKey("0", modifierFlags: .command)
+        if !hills.waitForExistence(timeout: 5) {
+            // Keys may not reach an app without a window here; Window > Trice is the same command.
+            app.menuBars.menuBarItems["Window"].click()
+            app.menuBars.menuItems["Trice"].firstMatch.click()
+        }
+        XCTAssertTrue(hills.waitForExistence(timeout: 10), "Window > Trice (⌘0) brings the window back")
+    }
+
+    /// A list row: one element, identified by its title, whose label reads the title, folder,
+    /// length and progress, such as "Midnight Hills, Unfiled, 5 minutes 12 seconds, 222 KB, 62 percent
+    /// watched, resume at 3:13".
+    private func row(_ title: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: "item-" + title).firstMatch
+    }
+
+    /// An element by its accessibility identifier, wherever it is in the window.
+    private func element(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: identifier).firstMatch
+    }
+
+    /// The first item of the Controls menu: Play or Pause.
+    private func controlsTitle(in app: XCUIApplication) -> String {
+        app.menuBars.menuBarItems["Controls"].click()
+        let pause = app.menuBars.menuBarItems["Controls"].menuItems["Pause"]
+        let title = pause.waitForExistence(timeout: 2) ? "Pause" : "Play"
+        app.typeKey(.escape, modifierFlags: [])
+        return title
     }
 
     /// The Open panel shows as a sheet on the window; Escape cancels it.
@@ -72,5 +182,7 @@ final class MacLibraryUITests: XCTestCase {
         XCTAssertTrue(panel.waitForExistence(timeout: 15), "the Open panel appears", file: file, line: line)
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(panel.waitForNonExistence(timeout: 10), "Escape cancels it", file: file, line: line)
+        // The panel runs in a process of its own; Trice is frontmost again once it has gone.
+        app.activate()
     }
 }

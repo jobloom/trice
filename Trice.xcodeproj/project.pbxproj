@@ -128,6 +128,7 @@
 				B6FC12A8FEAB44048A4B9041,
 				44F79C877E01AEF3CF5C90B7,
 				15AC9F95F84665771657C108,
+				C56818484E70BD550C26CBE3,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -279,6 +280,7 @@
 				22A168928791B01CA0492FA0,
 				0D543ED5963078E1707031FE,
 				5F06A40EDF2DE70481465A50,
+				E4BCC76B2B24E025C8EA5A09,
 			);
 			sourceTree = "<group>";
 		};
@@ -650,6 +652,7 @@
 				A9C8702DBE54FB15C800BEEE,
 				01ACF68605B47F79DC6C2DFC,
 				FEAAF5A0DABABAD1535DA38A,
+				3182CD2FF85D47E98CF7B4C5,
 			);
 			path = Mac;
 			sourceTree = "<group>";
@@ -727,6 +730,8 @@
 				0ABAA9C5B212EC16B6323F39,
 				6C9F3B3EA89DDCAB877C8FDF,
 				3F6E76AA86E6B09AC9EE2E6F,
+				002EAB0CE8E9E1F4BD1A7381,
+				9816D89055DDF2F744FD16B4,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1428,6 +1433,30 @@
 			productName = TriceMacScreenshots;
 			productReference = 079C572408E01862FF6D09E2;
 			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		E4BCC76B2B24E025C8EA5A09 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = FolderViews.swift;
+			sourceTree = "<group>";
+		};
+		C56818484E70BD550C26CBE3 = {
+			isa = PBXBuildFile;
+			fileRef = E4BCC76B2B24E025C8EA5A09;
+		};
+		002EAB0CE8E9E1F4BD1A7381 = {
+			isa = PBXBuildFile;
+			fileRef = E4BCC76B2B24E025C8EA5A09;
+		};
+		3182CD2FF85D47E98CF7B4C5 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ImportPanel.swift;
+			sourceTree = "<group>";
+		};
+		9816D89055DDF2F744FD16B4 = {
+			isa = PBXBuildFile;
+			fileRef = 3182CD2FF85D47E98CF7B4C5;
 		};
 	};
 	rootObject = 98F54143AB4E86B28C3AFEE0;

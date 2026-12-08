@@ -42,8 +42,80 @@ final class LibraryUITests: XCTestCase {
 
         let progress = app.descendants(matching: .any)["download-progress"]
         XCTAssertTrue(progress.waitForExistence(timeout: 10), "the download's progress shows")
-        XCTAssertTrue(app.staticTexts["Sunrise over the bay"].waitForExistence(timeout: 60), "the video is in the library")
+        XCTAssertTrue(row("Sunrise over the bay", in: app).waitForExistence(timeout: 60), "the video is in the library")
         XCTAssertTrue(progress.waitForNonExistence(timeout: 30))
         XCTAssertFalse(app.descendants(matching: .any)["interrupted-download"].exists)
+    }
+
+    /// Folders: make one, import into it, move the item to Unfiled and back with the move sheet,
+    /// and delete the folder keeping its item. A generated clip stands in for the Files picker
+    /// (debug builds only).
+    func testFoldersImportMoveAndDelete() {
+        let app = XCUIApplication()
+        // In landscape an iPad shows the folders beside the list.
+        if UIDevice.current.userInterfaceIdiom == .pad { XCUIDevice.shared.orientation = .landscapeLeft }
+        app.launchEnvironment["TRICE_UI_TEST_LIBRARY"] = "1"
+        app.launchEnvironment["TRICE_UI_TEST_IMPORTS"] = "1"
+        app.launch()
+
+        showFolders(app)
+        app.buttons["new-folder"].tap()
+        let name = app.textFields["folder-name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        name.tap()
+        name.typeText("Films")
+        app.buttons["save-folder"].tap()
+        XCTAssertTrue(app.staticTexts["“Films” is empty"].waitForExistence(timeout: 10), "the new folder opens, empty")
+
+        app.buttons.matching(identifier: "import-video").firstMatch.tap()
+        let clip = row("Test clip", in: app)
+        XCTAssertTrue(clip.waitForExistence(timeout: 60), "the import goes into the folder on screen")
+
+        clip.swipeLeft()
+        app.buttons["Move"].firstMatch.tap()
+        let unfiled = app.buttons["Unfiled"]
+        XCTAssertTrue(unfiled.waitForExistence(timeout: 10))
+        unfiled.tap()
+        XCTAssertTrue(app.staticTexts["“Films” is empty"].waitForExistence(timeout: 10), "moved to Unfiled")
+
+        showFolders(app)
+        element("unfiled", in: app).tap()
+        XCTAssertTrue(clip.waitForExistence(timeout: 10))
+        clip.swipeLeft()
+        app.buttons["Move"].firstMatch.tap()
+        let films = app.buttons["move-to-Films"]
+        XCTAssertTrue(films.waitForExistence(timeout: 10))
+        films.tap()
+        XCTAssertTrue(app.staticTexts["Nothing unfiled"].waitForExistence(timeout: 10), "and back into Films")
+
+        showFolders(app)
+        let folder = element("folder-Films", in: app)
+        folder.press(forDuration: 1.2)
+        app.buttons["Delete folder"].firstMatch.tap()
+        let keep = app.buttons["Delete folder, keep items"]
+        XCTAssertTrue(keep.waitForExistence(timeout: 10))
+        keep.tap()
+        XCTAssertTrue(folder.waitForNonExistence(timeout: 10), "the folder is gone")
+        element("unfiled", in: app).tap()
+        XCTAssertTrue(clip.waitForExistence(timeout: 10), "and its item is Unfiled")
+    }
+
+    /// The folders: one step back on iPhone, beside the list on iPad.
+    private func showFolders(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let newFolder = app.buttons["new-folder"]
+        if newFolder.waitForExistence(timeout: 5) { return }
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(newFolder.waitForExistence(timeout: 10), "the folders show", file: file, line: line)
+    }
+
+    /// A list row: one element, identified by its title, whose label reads the title, length and
+    /// progress, such as "Midnight Hills, Unfiled · 0:05:12 · 222 KB, Playback progress, Resume at
+    /// 0:03:13".
+    private func row(_ title: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: "item-" + title).firstMatch
+    }
+
+    private func element(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: identifier).firstMatch
     }
 }

@@ -1,0 +1,151 @@
+import Foundation
+
+/// A key press as the Mac app's menus and key routing see it, without AppKit, so their rules are
+/// tested here.
+public struct KeyPress: Hashable, Sendable {
+    public enum Key: Hashable, Sendable {
+        /// A key that types a character: a letter (lowercase), a digit, punctuation or Space (" ").
+        case character(Character)
+        case leftArrow, rightArrow, upArrow, downArrow
+        case returnKey, escape, tab
+        /// The Delete key, ⌫, which deletes backwards.
+        case delete
+        /// Forward Delete, ⌦.
+        case forwardDelete
+        case other
+    }
+
+    public struct Modifiers: OptionSet, Hashable, Sendable {
+        public let rawValue: Int
+        public init(rawValue: Int) { self.rawValue = rawValue }
+
+        public static let command = Modifiers(rawValue: 1 << 0)
+        public static let option = Modifiers(rawValue: 1 << 1)
+        public static let control = Modifiers(rawValue: 1 << 2)
+        public static let shift = Modifiers(rawValue: 1 << 3)
+    }
+
+    public let key: Key
+    public let modifiers: Modifiers
+
+    public init(_ key: Key, _ modifiers: Modifiers = []) {
+        self.key = key
+        self.modifiers = modifiers
+    }
+
+    /// The character an AppKit menu item needs to answer this key. For ⌫ that is U+0008: in a
+    /// menu, U+007F, the character the key types, stands for Forward Delete, so a menu item on it
+    /// answers ⌦ and never ⌫.
+    public var menuCharacter: Character {
+        switch key {
+        case let .character(character): character
+        case .leftArrow: "\u{F702}"
+        case .rightArrow: "\u{F703}"
+        case .upArrow: "\u{F700}"
+        case .downArrow: "\u{F701}"
+        case .returnKey: "\r"
+        case .escape: "\u{1B}"
+        case .tab: "\t"
+        case .delete: "\u{8}"
+        case .forwardDelete: "\u{7F}"
+        case .other: "\u{0}"
+        }
+    }
+
+    /// How the README and help texts write it, such as ⇧⌘N, ⌘⌫ or Space.
+    public var symbols: String {
+        var text = ""
+        if modifiers.contains(.control) { text += "⌃" }
+        if modifiers.contains(.option) { text += "⌥" }
+        if modifiers.contains(.shift) { text += "⇧" }
+        if modifiers.contains(.command) { text += "⌘" }
+        switch key {
+        case .character(" "): text += "Space"
+        case let .character(character): text += String(character).uppercased()
+        case .leftArrow: text += "←"
+        case .rightArrow: text += "→"
+        case .upArrow: text += "↑"
+        case .downArrow: text += "↓"
+        case .returnKey: text += "Return"
+        case .escape: text += "Esc"
+        case .tab: text += "Tab"
+        case .delete: text += "⌫"
+        case .forwardDelete: text += "⌦"
+        case .other: text += "?"
+        }
+        return text
+    }
+}
+
+/// A Mac menu command with a key. The menus are built from these, and the README lists them.
+public struct Shortcut: Hashable, Sendable {
+    public let title: String
+    public let menu: String
+    public let press: KeyPress
+
+    public init(_ title: String, in menu: String, _ key: KeyPress.Key, _ modifiers: KeyPress.Modifiers = []) {
+        self.title = title
+        self.menu = menu
+        press = KeyPress(key, modifiers)
+    }
+}
+
+public enum Shortcuts {
+    public static let newFolder = Shortcut("New Folder", in: "File", .character("n"), [.shift, .command])
+    public static let importFiles = Shortcut("Import Videos…", in: "File", .character("o"), .command)
+    public static let download = Shortcut("Download from YouTube…", in: "File", .character("d"), [.shift, .command])
+    public static let find = Shortcut("Find…", in: "Edit", .character("f"), .command)
+    public static let play = Shortcut("Play", in: "Video", .returnKey)
+    public static let rename = Shortcut("Rename…", in: "Video", .character("r"), [.shift, .command])
+    public static let remove = Shortcut("Remove from Library…", in: "Video", .delete, .command)
+    public static let playPause = Shortcut("Play/Pause", in: "Controls", .character(" "))
+    public static let stop = Shortcut("Stop", in: "Controls", .character("."), .command)
+    public static let skipBack = Shortcut("Skip Back 10 Seconds", in: "Controls", .leftArrow)
+    public static let skipForward = Shortcut("Skip Forward 10 Seconds", in: "Controls", .rightArrow)
+    public static let volumeUp = Shortcut("Volume Up", in: "Controls", .upArrow, .command)
+    public static let volumeDown = Shortcut("Volume Down", in: "Controls", .downArrow, .command)
+    public static let mute = Shortcut("Mute", in: "Controls", .downArrow, [.option, .command])
+    public static let showLibrary = Shortcut("Trice", in: "Window", .character("0"), .command)
+
+    /// In the order the menus show them.
+    public static let all: [Shortcut] = [
+        newFolder, importFiles, download, find, play, rename, remove,
+        playPause, stop, skipBack, skipForward, volumeUp, volumeDown, mute, showLibrary,
+    ]
+}
+
+/// Where the Mac app sends a key press before AppKit's usual order, in which a key goes to the
+/// window's views and then to the menus as a shortcut, and only then to the focused view.
+public enum KeyRoute: Equatable, Sendable {
+    /// Straight to the text field being edited; the menus never see it.
+    case textField
+    /// To the menus first, so a shortcut does the same wherever the focus is, also on the video.
+    case menusFirst
+    /// AppKit's usual order.
+    case usual
+}
+
+public enum KeyRouting {
+    /// `editingText`: a text field is being edited. `inSheet`: the key window is a sheet, whose
+    /// default and Cancel buttons own Return and Escape.
+    public static func route(_ press: KeyPress, editingText: Bool, inSheet: Bool) -> KeyRoute {
+        if editingText {
+            if inSheet, press.modifiers.isEmpty, press.key == .returnKey || press.key == .escape { return .usual }
+            return isTextEditing(press) ? .textField : .usual
+        }
+        if !inSheet, Shortcuts.all.contains(where: { $0.press == press }) { return .menusFirst }
+        return .usual
+    }
+
+    /// The keys a text field uses: anything typed without ⌘ or ⌃, and ⌘ with an arrow or a Delete
+    /// key, which move to the start or end of the line or text and delete to the start of the line.
+    public static func isTextEditing(_ press: KeyPress) -> Bool {
+        if press.modifiers.contains(.control) { return false }
+        guard press.modifiers.contains(.command) else { return true }
+        guard press.modifiers == .command else { return false }
+        switch press.key {
+        case .leftArrow, .rightArrow, .upArrow, .downArrow, .delete, .forwardDelete: return true
+        default: return false
+        }
+    }
+}

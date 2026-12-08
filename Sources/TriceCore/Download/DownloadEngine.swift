@@ -44,6 +44,8 @@ public struct InterruptedDownload: Sendable, Identifiable, Hashable {
     public let receivedBytes: Int64
     public let totalBytes: Int64
     public let startedAt: Date
+    /// The library folder it goes into; nil for Unfiled.
+    public var folderID: UUID? = nil
 }
 
 /// Downloads ordinary public YouTube videos into a `VideoLibrary`: resolve a link, pick one of
@@ -164,9 +166,10 @@ public actor DownloadEngine {
                             formats: answer.formats, answer: answer)
     }
 
-    /// Downloads one of `video`'s qualities into the library and returns the new library entry.
-    /// Cancelling the calling task stops the transfer and keeps what was downloaded for `resume`.
-    public func download(_ video: YouTubeVideo, quality: DownloadQuality,
+    /// Downloads one of `video`'s qualities into the library, in the folder `folderID` (nil for
+    /// Unfiled), and returns the new library entry. Cancelling the calling task stops the transfer
+    /// and keeps what was downloaded for `resume`, which still puts it in that folder.
+    public func download(_ video: YouTubeVideo, quality: DownloadQuality, into folderID: UUID? = nil,
                          progress: @escaping @Sendable (DownloadProgress) -> Void = { _ in }) async throws -> Video {
         guard options.noticeAccepted() else { throw DownloadError.noticeNotAccepted }
         guard !library.health.isReadOnly else { throw LibraryError.newerLibrary }
@@ -190,7 +193,7 @@ public actor DownloadEngine {
         let stated = ([answer.duration] + parts.compactMap { $0.1.duration }).max() ?? 0
         let job = DownloadJob(id: UUID(), videoID: video.videoID, title: video.title, client: answer.client.name,
                               qualityLabel: quality.label, createdAt: options.now(), streams: streams,
-                              statedDuration: stated > 0 ? stated : nil)
+                              statedDuration: stated > 0 ? stated : nil, folderID: folderID)
         try checkSpace(for: job)
         try FileManager.default.createDirectory(at: folder(for: job.id), withIntermediateDirectories: false)
         try save(job)
@@ -221,7 +224,7 @@ public actor DownloadEngine {
             found.append(InterruptedDownload(
                 id: id, videoID: job.videoID, title: job.title, sourceURL: YouTubeLink.watchURL(job.videoID),
                 qualityLabel: job.qualityLabel, receivedBytes: receivedBytes(job), totalBytes: job.totalBytes,
-                startedAt: job.createdAt))
+                startedAt: job.createdAt, folderID: job.folderID))
         }
         return found.sorted { $0.startedAt < $1.startedAt }
     }
@@ -499,7 +502,7 @@ public actor DownloadEngine {
         }
         guard inspection.isPlayable else { throw DownloadError.noPlayableFormat }
         let staged = try await library.stageImport(from: output, title: job.title,
-                                                   sourceURL: YouTubeLink.watchURL(job.videoID))
+                                                   sourceURL: YouTubeLink.watchURL(job.videoID), folderID: job.folderID)
         var committing = job
         committing.stagedID = staged.id
         do {

@@ -3,20 +3,47 @@ import AVFoundation
 import CoreGraphics
 import CoreText
 import Foundation
+import TriceCore
 
 /// The videos in the README screenshots: flat-color landscapes with a title, generated on the
 /// device. UI tests ask for them with `TRICE_UI_TEST_SAMPLES=1` next to `TRICE_UI_TEST_LIBRARY=1`,
 /// so they only ever go into an empty library of the tests' own. Only Debug builds have them.
 extension LibraryModel {
     static let sampleVideosKey = "TRICE_UI_TEST_SAMPLES"
+    static let standInImportsKey = "TRICE_UI_TEST_IMPORTS"
 
     static var wantsSampleVideos: Bool {
         let environment = ProcessInfo.processInfo.environment
         return environment[uiTestLibraryKey] == "1" && environment[sampleVideosKey] == "1"
     }
 
+    /// UI tests can't pick a file in the Files picker or the Open panel. With
+    /// `TRICE_UI_TEST_IMPORTS=1` next to `TRICE_UI_TEST_LIBRARY=1`, an import takes a generated
+    /// two-second movie, "Test clip", instead, into the folder the import was for.
+    static var usesStandInImports: Bool {
+        let environment = ProcessInfo.processInfo.environment
+        return environment[uiTestLibraryKey] == "1" && environment[standInImportsKey] == "1"
+    }
+
+    func importStandInClip(into folderID: UUID?, replacing target: Video? = nil) {
+        Task {
+            let folder = FileManager.default.temporaryDirectory
+                .appendingPathComponent("StandInImport-" + UUID().uuidString, isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            do {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let file = folder.appendingPathComponent("Test clip.mp4")
+                try await makeTestMovie(at: file)
+                await importFiles([file], into: folderID, replacing: target)
+            } catch {
+                problem = "The stand-in clip could not be made. \(error.localizedDescription)"
+            }
+        }
+    }
+
     /// Imports the sample videos as the Files picker would, then gives two of them a saved
-    /// position, so their rows show progress and Continue watching lists them.
+    /// position, so their rows show progress and Continue Watching lists them. Three go into a
+    /// Video folder, "Landscapes", next to an empty Music folder.
     func importSampleVideos() async {
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("SampleVideos-" + UUID().uuidString, isDirectory: true)
@@ -46,6 +73,9 @@ extension LibraryModel {
                 guard let video = videos.first(where: { $0.title == sample.title }) else { continue }
                 await saveProgress(video, seconds: video.duration * sample.watched)
             }
+            let landscapes = Set(videos.filter { ["Sunrise Ridge", "Forest Trail", "Golden Dunes"].contains($0.title) }.map(\.id))
+            _ = await createFolder(named: "Landscapes", kind: .video, moving: landscapes)
+            _ = await createFolder(named: "Music", kind: .music)
         } catch {
             problem = "The sample videos could not be made. \(error.localizedDescription)"
         }

@@ -2,11 +2,13 @@ import AVKit
 import SwiftUI
 import TriceCore
 
-/// The detail of the window while a video is open: AVKit's player view with its own keyboard
-/// controls, Picture in Picture and full-screen button, plus 10-second skips in the toolbar.
+/// The detail of the window while an item plays: AVKit's player view with its Picture in Picture
+/// and full-screen buttons, plus 10-second skips and Close in the toolbar.
 struct MacPlayerView: View {
     let video: Video
     @ObservedObject var playback: Playback
+    /// Closes the player, as Controls > Stop does.
+    let close: () -> Void
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -24,9 +26,11 @@ struct MacPlayerView: View {
             .toolbar {
                 ToolbarItemGroup {
                     Button("Back 10 Seconds", systemImage: "gobackward.10") { playback.skip(-10) }
-                        .help("Back 10 seconds (⌘←)")
+                        .help("Back 10 seconds (\(Shortcuts.skipBack.press.symbols))")
                     Button("Forward 10 Seconds", systemImage: "goforward.10") { playback.skip(10) }
-                        .help("Forward 10 seconds (⌘→)")
+                        .help("Forward 10 seconds (\(Shortcuts.skipForward.press.symbols))")
+                    Button("Close Player", systemImage: "xmark.circle", action: close)
+                        .help("Close the player (\(Shortcuts.stop.press.symbols))")
                 }
             }
             .onChange(of: scenePhase) { _, phase in if phase != .active { playback.persist() } }

@@ -1,5 +1,6 @@
 import AppKit
 import Testing
+import TriceCore
 @testable import Trice
 
 /// The app's menu bar, as SwiftUI builds it from `LibraryCommands`.
@@ -13,20 +14,25 @@ struct MenuBarTests {
         }
     }
 
-    @Test func shortcutsUseTheCharactersTheirKeysSend() async throws {
+    /// Every shortcut in the table is on its menu item, with the character AppKit matches to the
+    /// key: ⌘⌫ on U+0008, as U+007F would answer ⌦ instead.
+    @Test func eachShortcutIsOnItsMenuItem() async throws {
         let menu = try await mainMenu()
-        let expected: [(String, String)] = [
-            ("Import Videos…", "o"),
-            ("Skip Back 10 Seconds", String(Character(NSEvent.SpecialKey.leftArrow.unicodeScalar))),
-            ("Skip Forward 10 Seconds", String(Character(NSEvent.SpecialKey.rightArrow.unicodeScalar))),
-            // The Delete key sends U+007F; a menu item on U+0008 shows ⌫ but never matches it.
-            ("Remove from Library…", "\u{7F}"),
-        ]
-        for (title, key) in expected {
-            let found = try #require(self.item(titled: title, in: menu), "\(title) is in a menu")
-            #expect(found.keyEquivalent == key, "\(title)")
-            #expect(found.keyEquivalentModifierMask == .command, "\(title)")
+        for shortcut in Shortcuts.all {
+            let top = try #require(menu.items.first { $0.title == shortcut.menu }?.submenu, "the \(shortcut.menu) menu")
+            // Controls shows Play or Pause in place of Play/Pause.
+            let title = shortcut == Shortcuts.playPause ? "Play" : shortcut.title
+            let found = try #require(self.item(titled: title, in: top), "\(title) is in the \(shortcut.menu) menu")
+            #expect(found.keyEquivalent == String(shortcut.press.menuCharacter), "\(title)")
+            var mask: NSEvent.ModifierFlags = []
+            if shortcut.press.modifiers.contains(.command) { mask.insert(.command) }
+            if shortcut.press.modifiers.contains(.option) { mask.insert(.option) }
+            if shortcut.press.modifiers.contains(.control) { mask.insert(.control) }
+            if shortcut.press.modifiers.contains(.shift) { mask.insert(.shift) }
+            #expect(found.keyEquivalentModifierMask == mask, "\(title)")
         }
+        let remove = try #require(item(titled: "Remove from Library…", in: menu))
+        #expect(remove.keyEquivalent == "\u{8}")
     }
 
     /// The menu bar once SwiftUI has added the app's own menus to it.

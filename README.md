@@ -3,7 +3,8 @@
 A local-video library and player for iPhone, iPad and Mac.
 
 The first milestone is importing files, organizing a private on-device library and resuming
-playback with native controls. Development is tracked in [issue #1](https://github.com/jobloom/trice/issues/1).
+playback with native controls. Development is tracked in [issue #1](https://github.com/jobloom/trice/issues/1);
+the plan for daily use is [issue #9](https://github.com/jobloom/trice/issues/9).
 
 ## Screenshots
 
@@ -61,11 +62,18 @@ Tests:
   opens and cancels the Files picker. Another downloads a video with the stand-in YouTube: accept
   the notice, paste a link, pick a quality, see the progress and find the video in the list.
 - The TriceMac scheme's tests run the same media test on the Mac, inside the App Sandbox. They also
-  check that quitting saves the position of the video that is playing, that the search and rename
-  fields keep ⌘←, ⌘→ and ⌘⌫, that each menu shortcut uses the character its key sends, where the
-  library lives and that its copies stay out of Time Machine.
-  A UI test opens and cancels the Open panel from the toolbar, the File menu and ⌘O; another
-  downloads a video with the stand-in YouTube, as on the iPhone.
+  check that quitting saves the position of the video that is playing, that a text field being
+  edited keeps Space, the arrows, ⌫ and ⌘⌫ from the menus, that each menu item has its shortcut
+  with the character AppKit matches to the key, where the library lives and that its copies stay
+  out of Time Machine.
+  UI tests open and cancel the Open panel from the toolbar, the File menu and ⌘O; download a video
+  with the stand-in YouTube, as on the iPhone; make a folder with ⇧⌘N, import into it, move the item
+  out with Move to and back by dragging it, and delete the folder keeping its item; and press the
+  keys: Return plays, Space pauses, → skips, ⌘. closes the player, ⌘⌫ asks first, ⌘W closes the
+  window and ⌘0 brings it back.
+- An iPhone and iPad UI test makes a folder, imports into it, moves the item out and back with the
+  move sheet and deletes the folder keeping its item. Imports in UI tests take a generated clip
+  instead of the Files picker or the Open panel (`TRICE_UI_TEST_IMPORTS=1`, debug builds only).
 - Test runs never open the real library, and never reach YouTube: the UI tests start the app with
   `TRICE_UI_TEST_YOUTUBE=1`, which in debug builds sends every request to a stand-in that serves
   generated media (`App/UITestYouTube.swift`). Release builds do not contain it.
@@ -84,12 +92,48 @@ iCloud Drive and other providers download it first, copies it into Application S
 that the copy plays and shows its thumbnail, duration and size. A copy on the same volume is an
 APFS clone, which is instant and takes no extra space. Any other copy needs room for the file plus
 200 MB, shows its progress, can be cancelled and keeps going for a while if Trice is sent to the
-background. Search or switch to Continue watching; rename and remove are in the video's actions
-menu. Removing a video deletes Trice's copy and progress, and keeps the original file.
+background. Removing a video deletes Trice's copy and progress, and keeps the original file.
+
+**Folders** keep music and films apart. The sidebar lists:
+
+- **All**, every item, newest first, each with its folder;
+- **Continue Watching**, the videos started and not finished, outside Music folders;
+- **Unfiled**, the items in no folder;
+- your **folders**, each a Music or a Video folder, with how many items it holds.
+
+Folders are one flat list, and an item is in one folder or in none.
+
+- **New Folder** takes a name and a kind. Names are unique, ignoring case, and up to 100
+  characters. Edit Folder renames a folder or changes its kind.
+- **Move to** puts the selected items in a folder or in Unfiled. On the Mac you can also drag them
+  onto a folder in the sidebar, and drop files from Finder on a folder to import them there.
+- **Deleting a folder** asks first. Its items move to Unfiled, unless you choose to delete them
+  too, which removes Trice's copies and their progress; your original files stay where they are.
+- **Imports and downloads** go into the folder on screen, or into Unfiled from All, Unfiled or
+  Continue Watching. On the Mac the Open panel has "Import into" to choose another folder; on
+  iPhone and iPad a long press on Import offers the folders. The YouTube sheet has "Save to", and
+  a download keeps its folder if Trice is relaunched before it finishes.
+- **Order:** a Video folder is sorted by title, numbers in numeric order, so a series is listed
+  1, 2, 3; a Music folder in the order its items were added; All and Unfiled newest first and
+  Continue Watching by what was played last. Sort By changes a list's order, and each list keeps
+  its own.
+- **Choosing is not playing.** On the Mac a click selects, and ⌘-click, ⇧-click and ⌘A select
+  several; Play, a double-click, Return or Space plays. What plays stays in the player while you
+  browse, select or move other items. On iPhone and iPad a tap plays, and Select picks several to
+  move or remove.
+
+Search finds titles in the list on screen.
+
+**The upgrade.** The first launch of this version files a library from before folders into two new
+folders, Videos with every existing item and an empty Music folder, and shows once in Videos:
+"Drag music videos to Music to play them as music". Nothing is lost: every title, position and
+date is kept. The catalog is then version 2 of its format; an older Trice opens it read-only, and
+the catalog as the older version left it is kept next to it as `library-v1-<time>.json`.
 
 Copies are kept out of iCloud and computer backups because they duplicate files you already have.
-The list of videos, with titles and progress, is backed up. After a restore, videos without a copy
-show "Not on this device": re-import the file to keep its name and progress, or remove it.
+The list of videos and folders, with titles and progress, is backed up. After a restore, videos
+without a copy show "Not on this device": re-import the file to keep its name, progress and folder,
+or remove it.
 
 `Sources/TriceCore` keeps the copies and an atomically written, versioned catalog:
 
@@ -97,24 +141,23 @@ show "Not on this device": re-import the file to keep its name and progress, or 
   Launch completes or cleans up imports and removals that were interrupted.
 - A catalog that cannot be read is kept as `library-damaged-*.json` and the library is rebuilt
   from its copies, which return as "Recovered video". Unusable entries are dropped the same way,
-  and the original catalog is kept before it is rewritten.
+  and the original catalog is kept before it is rewritten. A folder that can't be read is dropped
+  and its items become Unfiled; an empty or duplicate folder name is changed.
 - A catalog saved by a newer version of Trice opens read-only: videos play, nothing is written.
 
 ## Mac app
 
-- **Window:** the videos are in the sidebar, with search and All Videos or Continue Watching. The
-  selected video plays in the rest of the window.
-- **Import:** File > Import Videos… (⌘O), the toolbar button, or drop videos on the window. Import
-  works as on iPhone: progress and Cancel at the bottom of the sidebar.
-- **Player:** AVKit's player. Click the video to use its keyboard controls, such as Space to play or
-  pause. Picture in Picture and full screen are in its controls; View > Enter Full Screen shows the
-  whole window full screen.
-- **Menus:** Controls has Play or Pause and Skip Back or Forward 10 Seconds (⌘← and ⌘→). Video has
-  Rename…, Re-import… and Remove from Library… (⌘⌫). While you type in the search or rename field,
-  those three keys edit the text instead.
-- **Quitting:** ⌘Q, closing the window or logging out saves the position of the video that is
-  playing, in the window or in Picture in Picture, and cancels a running import. When macOS restores
-  windows, the window comes back with its size, position and selected video.
+- **Window:** the sidebar with All, Continue Watching, Unfiled and the folders; the chosen list in
+  the middle, with search at the top of the sidebar and Sort By in the toolbar; the player on the
+  right. With nothing playing, the selected item shows with Play.
+- **Import:** File > Import Videos… (⌘O), the toolbar button, or drop videos on the window or on a
+  folder. Import works as on iPhone: progress and Cancel below the list.
+- **Player:** AVKit's player, with Picture in Picture and full screen in its controls.
+- **Quitting:** ⌘Q or logging out saves the position of the video that is playing, in the window or
+  in Picture in Picture, and cancels a running import. Closing the window keeps Trice running, as
+  Music and TV do: a video in it pauses where it is, and the Dock icon, Window > Trice or ⌘0 bring
+  the window back. When macOS restores windows, the window comes back with its size, position,
+  list and the item that was in the player.
 - **Sandbox:** Trice runs in the App Sandbox with the hardened runtime. It can read only the files
   you pick or drop, and has no network access. A build signed to run locally, without a team, has
   no hardened runtime: Xcode leaves it off for that ad-hoc signature. The library is in the app's
@@ -123,13 +166,40 @@ show "Not on this device": re-import the file to keep its name and progress, or 
   and the `Media` folder). Copies are kept out of Time Machine, like iCloud backups on iPhone; the
   list of videos is backed up.
 
+### Keyboard
+
+Every shortcut is in a menu, and works with the focus in the sidebar, the list or the video. While
+you type in the search field, a folder name, Rename or the YouTube link, Space, the arrows, Return,
+⌫ and the ⌘-arrows edit the text instead; in a sheet, Return and Esc press its buttons.
+
+| Key | Command | Menu |
+| --- | --- | --- |
+| Space | Play or pause; with nothing in the player, play the selected item | Controls |
+| Return | Play the selected item (a video resumes where it stopped) | Video |
+| ← → | Skip back or forward 10 seconds | Controls |
+| ↑ ↓ | Move through the list; playback goes on | |
+| ⌘↑ ⌘↓ | Volume up or down by a tenth; Trice keeps the volume | Controls |
+| ⌥⌘↓ | Mute or unmute | Controls |
+| ⌘. | Stop: close the player | Controls |
+| ⌘F | Find in the list on screen | Edit |
+| ⌘O | Import videos into the folder on screen | File |
+| ⇧⌘D | Download from YouTube into the folder on screen | File |
+| ⇧⌘N | New folder | File |
+| ⇧⌘R | Rename the selected item | Video |
+| ⌘⌫, ⌫ | Remove the selected items, after one confirmation | Video |
+| ⌘A, ⌘-click, ⇧-click | Select several items | Edit |
+| ⌘W | Close the window; Trice keeps running | File |
+| ⌘0 | Show the window again | Window |
+| ⌃⌘S | Show or hide the sidebar | View |
+
 ## Player
 
 The native AVKit player provides seeking, playback speed, full screen, AirPlay, available embedded
 subtitles and alternate audio, and Picture in Picture on supported devices. Picture in Picture keeps
 playing after you leave the player and brings you back to it when restored. Extra buttons skip ten
-seconds. Opening a video does not interrupt other audio; Trice takes over when playback starts and
-hands back when playback ends. Progress saves every five seconds, when the app leaves the
+seconds. Playing an item starts it where it stopped. Other apps' audio stops only when playback
+starts, and can resume when it ends. On the Mac the volume, set with the player's slider or ⌘↑ and
+⌘↓, is kept for the next item and launch. Progress saves every five seconds, when the app leaves the
 foreground and when playback ends. Completed videos reopen at the beginning. Codec and track
 availability depend on the file and device; external subtitle files are a later step.
 
@@ -192,15 +262,16 @@ Simulators and the core tests do not cover these. Run them from Xcode on an iPho
 6. Play a 4K HEVC video, a two-hour video, a file with several audio tracks and embedded
    subtitles, and a file with a codec the device cannot play (it should say so). Try AirPlay and
    the speed menu.
-7. Play music in another app and open a video without playing it: the music keeps playing.
-   Play the video: the music stops. Go back to the list: the music can resume.
+7. Play music in another app, then browse Trice's folders: the music keeps playing. Tap a video:
+   the music stops. Go back to the list: the music can resume.
 8. Picture in Picture: start it and go back to the list (it keeps playing), restore it (the
    player comes back), close it from the list (Continue watching shows the saved time), and swipe
    home during playback (it starts automatically). On iPad, pick another video while it plays.
 9. Play to a known time, force-quit Trice and relaunch: playback resumes within five seconds of
    that time. A finished video reopens at the beginning.
 10. Remove the video that is open on iPhone (you return to the list); rename one to an empty name
-    (Save stays disabled).
+    (Save stays disabled). Make a folder, select several videos with Select, move them into it,
+    and delete it keeping its videos: they are in Unfiled.
 11. iPad: rotation, Split View, Slide Over, Stage Manager and a hardware keyboard.
 12. VoiceOver: rows read the title, duration and progress, missing videos say so, and finished
     imports are announced.
@@ -217,22 +288,28 @@ Intel.
 
 1. Import with ⌘O and by dropping files from Finder: from your home folder, an external drive and
    iCloud Drive with the file not yet downloaded. Drop a file that is not a video: Trice says so.
-2. Click the video, then try its keyboard controls and ⌘← and ⌘→. Type in the search field and in
-   Rename: ⌘←, ⌘→ and ⌘⌫ move the caret or delete there, and the video does not skip.
-3. Picture in Picture: start it, switch to another app, then restore it; also close it from its
+   Drop files on a folder in the sidebar: they are imported into it.
+2. With the focus in the sidebar, in the list and on the video, press Space, ← and →, ⌘↑ and ⌘↓.
+   Type in the search field, a folder name and Rename: Space, the arrows, ⌫ and ⌘⌫ type, move the
+   caret or delete there, and the video neither pauses nor skips.
+3. Select a few hundred items with ⌘A or ⇧-click and drag them onto a folder: they all move, and
+   the video that is playing goes on.
+4. Picture in Picture: start it, switch to another app, then restore it; also close it from its
    window. Continue Watching shows the saved time.
-4. Full screen: the green window button (or ⌃⌘F) and the player's own full-screen button; leave
+5. Full screen: the green window button (or ⌃⌘F) and the player's own full-screen button; leave
    both and keep watching.
-5. Play to a known time and press ⌘Q; relaunch: playback resumes at that time. Do the same by
-   closing the window, and with a video in Picture in Picture and nothing selected.
-6. Turn off System Settings > Desktop & Dock > Close windows when quitting an application, quit and
-   relaunch: the window keeps its size, position and selected video.
-7. Run `tmutil isexcluded` on the `Media` folder in the container: it is excluded; `library.json`
+6. Play to a known time and press ⌘Q; relaunch: playback resumes at that time. Close the window
+   instead: the video pauses, Trice keeps running and ⌘0 brings the window back with it.
+7. Turn off System Settings > Desktop & Dock > Close windows when quitting an application, quit and
+   relaunch: the window keeps its size, position, list and the item in the player.
+8. Run `tmutil isexcluded` on the `Media` folder in the container: it is excluded; `library.json`
    is not.
-8. VoiceOver: sidebar rows read the title, duration and progress, and finished imports are
-   announced.
-9. Once YouTube answers this network, download a Creative Commons video from a Release build
-   signed with your team: the sandbox lets it connect, and the video plays from the library.
+9. VoiceOver: sidebar rows read each list's name and count, list rows the title, duration and
+   progress, and finished imports are announced.
+10. Once YouTube answers this network, download a Creative Commons video from a Release build
+    signed with your team: the sandbox lets it connect, and the video plays from the library.
+11. Install over a build from before folders: every video is in Videos, next to an empty Music
+    folder, with its title and progress, and `library-v1-<time>.json` is next to `library.json`.
 
 This milestone covers the local-video workflow selected for #1. Transfer/sync and external
 subtitle import need separate design and device validation.
