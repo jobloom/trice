@@ -110,6 +110,22 @@ final class PlaybackFlowTests {
         #expect(model.nowPlaying == first, "nothing starts on its own")
     }
 
+    /// After a relaunch the item comes back with its list's queue: shuffled when Shuffle is on, so
+    /// the toggle and the order agree.
+    @Test func aRelaunchRestoresShuffleWithTheQueue() async throws {
+        let (model, scope, first, _) = try await folder(of: .music)
+        PlaybackSettings(shuffle: true).save(for: scope, in: model.preferences)
+        model.open(first, in: scope)
+        #expect(model.playbackSettings.shuffle)
+        #expect(model.queue?.isShuffled == true, "the queue is shuffled, as the toggle shows")
+        #expect(model.queue?.current == first && model.nowPlaying == first)
+
+        PlaybackSettings(shuffle: false).save(for: scope, in: model.preferences)
+        model.open(first, in: scope)
+        #expect(!model.playbackSettings.shuffle && model.queue?.isShuffled == false)
+        model.playback.pause()
+    }
+
     @Test func previousRestartsAfterThreeSecondsAndGoesBackBefore() async throws {
         let (model, scope, first, second) = try await folder(of: .video, seconds: 8)
         model.play(second, in: scope, visible: model.items(in: scope))

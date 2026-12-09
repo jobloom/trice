@@ -222,11 +222,13 @@ final class LibraryModel: ObservableObject {
         start(id, autoplay: true)
     }
 
-    /// Opens `id` in the player, paused where it stopped, as when macOS restores the window.
+    /// Opens `id` in the player, paused where it stopped, as when macOS restores the window. With
+    /// Shuffle on for the list, the queue is shuffled again after `id`, so the toggle and the order
+    /// agree.
     func open(_ id: UUID, in scope: LibraryScope = .all) {
         playbackSettings = PlaybackSettings.saved(for: scope, in: preferences)
         queue = PlaybackQueue(starting: id, in: scope, visible: items(in: scope), library: videos, folders: folders,
-                              missing: missing)
+                              missing: missing, shuffled: playbackSettings.shuffle)
         start(id, autoplay: false)
     }
 
