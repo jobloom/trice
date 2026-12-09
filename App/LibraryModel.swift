@@ -178,7 +178,6 @@ final class LibraryModel: ObservableObject {
 
     func localURL(for video: Video) -> URL? { library?.mediaURL(for: video) }
 
-    /// The item's artwork: a downloaded video's thumbnail. Nil when there is none.
     /// The item's picture as it is now: its artwork, such as a download's thumbnail, or else the
     /// frame made from its video earlier. Nil until there is one; `picture(for:)` makes the frame.
     func artworkURL(for video: Video) -> URL? {
