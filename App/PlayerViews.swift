@@ -276,19 +276,25 @@ struct ArtworkThumbnail: View {
     var placeholder = "music.note"
 
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 12).fill(.indigo.opacity(0.15))
-            if let url {
-                AsyncImage(url: url) { image in
-                    image.resizable().scaledToFill()
-                } placeholder: {
-                    Image(systemName: placeholder).font(.largeTitle).foregroundStyle(.indigo)
+        // The shape takes the space offered; the picture fills it and is cut to it, whatever its own
+        // shape, so a wide frame never spills over what is next to a square thumbnail.
+        RoundedRectangle(cornerRadius: 12).fill(.indigo.opacity(0.15))
+            .overlay {
+                if let url {
+                    AsyncImage(url: url) { image in
+                        image.resizable().scaledToFill()
+                    } placeholder: {
+                        symbol
+                    }
+                } else {
+                    symbol
                 }
-            } else {
-                Image(systemName: placeholder).font(.largeTitle).foregroundStyle(.indigo)
             }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .accessibilityHidden(true)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .accessibilityHidden(true)
+    }
+
+    private var symbol: some View {
+        Image(systemName: placeholder).font(.largeTitle).foregroundStyle(.indigo)
     }
 }
