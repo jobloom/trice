@@ -19,12 +19,12 @@ struct MiniPlayerView: View {
                         Text(video.title).font(.headline).lineLimit(1)
                         Text(video.channel ?? model.folder(video.folderID)?.name ?? "Unfiled")
                             .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        TimeSlider(playback: playback)
+                        TimeSlider(model: model, playback: playback)
                     }
                     HStack(spacing: 14) {
                         Button("Previous", systemImage: "backward.end.fill") { model.previous() }
                         Button(playback.isPlaying ? "Pause" : "Play",
-                               systemImage: playback.isPlaying ? "pause.fill" : "play.fill") { playback.togglePlayback() }
+                               systemImage: playback.isPlaying ? "pause.fill" : "play.fill") { model.playPause() }
                             .font(.title2)
                         Button("Next", systemImage: "forward.end.fill") { model.next() }
                             .disabled(!model.canGoNext)

@@ -50,6 +50,66 @@ final class PlaybackFlowTests {
         model.setPlaysNextAutomatically(true)
     }
 
+    /// Skipping to the end ends the video just as playing to the end does: the countdown starts,
+    /// runs on, and the next video plays. (The player still reports playing for a moment after the
+    /// skip ended the video, which used to stop the countdown at once.)
+    @Test func skippingToTheEndStillCountsDownAndPlaysTheNextVideo() async throws {
+        let (model, scope, first, second) = try await folder(of: .video, seconds: 8)
+        model.play(first, in: scope, visible: model.items(in: scope))
+        try await until("the video plays") { model.playback.isReady && model.playback.isPlaying }
+        // Near the end, then → past it, as when skipping the credits.
+        model.seek(to: 6)
+        try await Task.sleep(for: .milliseconds(500))
+        model.skip(10)
+        try await until("Up Next counts down") { model.upNext?.startsAt != nil }
+        try await Task.sleep(for: .seconds(1))
+        #expect(model.upNext?.startsAt != nil, "the countdown runs on")
+        try await until("the next video plays", within: 10) { model.nowPlaying == second && model.playback.isPlaying }
+        #expect(model.upNext == nil)
+        model.playback.pause()
+    }
+
+    /// Play or Pause while Up Next counts down stops the countdown, and Up Next stays as a button.
+    /// Playing again starts the finished video over.
+    @Test func playOrPauseDuringTheCountdownStopsIt() async throws {
+        let (model, scope, first, _) = try await folder(of: .video, seconds: 3)
+        model.play(first, in: scope, visible: model.items(in: scope))
+        try await until("Up Next counts down") { model.upNext?.startsAt != nil }
+        model.playPause()
+        #expect(model.upNext != nil && model.upNext?.startsAt == nil, "the countdown stops; Up Next stays")
+        try await Task.sleep(for: .seconds(6))
+        #expect(model.nowPlaying == first, "nothing starts on its own")
+        model.playPause()
+        try await until("the video plays again from the start") {
+            model.playback.isPlaying && model.playback.currentTime < 2
+        }
+        #expect(model.upNext == nil && model.nowPlaying == first)
+        model.playback.pause()
+    }
+
+    /// A move back before the end, with a position slider, ← or the player's own controls, takes Up
+    /// Next away: the video is being watched again.
+    @Test func movingBackBeforeTheEndTakesUpNextAway() async throws {
+        let (model, scope, first, _) = try await folder(of: .video, seconds: 3)
+        model.play(first, in: scope, visible: model.items(in: scope))
+        try await until("Up Next counts down") { model.upNext?.startsAt != nil }
+        model.seek(to: 0.5)
+        #expect(model.upNext == nil, "a position slider moved back")
+
+        model.play()
+        try await until("Up Next counts down again") { model.upNext?.startsAt != nil }
+        model.skip(-10)
+        #expect(model.upNext == nil, "← skipped back")
+
+        model.play()
+        try await until("Up Next counts down a third time") { model.upNext?.startsAt != nil }
+        // The player's own position slider moves the player itself.
+        await model.playback.player.seek(to: CMTime(seconds: 0.5, preferredTimescale: 600))
+        try await until("Up Next goes") { model.upNext == nil }
+        try await Task.sleep(for: .seconds(6))
+        #expect(model.nowPlaying == first, "nothing starts on its own")
+    }
+
     @Test func previousRestartsAfterThreeSecondsAndGoesBackBefore() async throws {
         let (model, scope, first, second) = try await folder(of: .video, seconds: 8)
         model.play(second, in: scope, visible: model.items(in: scope))

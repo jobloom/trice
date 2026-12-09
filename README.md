@@ -216,10 +216,12 @@ Playing an item makes the list it was started from its queue, fixed as it was sh
   never rolls into a film, and a film never rolls into music.
 - **Next** (⏭, ⌘→, the media keys) plays the next item; **Previous** (⏮, ⌘←) starts the item again
   when it is more than 3 seconds in, else plays the one before. Items not on this device are skipped.
-- **When an item ends:** music goes straight on. A video shows **Up Next** with the next title and
-  picture, counts down five seconds and plays it; Play Now (Return) plays it at once and Cancel
-  (Esc) stops the countdown. Each list has **Play Next Automatically**, on at first; off, playback
-  stops and offers the next item. At the end of the list, with Repeat off, playback stops.
+- **When an item ends**, also when it is skipped or scrubbed to its end: music goes straight on. A
+  video shows **Up Next** with the next title and picture, counts down five seconds and plays it;
+  Play Now (Return) plays it at once. Cancel (Esc) and Play/Pause (Space) stop the countdown, and
+  moving back before the end takes Up Next away. A finished video played again starts from its
+  beginning. Each list has **Play Next Automatically**, on at first; off, playback stops and offers
+  the next item. At the end of the list, with Repeat off, playback stops.
 - **Shuffle** and **Repeat** (off, all, one; ⌘R) belong to the list, as its order does, and are
   kept for it.
 - One player plays every item, so full screen, Picture in Picture, the volume and the speed carry

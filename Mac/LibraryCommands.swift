@@ -161,8 +161,8 @@ private struct PlaybackControls: View {
         control(Shortcuts.previous) { model.previous() }
         control(Shortcuts.next) { model.next() }
             .disabled(!model.canGoNext)
-        control(Shortcuts.skipBack) { playback.skip(-10) }
-        control(Shortcuts.skipForward) { playback.skip(10) }
+        control(Shortcuts.skipBack) { model.skip(-10) }
+        control(Shortcuts.skipForward) { model.skip(10) }
         Divider()
         Toggle("Shuffle", isOn: Binding(get: { model.playbackSettings.shuffle }, set: { model.setShuffle($0) }))
             .disabled(!isLoaded)

@@ -41,9 +41,9 @@ struct MacPlayerView: View {
         .navigationTitle(video.title)
         .toolbar {
             ToolbarItemGroup {
-                Button("Back 10 Seconds", systemImage: "gobackward.10") { playback.skip(-10) }
+                Button("Back 10 Seconds", systemImage: "gobackward.10") { model.skip(-10) }
                     .help("Back 10 seconds (\(Shortcuts.skipBack.press.symbols))")
-                Button("Forward 10 Seconds", systemImage: "goforward.10") { playback.skip(10) }
+                Button("Forward 10 Seconds", systemImage: "goforward.10") { model.skip(10) }
                     .help("Forward 10 seconds (\(Shortcuts.skipForward.press.symbols))")
                 Button("Close Player", systemImage: "xmark.circle") { model.stop() }
                     .help("Close the player (\(Shortcuts.stop.press.symbols))")

@@ -70,7 +70,7 @@ struct MiniPlayerBar: View {
             .accessibilityHint("Shows the player")
             .accessibilityIdentifier("mini-player")
             Button(playback.isPlaying ? "Pause" : "Play", systemImage: playback.isPlaying ? "pause.fill" : "play.fill") {
-                playback.togglePlayback()
+                model.playPause()
             }
             Button("Next", systemImage: "forward.end.fill") { model.next() }
                 .disabled(!model.canGoNext)

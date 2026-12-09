@@ -88,6 +88,11 @@ final class LibraryModel: ObservableObject {
         playback.onFinished = { [weak self] id in self?.itemFinished(id) }
         playback.onVolumeChange = { [weak self] volume, muted in self?.remember(volume: volume, muted: muted) }
         playback.onStateChange = { [weak self] in self?.playbackChanged() }
+        // Also the player's own position slider: back before the end, Up Next goes.
+        playback.onTimeJump = { [weak self] in
+            guard let self else { return }
+            self.moved(to: self.playback.currentTime)
+        }
         // Picture in Picture restored: show its item in the player again.
         playback.onRestore = { [weak self] in
             guard let self, let id = self.playback.videoID else { return }
@@ -226,11 +231,60 @@ final class LibraryModel: ObservableObject {
 
     /// Plays or pauses the item in the player; with none, `orPlay` plays something.
     func togglePlayback(orPlay: (() -> Void)?) {
-        if nowPlaying != nil || playback.videoID != nil, playback.videoID != nil {
-            playback.togglePlayback()
-        } else {
-            orPlay?()
+        if playback.videoID != nil { playPause() } else { orPlay?() }
+    }
+
+    // MARK: The player's controls
+    //
+    // Trice's buttons, the keyboard and Now Playing act through these, so that only something the
+    // person does stops Up Next's countdown: Play or Pause, a move to before the end, Previous, Next
+    // or Esc. Skipping or seeking to the end, which ends the item, starts the countdown and leaves it
+    // running.
+
+    /// Play or Pause. While Up Next counts down it stops the countdown, and Up Next stays as a button.
+    func playPause() {
+        if playback.player.timeControlStatus == .paused { play() } else { pause() }
+    }
+
+    /// Plays the item in the player. While Up Next counts down it only stops the countdown; a
+    /// finished item plays again from its beginning, and Up Next goes.
+    func play() {
+        guard playback.videoID != nil else { return }
+        if upNext?.startsAt != nil {
+            cancelUpNext()
+            return
         }
+        if upNext != nil || reachedEnd { clearUpNext() }
+        playback.play()
+    }
+
+    /// Pauses the item in the player. While Up Next counts down it stops the countdown instead.
+    func pause() {
+        if upNext?.startsAt != nil {
+            cancelUpNext()
+            return
+        }
+        playback.pause()
+    }
+
+    /// Moves the item playing to `seconds`: a position slider or Now Playing.
+    func seek(to seconds: Double) {
+        moved(to: seconds)
+        playback.seek(to: seconds)
+    }
+
+    /// Skips back or forward `seconds`: ← and →, and the 10-second buttons.
+    func skip(_ seconds: Double) {
+        moved(to: playback.currentTime + seconds)
+        playback.skip(seconds)
+    }
+
+    /// The item was moved to `seconds`. Before its end it is being watched again, so Up Next, or the
+    /// end of the list, goes; at its end a countdown runs on.
+    private func moved(to seconds: Double) {
+        guard upNext != nil || reachedEnd, playback.videoID != nil, playback.duration > 0,
+              seconds < playback.duration - 1 else { return }
+        clearUpNext()
     }
 
     /// Whether Next has an item to go to.
@@ -356,17 +410,17 @@ final class LibraryModel: ObservableObject {
         reachedEnd = false
     }
 
-    /// Keeps Now Playing up to date, and stops a countdown once the video plays again.
+    /// Keeps Now Playing up to date. Up Next's countdown is not touched here: the player reports
+    /// playing a moment after an item ended, so only the person's own actions stop it.
     private func playbackChanged() {
-        if upNext?.startsAt != nil, playback.isPlaying { cancelUpNext() }
         if nowPlayingCenter == nil {
             nowPlayingCenter = NowPlaying(commands: .init(
-                play: { [weak self] in self?.playback.play() },
-                pause: { [weak self] in self?.playback.pause() },
-                toggle: { [weak self] in self?.playback.togglePlayback() },
+                play: { [weak self] in self?.play() },
+                pause: { [weak self] in self?.pause() },
+                toggle: { [weak self] in self?.playPause() },
                 next: { [weak self] in self?.next() },
                 previous: { [weak self] in self?.previous() },
-                seek: { [weak self] seconds in self?.playback.seek(to: seconds) }))
+                seek: { [weak self] seconds in self?.seek(to: seconds) }))
         }
         let video = videos.first { $0.id == playback.videoID }
         nowPlayingCenter?.update(video, artworkURL: video.flatMap { library?.artworkURL(for: $0) },

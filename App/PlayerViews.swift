@@ -95,7 +95,7 @@ struct TransportBar: View {
 
     private var playPause: some View {
         Button(playback.isPlaying ? "Pause" : "Play", systemImage: playback.isPlaying ? "pause.fill" : "play.fill") {
-            playback.togglePlayback()
+            model.playPause()
         }
         .help("Play or pause (Space)")
         .accessibilityIdentifier("play-pause")
@@ -198,7 +198,7 @@ struct MusicPanel: View {
                 Text(video.title).font(.title2.bold()).multilineTextAlignment(.center).lineLimit(3)
                 if let channel = video.channel { Text(channel).foregroundStyle(.secondary) }
             }
-            TimeSlider(playback: playback).frame(maxWidth: 480)
+            TimeSlider(model: model, playback: playback).frame(maxWidth: 480)
         }
         .padding(30)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -207,17 +207,19 @@ struct MusicPanel: View {
 
 /// The item's position, which can be dragged, with the time played and left.
 struct TimeSlider: View {
+    let model: LibraryModel
     let playback: Playback
     @ObservedObject var clock: PlaybackClock
 
-    init(playback: Playback) {
+    init(model: LibraryModel, playback: Playback) {
+        self.model = model
         self.playback = playback
         clock = playback.clock
     }
 
     var body: some View {
         VStack(spacing: 4) {
-            Slider(value: Binding(get: { min(clock.elapsed, playback.duration) }, set: { playback.seek(to: $0) }),
+            Slider(value: Binding(get: { min(clock.elapsed, playback.duration) }, set: { model.seek(to: $0) }),
                    in: 0...max(playback.duration, 1))
                 .accessibilityLabel("Position")
                 .accessibilityValue(Self.time(clock.elapsed))

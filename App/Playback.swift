@@ -42,6 +42,9 @@ final class Playback: NSObject, ObservableObject {
     var onFinished: ((UUID) -> Void)?
     /// Called when playing starts or stops, or the position jumps, for Now Playing.
     var onStateChange: (() -> Void)?
+    /// Called after the position jumped: a seek from Trice's controls, Now Playing or the player's
+    /// own controls. Playing on does not call it.
+    var onTimeJump: (() -> Void)?
 
     private var itemObservation: NSKeyValueObservation?
     private var observations: [NSKeyValueObservation] = []
@@ -86,6 +89,14 @@ final class Playback: NSObject, ObservableObject {
                                                                     object: nil, queue: .main) { [weak self] note in
             let item = note.object as? AVPlayerItem
             MainActor.assumeIsolated { self?.itemDidPlayToEnd(item) }
+        })
+        notifications.append(NotificationCenter.default.addObserver(forName: AVPlayerItem.timeJumpedNotification,
+                                                                    object: nil, queue: .main) { [weak self] note in
+            let item = note.object as? AVPlayerItem
+            MainActor.assumeIsolated {
+                guard let self, let item, item === self.player.currentItem, self.isReady else { return }
+                self.onTimeJump?()
+            }
         })
         #if os(iOS)
         // A video player in the background is paused by iOS unless it is taken off its view, so
@@ -142,6 +153,13 @@ final class Playback: NSObject, ObservableObject {
     var currentTime: Double {
         let seconds = player.currentTime().seconds
         return seconds.isFinite ? seconds : 0
+    }
+
+    /// Seconds from the position to the item's end, as the item itself states its length; infinite
+    /// while that length is unknown.
+    var secondsLeft: Double {
+        guard let length = player.currentItem?.duration.seconds, length.isFinite, length > 0 else { return .infinity }
+        return max(0, length - currentTime)
     }
 
     /// Loads `video` from `url`, at `position`, and plays it once that position is restored when
@@ -203,13 +221,20 @@ final class Playback: NSObject, ObservableObject {
         onSave?(id, time)
     }
 
-    /// Starts playing, at once or as soon as the start position is restored.
+    /// Starts playing, at once or as soon as the start position is restored. An item that is at its
+    /// end plays again from the beginning, as in QuickTime Player.
     func play() {
         guard videoID != nil else { return }
-        if isReady { player.play() } else { playsWhenReady = true }
+        guard isReady else {
+            playsWhenReady = true
+            return
+        }
+        if secondsLeft < 0.25 { seek(to: 0) }
+        player.play()
     }
 
     func pause() {
+        playsWhenReady = false
         player.pause()
         persist()
     }
