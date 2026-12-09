@@ -126,7 +126,7 @@ final class MacLibraryUITests: XCTestCase {
         hills.click()
         XCTAssertTrue(app.buttons["play-selected"].waitForExistence(timeout: 10), "a click only selects")
         app.typeKey(.return, modifierFlags: [])
-        XCTAssertTrue(app.buttons["Forward 10 Seconds"].waitForExistence(timeout: 30), "Return plays")
+        XCTAssertTrue(app.buttons["next-item"].waitForExistence(timeout: 30), "Return plays")
         XCTAssertEqual(controlsTitle(in: app), "Pause", "it is playing")
         // ⌘→ plays the next video of the list, ⌘← goes back to it within 3 seconds.
         app.typeKey(.rightArrow, modifierFlags: .command)

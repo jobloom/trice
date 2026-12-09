@@ -2,10 +2,10 @@ import AVKit
 import SwiftUI
 import TriceCore
 
-/// The detail of the window while an item is in the player: the video in AVKit's view, or for an
-/// item without a picture its artwork and position, with the transport bar below, Up Next over it
-/// and 10-second skips and Close in the toolbar. It stays on screen from one item to the next, so
-/// full screen and Picture in Picture carry over.
+/// The detail of the window while an item is in the player: the video in AVKit's view with its
+/// inline controls, or for an item without a picture its artwork and position, with the transport
+/// bar below, Up Next over it, and Full Screen and Close in the toolbar. It stays on screen from one
+/// item to the next, so full screen and Picture in Picture carry over.
 struct MacPlayerView: View {
     @ObservedObject var model: LibraryModel
     @ObservedObject var playback: Playback
@@ -41,10 +41,11 @@ struct MacPlayerView: View {
         .navigationTitle(video.title)
         .toolbar {
             ToolbarItemGroup {
-                Button("Back 10 Seconds", systemImage: "gobackward.10") { model.skip(-10) }
-                    .help("Back 10 seconds (\(Shortcuts.skipBack.press.symbols))")
-                Button("Forward 10 Seconds", systemImage: "goforward.10") { model.skip(10) }
-                    .help("Forward 10 seconds (\(Shortcuts.skipForward.press.symbols))")
+                // AVKit's own full screen button is off: the window goes full screen, with the
+                // player alone in it, as with View > Enter Full Screen.
+                Button("Enter Full Screen", systemImage: "arrow.up.left.and.arrow.down.right") { toggleFullScreen() }
+                    .help("Full screen (⌃⌘F)")
+                    .accessibilityIdentifier("enter-full-screen")
                 Button("Close Player", systemImage: "xmark.circle") { model.stop() }
                     .help("Close the player (\(Shortcuts.stop.press.symbols))")
             }
@@ -52,6 +53,10 @@ struct MacPlayerView: View {
         .onChange(of: scenePhase) { _, phase in if phase != .active { playback.persist() } }
         .onAppear { playback.screenAppeared() }
         .onDisappear { playback.screenDisappeared() }
+    }
+
+    private func toggleFullScreen() {
+        NSApp.windows.first { $0.identifier == LibraryWindowState.windowIdentifier }?.toggleFullScreen(nil)
     }
 }
 

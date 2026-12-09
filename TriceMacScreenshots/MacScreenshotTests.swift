@@ -58,7 +58,7 @@ final class MacScreenshotTests: XCTestCase {
 
         // A double-click plays.
         row("Midnight Hills", in: app).doubleClick()
-        XCTAssertTrue(app.buttons["Forward 10 Seconds"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["next-item"].waitForExistence(timeout: 30))
         settle(2)
         app.menuBars.menuBarItems["Controls"].click()
         settle(1)
@@ -75,6 +75,18 @@ final class MacScreenshotTests: XCTestCase {
         app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.62, dy: 0.5)).hover()
         settle(1)
         snap("player", of: app)
+
+        // Full screen: the video alone, with the same controls, then back with Esc.
+        let fullScreen = app.buttons["enter-full-screen"]
+        if fullScreen.waitForExistence(timeout: 5) {
+            fullScreen.click()
+            settle(4)
+            app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).hover()
+            settle(1)
+            snapScreen("full-screen")
+            app.typeKey(.escape, modifierFlags: [])
+            settle(4)
+        }
 
         // At its end, Up Next counts down to the next video of the list.
         for _ in 0..<14 { app.typeKey(.rightArrow, modifierFlags: []) }

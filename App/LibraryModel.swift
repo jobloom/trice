@@ -273,7 +273,7 @@ final class LibraryModel: ObservableObject {
         playback.seek(to: seconds)
     }
 
-    /// Skips back or forward `seconds`: ← and →, and the 10-second buttons.
+    /// Skips back or forward `seconds`: ← and → and the Controls menu.
     func skip(_ seconds: Double) {
         moved(to: playback.currentTime + seconds)
         playback.skip(seconds)

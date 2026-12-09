@@ -156,7 +156,9 @@ or remove it.
   right. With nothing playing, the selected item shows with Play.
 - **Import:** File > Import… (⌘O), the toolbar button, or drop files on the window or on a folder.
   Import works as on iPhone: progress and Cancel below the list.
-- **Player:** AVKit's player, with Picture in Picture and full screen in its controls.
+- **Player:** AVKit's player with its inline controls: play or pause, skips of 15 seconds, the
+  position, the speed, Picture in Picture, AirPlay and the volume. Full Screen and Close are in the
+  toolbar; ← and → skip 10 seconds.
 - **Quitting:** ⌘Q or logging out saves the position of the video that is playing, in the window or
   in Picture in Picture, and cancels a running import. Closing the window keeps Trice running, as
   Music and TV do: a video in it pauses where it is, and the Dock icon, Window > Trice or ⌘0 bring
@@ -241,8 +243,11 @@ The native AVKit player provides seeking, playback speed, full screen, AirPlay, 
 subtitles and alternate audio, and Picture in Picture on supported devices. Picture in Picture keeps
 playing after you leave the player and brings you back to it when restored. Below it, the transport
 bar has Previous, Play or Pause and Next, the queue's Shuffle, Repeat and Play Next Automatically,
-and where the item is in the queue. On the Mac, the toolbar skips ten seconds and closes the player;
-View > Enter Full Screen (⌃⌘F) shows the player alone, and Esc leaves. Other apps' audio stops only
+and where the item is in the queue. The only controls that look like Previous and Next are the
+transport bar's, and they change the item; the player's own skip buttons show their seconds. On the
+Mac the player uses AVKit's inline controls, whose skips are 15 seconds (← and → skip 10), as its
+floating controls' ◀◀ and ▶▶ only scan. The toolbar's Full Screen, or View > Enter Full Screen
+(⌃⌘F), shows the player alone, and Esc leaves. Other apps' audio stops only
 when playback starts, and can resume when it ends. The volume, set with the player's slider or ⌘↑
 and ⌘↓, is kept for the next item and launch. Progress saves every five seconds, when the app leaves
 the foreground and when playback ends. Codec and track availability depend on the file and device;
@@ -347,8 +352,8 @@ Intel.
    the video that is playing goes on.
 4. Picture in Picture: start it, switch to another app, then restore it; also close it from its
    window. Continue Watching shows the saved time.
-5. Full screen: the green window button (or ⌃⌘F) and the player's own full-screen button; leave
-   both and keep watching.
+5. Full screen: the toolbar's Full Screen, the green window button and ⌃⌘F; the player's controls
+   have no ◀◀ or ▶▶ there either. Leave with Esc and keep watching.
 6. Play to a known time and press ⌘Q; relaunch: playback resumes at that time. Close the window
    instead: the video pauses, Trice keeps running and ⌘0 brings the window back with it.
 7. Turn off System Settings > Desktop & Dock > Close windows when quitting an application, quit and

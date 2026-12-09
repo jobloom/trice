@@ -136,11 +136,17 @@ final class Playback: NSObject, ObservableObject {
     /// Kept for the life of the app, so Picture in Picture returns to the same view and the next
     /// item plays in it. Trice publishes Now Playing itself, and full screen is the window's: View
     /// > Enter Full Screen (⌃⌘F) shows the player alone.
+    ///
+    /// The controls are AVKit's inline bar: play or pause, skips that show their seconds, the
+    /// position with the time, the speed, Picture in Picture, AirPlay, the volume, and subtitles and
+    /// audio tracks when the item has them. The floating style's ◀◀ and ▶▶ look like Previous and
+    /// Next but only scan, and its frame-step buttons look like them too; Previous and Next are the
+    /// transport bar's.
     var playerView: AVPlayerView {
         if let loadedView { return loadedView }
         let view = AVPlayerView()
         view.player = player
-        view.controlsStyle = .floating
+        view.controlsStyle = .inline
         view.showsFullScreenToggleButton = false
         view.allowsPictureInPicturePlayback = true
         view.updatesNowPlayingInfoCenter = false
