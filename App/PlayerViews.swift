@@ -45,14 +45,17 @@ struct TransportBar: View {
                 Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 0)
+            // Each choice looks the same: grey while off, in the tint while on.
             HStack(spacing: 14) {
                 shuffle
                 repeatButton
-                Toggle(isOn: playsNext) { Label("Play Next Automatically", systemImage: "play.square.stack") }
-                    .help("Play the next item when this one ends")
-                    .accessibilityIdentifier("play-next-automatically")
+                Button("Play Next Automatically", systemImage: "play.square.stack") {
+                    model.setPlaysNextAutomatically(!model.playbackSettings.playsNextAutomatically)
+                }
+                .onOff(model.playbackSettings.playsNextAutomatically)
+                .help("Play the next item when this one ends")
+                .accessibilityIdentifier("play-next-automatically")
             }
-            .toggleStyle(.button)
         }
         .labelStyle(.iconOnly)
         .buttonStyle(.borderless)
@@ -65,7 +68,7 @@ struct TransportBar: View {
                 Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             HStack {
-                shuffle.toggleStyle(.button)
+                shuffle
                 Spacer()
                 previous
                 Spacer()
@@ -108,25 +111,35 @@ struct TransportBar: View {
             .accessibilityIdentifier("next-item")
     }
 
+    /// A button like Repeat's, so Shuffle off looks like Repeat off.
     private var shuffle: some View {
-        Toggle(isOn: Binding(get: { model.playbackSettings.shuffle }, set: { model.setShuffle($0) })) {
-            Label("Shuffle", systemImage: "shuffle")
-        }
-        .help("Shuffle this list")
-        .accessibilityIdentifier("shuffle")
+        Button("Shuffle", systemImage: "shuffle") { model.setShuffle(!model.playbackSettings.shuffle) }
+            .onOff(model.playbackSettings.shuffle)
+            .help("Shuffle this list")
+            .accessibilityIdentifier("shuffle")
     }
 
     private var repeatButton: some View {
         Button("Repeat: \(model.playbackSettings.repeatMode.title)", systemImage: model.playbackSettings.repeatMode.systemImage) {
             model.cycleRepeat()
         }
-        .foregroundStyle(model.playbackSettings.repeatMode == .off ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
+        .onOff(model.playbackSettings.repeatMode != .off)
         .help("Repeat: \(model.playbackSettings.repeatMode.title) (⌘R)")
         .accessibilityIdentifier("repeat")
     }
 
     private var playsNext: Binding<Bool> {
         Binding(get: { model.playbackSettings.playsNextAutomatically }, set: { model.setPlaysNextAutomatically($0) })
+    }
+}
+
+private extension View {
+    /// A choice of the transport bar, Shuffle, Repeat or Play Next Automatically: grey while off and
+    /// in the tint while on, with its state told to VoiceOver.
+    func onOff(_ on: Bool) -> some View {
+        foregroundStyle(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+            .accessibilityValue(on ? "On" : "Off")
+            .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
