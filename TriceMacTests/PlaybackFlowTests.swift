@@ -140,12 +140,15 @@ final class PlaybackFlowTests {
         #expect(model.artworkURL(for: video) == picture, "and found again without being made again")
         #expect(try Data(contentsOf: copy) == copyBefore, "the copy is only read")
 
-        // The other video has no frame yet: Now Playing shows one once it is made.
+        // The other video has no frame yet: playing it has one made for Now Playing.
         model.play(second, in: scope, visible: model.items(in: scope))
-        try await until("Now Playing shows the item's picture") {
-            MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyArtwork] != nil
-                && MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyTitle] as? String == "Two"
-        }
+        let other = try #require(model.videos.first { $0.id == second })
+        try await until("the frame is made for Now Playing") { model.artworkURL(for: other) != nil }
+        // Now Playing is shared by the whole process: read it right after the model publishes it.
+        model.setSpeed(1)
+        let info = MPNowPlayingInfoCenter.default().nowPlayingInfo
+        #expect(info?[MPMediaItemPropertyTitle] as? String == "Two")
+        #expect(info?[MPMediaItemPropertyArtwork] != nil, "Now Playing shows the item's picture")
         model.stop()
     }
 
