@@ -316,10 +316,13 @@ struct DownloadsBar: View {
         if downloads.active != nil || !downloads.interrupted.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 if let active = downloads.active {
-                    ActiveDownloadRow(download: active) { downloads.cancel() }
+                    ActiveDownloadRow(download: active, destination: downloads.destinationName(of: active.folderID)) {
+                        downloads.cancel()
+                    }
                 }
                 ForEach(downloads.interrupted) { download in
-                    InterruptedRow(download: download, canResume: !downloads.isDownloading,
+                    InterruptedRow(download: download, destination: downloads.destinationName(of: download.folderID),
+                                   canResume: !downloads.isDownloading,
                                    resume: { downloads.resume(download) },
                                    remove: { Task { await downloads.remove(download) } })
                 }
@@ -331,14 +334,15 @@ struct DownloadsBar: View {
 
 private struct ActiveDownloadRow: View {
     let download: ActiveDownload
+    /// The folder it goes into, in quotes, or Unfiled.
+    let destination: String
     let cancel: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Downloading “\(download.title)” into \(download.folderName.map { "“\($0)”" } ?? "Unfiled") · "
-                         + download.qualityLabel)
+                    Text("Downloading “\(download.title)” into \(destination) · " + download.qualityLabel)
                         .font(.footnote).lineLimit(2)
                     Text(status).font(.caption).foregroundStyle(.secondary)
                 }
@@ -371,6 +375,8 @@ private struct ActiveDownloadRow: View {
 
 private struct InterruptedRow: View {
     let download: InterruptedDownload
+    /// The folder it goes into, in quotes, or Unfiled.
+    let destination: String
     let canResume: Bool
     let resume: () -> Void
     let remove: () -> Void
@@ -380,7 +386,7 @@ private struct InterruptedRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(download.title).font(.footnote).lineLimit(1)
                 Text("Stopped at \(ActiveDownloadRow.size(download.receivedBytes)) of "
-                     + "\(ActiveDownloadRow.size(download.totalBytes)) · \(download.qualityLabel)")
+                     + "\(ActiveDownloadRow.size(download.totalBytes)) · \(download.qualityLabel) · into \(destination)")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Spacer()

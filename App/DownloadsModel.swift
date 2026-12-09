@@ -11,7 +11,7 @@ struct ActiveDownload: Equatable {
     var title: String
     var qualityLabel: String
     /// The folder it goes into, or nil for Unfiled.
-    var folderName: String? = nil
+    var folderID: UUID? = nil
     var progress: DownloadProgress?
 }
 
@@ -71,8 +71,8 @@ final class DownloadsModel: ObservableObject {
     }
 
     let engine: DownloadEngine
-    /// The name of a library folder, for the downloads bar.
-    var folderName: (UUID) -> String? = { _ in nil }
+    /// The name of a library folder, for the downloads bar; nil once the folder is gone.
+    private let folderName: (UUID) -> String?
     private let settings: DownloadSettings
     private let finished: (Video) async -> Void
     private let report: (String) -> Void
@@ -80,10 +80,11 @@ final class DownloadsModel: ObservableObject {
     private var running: Task<Void, Never>?
     private var backgroundTime: BackgroundTime?
 
-    init(engine: DownloadEngine, settings: DownloadSettings,
+    init(engine: DownloadEngine, settings: DownloadSettings, folderName: @escaping (UUID) -> String?,
          finished: @escaping (Video) async -> Void, report: @escaping (String) -> Void) {
         self.engine = engine
         self.settings = settings
+        self.folderName = folderName
         self.finished = finished
         self.report = report
         isNoticeAccepted = settings.isNoticeAccepted
@@ -91,9 +92,10 @@ final class DownloadsModel: ObservableObject {
         engine.setAllowsCellular(settings.allowsCellular)
     }
 
-    /// The engine for `library`, created when the library opens. While UI tests run with the
-    /// stand-in YouTube (debug builds only), every request goes to it instead of the network.
-    static func make(library: VideoLibrary, finished: @escaping (Video) async -> Void,
+    /// The engine for `library`, created when the library opens. `folderName` names the library's
+    /// folders for the downloads bar. While UI tests run with the stand-in YouTube (debug builds
+    /// only), every request goes to it instead of the network.
+    static func make(library: VideoLibrary, folderName: @escaping (UUID) -> String?, finished: @escaping (Video) async -> Void,
                      report: @escaping (String) -> Void) async throws -> DownloadsModel {
         #if DEBUG
         if UITestYouTube.isEnabled {
@@ -101,15 +103,21 @@ final class DownloadsModel: ObservableObject {
             let settings = DownloadSettings(persistent: false)
             let engine = try DownloadEngine(library: library, routingRequestsThrough: UITestYouTube.self,
                                             noticeAccepted: { settings.isNoticeAccepted })
-            return DownloadsModel(engine: engine, settings: settings, finished: finished, report: report)
+            return DownloadsModel(engine: engine, settings: settings, folderName: folderName, finished: finished, report: report)
         }
         #endif
         let engine = try DownloadEngine(library: library)
-        return DownloadsModel(engine: engine, settings: DownloadSettings(persistent: true),
+        return DownloadsModel(engine: engine, settings: DownloadSettings(persistent: true), folderName: folderName,
                               finished: finished, report: report)
     }
 
     var isDownloading: Bool { active != nil }
+
+    /// Where a download goes, as the downloads bar says it: its folder's name in quotes, or Unfiled
+    /// when it has none or its folder was deleted meanwhile, as the library then files it there.
+    func destinationName(of folderID: UUID?) -> String {
+        folderID.flatMap(folderName).map { "“\($0)”" } ?? "Unfiled"
+    }
     var chosenQuality: DownloadQuality? { found?.qualities.first { $0.id == chosenQualityID } }
     /// Whether Download has something to download: the chosen quality, or the sound alone.
     var canStart: Bool { audioOnly ? found?.audioOnly != nil : chosenQuality != nil }
@@ -172,14 +180,14 @@ final class DownloadsModel: ObservableObject {
         let folderID = destination
         if audioOnly {
             guard let sound = video.audioOnly else { return }
-            active = ActiveDownload(title: video.title, qualityLabel: sound.label, folderName: folderID.flatMap(folderName))
+            active = ActiveDownload(title: video.title, qualityLabel: sound.label, folderID: folderID)
             running = Task { [weak self] in
                 await self?.run { engine, progress in try await engine.downloadAudio(video, into: folderID, progress: progress) }
             }
         } else {
             guard let quality = chosenQuality else { return }
             UserDefaults.standard.set(quality.label, forKey: Self.lastQualityKey)
-            active = ActiveDownload(title: video.title, qualityLabel: quality.label, folderName: folderID.flatMap(folderName))
+            active = ActiveDownload(title: video.title, qualityLabel: quality.label, folderID: folderID)
             running = Task { [weak self] in
                 await self?.run { engine, progress in
                     try await engine.download(video, quality: quality, into: folderID, progress: progress)
@@ -207,8 +215,7 @@ final class DownloadsModel: ObservableObject {
     func resume(_ download: InterruptedDownload) {
         guard running == nil else { return }
         interrupted.removeAll { $0.id == download.id }
-        active = ActiveDownload(title: download.title, qualityLabel: download.qualityLabel,
-                                folderName: download.folderID.flatMap(folderName))
+        active = ActiveDownload(title: download.title, qualityLabel: download.qualityLabel, folderID: download.folderID)
         running = Task { [weak self] in
             await self?.run { engine, progress in try await engine.resume(download, progress: progress) }
         }

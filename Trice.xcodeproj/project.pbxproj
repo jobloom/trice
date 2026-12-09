@@ -876,6 +876,7 @@
 				882B8181A43093CE32F431DC,
 				F6D379C42912A77BEDC959A8,
 				B5F80881A96E66E1FF7A5FAB,
+				928E95EC2CC7CCE4A3B1651B,
 			);
 			path = TriceMacTests;
 			sourceTree = "<group>";
@@ -926,6 +927,7 @@
 				078F8F68FE684BAD37BC1444,
 				E3163FD947AC7D5A3EC545F6,
 				54AB00681389FB4CE53B1BE7,
+				D5214139F78F803A1BA7C672,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1515,6 +1517,16 @@
 		54AB00681389FB4CE53B1BE7 = {
 			isa = PBXBuildFile;
 			fileRef = B5F80881A96E66E1FF7A5FAB;
+		};
+		928E95EC2CC7CCE4A3B1651B = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = DownloadsBarTests.swift;
+			sourceTree = "<group>";
+		};
+		D5214139F78F803A1BA7C672 = {
+			isa = PBXBuildFile;
+			fileRef = 928E95EC2CC7CCE4A3B1651B;
 		};
 	};
 	rootObject = 98F54143AB4E86B28C3AFEE0;

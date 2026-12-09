@@ -153,6 +153,7 @@ final class LibraryModel: ObservableObject {
         do {
             let downloads = try await DownloadsModel.make(
                 library: library,
+                folderName: { [weak self] id in self?.folder(id)?.name },
                 finished: { [weak self] _ in await self?.refresh() },
                 report: { [weak self] message in self?.problem = message })
             self.downloads = downloads
