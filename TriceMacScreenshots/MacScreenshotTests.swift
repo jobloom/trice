@@ -77,7 +77,8 @@ final class MacScreenshotTests: XCTestCase {
         snap("player", of: app)
 
         // Full screen: the video alone, with the same controls, then back with Esc.
-        let fullScreen = app.buttons["enter-full-screen"]
+        // A toolbar button shows up twice, the item and its button: click the first.
+        let fullScreen = app.buttons["enter-full-screen"].firstMatch
         if fullScreen.waitForExistence(timeout: 5) {
             fullScreen.click()
             settle(4)
