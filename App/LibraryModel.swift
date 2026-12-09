@@ -63,6 +63,8 @@ final class LibraryModel: ObservableObject {
     private var opening: Task<Void, Never>?
     private var countdown: Task<Void, Never>?
     private var nowPlayingCenter: NowPlaying?
+    /// Items whose frame Now Playing is waiting for, so each is asked for once.
+    private var framesAsked: Set<UUID> = []
     private var importTask: Task<Void, Never>?
     /// The newest position save. Each save waits for the one before it.
     private var lastSave: Task<Void, Never>?
@@ -177,7 +179,19 @@ final class LibraryModel: ObservableObject {
     func localURL(for video: Video) -> URL? { library?.mediaURL(for: video) }
 
     /// The item's artwork: a downloaded video's thumbnail. Nil when there is none.
-    func artworkURL(for video: Video) -> URL? { library?.artworkURL(for: video) }
+    /// The item's picture as it is now: its artwork, such as a download's thumbnail, or else the
+    /// frame made from its video earlier. Nil until there is one; `picture(for:)` makes the frame.
+    func artworkURL(for video: Video) -> URL? {
+        library?.artworkURL(for: video) ?? library?.cachedFrame(for: video)
+    }
+
+    /// The item's picture: its artwork, or else a frame from about a tenth of the way into its video,
+    /// made once in the background from Trice's copy, which is only read, and kept in the library.
+    /// Nil for a sound file without artwork.
+    func picture(for video: Video) async -> URL? {
+        if let artwork = library?.artworkURL(for: video) { return artwork }
+        return await library?.frame(for: video)
+    }
 
     // MARK: Lists
 
@@ -426,7 +440,15 @@ final class LibraryModel: ObservableObject {
                 seek: { [weak self] seconds in self?.seek(to: seconds) }))
         }
         let video = videos.first { $0.id == playback.videoID }
-        nowPlayingCenter?.update(video, artworkURL: video.flatMap { library?.artworkURL(for: $0) },
+        let artwork = video.flatMap(artworkURL(for:))
+        if let video, artwork == nil, !video.isAudio, framesAsked.insert(video.id).inserted {
+            // Now Playing gets the item's frame once it is made.
+            Task { [weak self] in
+                guard let self, await self.picture(for: video) != nil, self.playback.videoID == video.id else { return }
+                self.playbackChanged()
+            }
+        }
+        nowPlayingCenter?.update(video, artworkURL: artwork,
                                  isMusic: video?.playbackKind(among: folders) == .music, isPlaying: playback.isPlaying,
                                  elapsed: playback.currentTime, duration: playback.duration, speed: playback.speed,
                                  hasNext: canGoNext)

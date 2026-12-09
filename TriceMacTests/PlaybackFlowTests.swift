@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import MediaPlayer
 import Testing
 import TriceCore
 @testable import Trice
@@ -124,6 +125,28 @@ final class PlaybackFlowTests {
         model.open(first, in: scope)
         #expect(!model.playbackSettings.shuffle && model.queue?.isShuffled == false)
         model.playback.pause()
+    }
+
+    /// An item without artwork shows a frame from its video, in Up Next, the mini players and Now
+    /// Playing. It is made once, kept in the library, and the copy it comes from is not changed.
+    @Test func anItemWithoutArtworkShowsAFrameFromItsVideo() async throws {
+        let (model, scope, first, second) = try await folder(of: .video)
+        let video = try #require(model.videos.first { $0.id == first })
+        let copy = try #require(model.localURL(for: video))
+        let copyBefore = try Data(contentsOf: copy)
+        #expect(model.artworkURL(for: video) == nil)
+        let picture = try #require(await model.picture(for: video))
+        #expect(picture.standardizedFileURL.path.hasPrefix(root.standardizedFileURL.path), "kept in the library")
+        #expect(model.artworkURL(for: video) == picture, "and found again without being made again")
+        #expect(try Data(contentsOf: copy) == copyBefore, "the copy is only read")
+
+        // The other video has no frame yet: Now Playing shows one once it is made.
+        model.play(second, in: scope, visible: model.items(in: scope))
+        try await until("Now Playing shows the item's picture") {
+            MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyArtwork] != nil
+                && MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyTitle] as? String == "Two"
+        }
+        model.stop()
     }
 
     @Test func previousRestartsAfterThreeSecondsAndGoesBackBefore() async throws {

@@ -13,7 +13,7 @@ struct MiniPlayerView: View {
         Group {
             if let video = model.videos.first(where: { $0.id == model.nowPlaying }) {
                 HStack(spacing: 14) {
-                    ArtworkThumbnail(url: model.artworkURL(for: video), placeholder: video.isAudio ? "music.note" : "film")
+                    ItemPicture(model: model, video: video, placeholder: video.isAudio ? "music.note" : "film")
                         .frame(width: 72, height: 72)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(video.title).font(.headline).lineLimit(1)

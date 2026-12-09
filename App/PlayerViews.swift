@@ -138,7 +138,7 @@ struct UpNextCard: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
-            ArtworkThumbnail(url: model.artworkURL(for: upNext.video), placeholder: upNext.video.isAudio ? "music.note" : "film")
+            ItemPicture(model: model, video: upNext.video, placeholder: upNext.video.isAudio ? "music.note" : "film")
                 .frame(width: 128, height: 72)
             VStack(alignment: .leading, spacing: 6) {
                 if let start = upNext.startsAt {
@@ -191,7 +191,7 @@ struct MusicPanel: View {
 
     var body: some View {
         VStack(spacing: 18) {
-            ArtworkThumbnail(url: model.artworkURL(for: video), placeholder: "music.note")
+            ItemPicture(model: model, video: video, placeholder: "music.note")
                 .frame(maxWidth: 320, maxHeight: 320)
                 .aspectRatio(1, contentMode: .fit)
             VStack(spacing: 4) {
@@ -236,6 +236,24 @@ struct TimeSlider: View {
     static func time(_ seconds: Double) -> String {
         let pattern: Duration.TimeFormatStyle.Pattern = seconds >= 3600 ? .hourMinuteSecond : .minuteSecond
         return Duration.seconds(seconds.isFinite ? seconds : 0).formatted(.time(pattern: pattern))
+    }
+}
+
+/// An item's picture: its artwork, or else a frame from its video, which is made in the background
+/// the first time and kept; a symbol until there is one.
+struct ItemPicture: View {
+    @ObservedObject var model: LibraryModel
+    let video: Video
+    var placeholder = "film"
+    /// The picture found for an item; it is not shown for another one.
+    @State private var found: (id: UUID, url: URL?)?
+
+    var body: some View {
+        ArtworkThumbnail(url: found?.id == video.id ? found?.url : model.artworkURL(for: video), placeholder: placeholder)
+            .task(id: video.id) {
+                let url = await model.picture(for: video)
+                found = (video.id, url)
+            }
     }
 }
 

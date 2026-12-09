@@ -21,7 +21,8 @@ final class NowPlaying {
         var seek: (Double) -> Void
     }
 
-    private var artwork: (id: UUID, value: MPMediaItemArtwork?)?
+    /// The artwork last read, for the item and file it was read from.
+    private var artwork: (id: UUID, url: URL?, value: MPMediaItemArtwork?)?
 
     init(commands: Commands) {
         let center = MPRemoteCommandCenter.shared()
@@ -78,9 +79,10 @@ final class NowPlaying {
         commands.nextTrackCommand.isEnabled = hasNext
     }
 
-    /// The item's artwork, read once per item.
+    /// The item's artwork, read once per item and picture: a frame made after the item started
+    /// replaces having none.
     private func artwork(for video: Video, at url: URL?) -> MPMediaItemArtwork? {
-        if let artwork, artwork.id == video.id { return artwork.value }
+        if let artwork, artwork.id == video.id, artwork.url == url { return artwork.value }
         var value: MPMediaItemArtwork?
         #if os(macOS)
         if let url, let image = NSImage(contentsOf: url) {
@@ -91,7 +93,7 @@ final class NowPlaying {
             value = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
         }
         #endif
-        artwork = (video.id, value)
+        artwork = (video.id, url, value)
         return value
     }
 }

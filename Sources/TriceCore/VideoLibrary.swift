@@ -125,7 +125,8 @@ public struct StagedImport: Sendable, Equatable {
 ///
 /// An item may have artwork, such as a download's YouTube thumbnail, in `Artwork/<id>.jpg` next to
 /// `Media/`. It is staged and committed with the copy and kept out of backups the same way, and it
-/// goes when its item is removed.
+/// goes when its item is removed. A video without artwork gets a frame of its own in
+/// `Artwork/Frames/` when one is first asked for (`frame(for:)`); it goes with its item too.
 ///
 /// Opening a library sweeps leftovers of interrupted work from `Media/` and `Artwork/`, so a
 /// process must keep one `VideoLibrary` per directory and not open a second one while an import is
@@ -264,6 +265,7 @@ public actor VideoLibrary {
             if !health.catalogWasUnreadable {
                 Self.sweep(media, listing: contents.videos)
                 Self.sweepArtwork(artwork, media: media, listing: contents.videos)
+                Self.sweepFrames(Self.framesDirectory(in: artwork), listing: contents.videos)
             }
         }
         // Re-applied at every launch: the flag can be lost when files are restored or moved.
@@ -380,6 +382,7 @@ public actor VideoLibrary {
             throw error
         }
         if let oldCopy { try? FileManager.default.removeItem(at: oldCopy.staging) }
+        if let replaced { try? FileManager.default.removeItem(at: frameFile(for: replaced)) }
         try? FileManager.default.moveItem(at: staged.url, to: mediaURL(for: video))
         Self.excludeFromBackup(mediaURL(for: video))
         placeArtwork(of: staged, replacing: oldArtwork)
@@ -560,7 +563,10 @@ public actor VideoLibrary {
             throw error
         }
         for copy in moved { try? FileManager.default.removeItem(at: copy.staging) }
-        for video in removed { try? FileManager.default.removeItem(at: artworkFile(for: video.id)) }
+        for video in removed {
+            try? FileManager.default.removeItem(at: artworkFile(for: video.id))
+            try? FileManager.default.removeItem(at: frameFile(for: video.id))
+        }
     }
 
     /// Puts staged artwork in place once its import is committed. Without one, a re-imported item

@@ -55,7 +55,7 @@ struct MiniPlayerBar: View {
         HStack(spacing: 12) {
             Button(action: open) {
                 HStack(spacing: 12) {
-                    ArtworkThumbnail(url: model.artworkURL(for: video), placeholder: video.isAudio ? "music.note" : "film")
+                    ItemPicture(model: model, video: video, placeholder: video.isAudio ? "music.note" : "film")
                         .frame(width: 44, height: 44)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(video.title).font(.subheadline.weight(.semibold)).lineLimit(1)

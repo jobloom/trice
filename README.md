@@ -237,6 +237,10 @@ Playing an item makes the list it was started from its queue, fixed as it was sh
 - **Now Playing:** Control Center, the lock screen, the Mac's Now Playing and the media keys and
   headphones show the title, channel and artwork, and play, pause, go to the previous or next item
   and seek.
+- **Pictures:** a video without artwork, such as an imported file or a download from an earlier
+  version, shows a frame from a tenth of the way in, in Up Next, the mini players and Now Playing.
+  The frame is made once in the background from Trice's copy, which is only read, and kept in
+  `Artwork/Frames/` in the library, out of backups.
 
 ## Player
 
