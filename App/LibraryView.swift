@@ -33,6 +33,11 @@ struct LibraryView: View {
     private var visible: [Video] { model.items(in: currentScope, search: search) }
     private var nowPlayingVideo: Video? { model.videos.first { $0.id == model.nowPlaying } }
     private var canChange: Bool { model.isAvailable && !model.isReadOnly }
+    /// On an iPhone the search field stays at the top of the list: at the bottom, where iOS puts it
+    /// by default, the mini player of what plays covers it.
+    private var searchPlacement: SearchFieldPlacement {
+        sizeClass == .compact ? .navigationBarDrawer(displayMode: .always) : .automatic
+    }
     private var canImport: Bool { canChange && model.importing == nil }
 
     var body: some View {
@@ -251,7 +256,7 @@ struct LibraryView: View {
             if let downloads = model.downloads { DownloadsBar(downloads: downloads) }
         }
         .navigationTitle(model.title(of: currentScope))
-        .searchable(text: $search, prompt: "Find in \(model.title(of: currentScope))")
+        .searchable(text: $search, placement: searchPlacement, prompt: "Find in \(model.title(of: currentScope))")
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 if model.downloads != nil {

@@ -126,7 +126,8 @@ Folders are one flat list, and an item is in one folder or in none.
   Continue Watching. An item's kind is its folder's; in no folder, a sound file is music and a video
   file is a video.
 
-Search finds titles in the list on screen.
+Search finds titles in the list on screen. On iPhone its field is at the top of the list, clear of
+the mini player at the bottom.
 
 **The upgrade.** The first launch of this version files a library from before folders into two new
 folders, Videos with every existing item and an empty Music folder, and shows once in Videos:
