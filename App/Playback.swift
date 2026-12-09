@@ -51,7 +51,9 @@ final class Playback: NSObject, ObservableObject {
     private var timeObservers: [Any] = []
     private var notifications: [NSObjectProtocol] = []
     private var playsWhenReady = false
-    private var isOnScreen = false
+    /// How many views show the player. The Mac window shows it in a new view when it goes full
+    /// screen, and that view appears before the old one goes, so this counts rather than flags.
+    private var screens = 0
     private var pendingRestore: ((Bool) -> Void)?
     #if os(iOS)
     private var loadedController: AVPlayerViewController?
@@ -283,19 +285,22 @@ final class Playback: NSObject, ObservableObject {
     }
 
     func screenAppeared() {
-        isOnScreen = true
+        screens += 1
         if let pendingRestore {
             self.pendingRestore = nil
             pendingRestore(true)
         }
     }
 
-    /// The player's view went away: a video pauses where it is, unless it is in Picture in
-    /// Picture; music plays on.
+    /// A view of the player went away. Once none is left, a video pauses where it is, unless it is in
+    /// Picture in Picture; music plays on. Checked a moment later, so a view that takes over in the
+    /// same update, as when the Mac window goes full screen, keeps it playing.
     func screenDisappeared() {
-        isOnScreen = false
-        guard !isInPictureInPicture, !keepsPlayingOffScreen else { return }
-        pause()
+        screens = max(0, screens - 1)
+        Task { @MainActor [weak self] in
+            guard let self, self.screens == 0, !self.isInPictureInPicture, !self.keepsPlayingOffScreen else { return }
+            self.pause()
+        }
     }
 
     private func statusChanged(_ status: AVPlayerItem.Status, of item: AVPlayerItem, resumeAt position: Double) {
@@ -343,7 +348,7 @@ final class Playback: NSObject, ObservableObject {
     }
 
     private func restoreForPictureInPictureStop(_ completionHandler: @escaping (Bool) -> Void) {
-        guard !isOnScreen else { return completionHandler(true) }
+        guard screens == 0 else { return completionHandler(true) }
         pendingRestore = completionHandler
         onRestore?()
         // If the player does not come back (say the item was removed), let Picture in Picture close.

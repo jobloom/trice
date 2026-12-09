@@ -152,6 +152,21 @@ final class PlaybackFlowTests {
         model.stop()
     }
 
+    /// Full screen shows the player in a new view, which appears before the old one goes: the video
+    /// plays on. Once no view is left, as when the window closes, it pauses.
+    @Test func aPlayerViewTakingOverKeepsTheVideoPlaying() async throws {
+        let (model, scope, first, _) = try await folder(of: .video, seconds: 8)
+        model.play(first, in: scope, visible: model.items(in: scope))
+        model.playback.screenAppeared()
+        try await until("the video plays") { model.playback.isReady && model.playback.isPlaying }
+        model.playback.screenAppeared()
+        model.playback.screenDisappeared()
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(model.playback.player.timeControlStatus != .paused, "it plays on in the new view")
+        model.playback.screenDisappeared()
+        try await until("with no view left it pauses") { model.playback.player.timeControlStatus == .paused }
+    }
+
     @Test func previousRestartsAfterThreeSecondsAndGoesBackBefore() async throws {
         let (model, scope, first, second) = try await folder(of: .video, seconds: 8)
         model.play(second, in: scope, visible: model.items(in: scope))

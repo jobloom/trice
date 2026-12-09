@@ -29,7 +29,7 @@ struct MacLibraryView: View {
     }
 
     var body: some View {
-        withDialogs(splitView)
+        withDialogs(windowContent)
             .focusedSceneValue(\.libraryActions, menuActions)
             .onChange(of: model.nowPlaying) { _, id in savedNowPlaying = id?.uuidString ?? "" }
             .onChange(of: state.scope) { _, scope in
@@ -41,6 +41,29 @@ struct MacLibraryView: View {
                 if let id = state.scope?.folderID, !folders.contains(where: { $0.id == id }) { state.scope = .all }
             }
             .onChange(of: model.isLoading) { _, isLoading in if !isLoading { restoreState() } }
+    }
+
+    /// The split view; in full screen with something in the player, the player alone. A split view
+    /// with three columns can't hide its first two on the Mac (`.detailOnly` leaves them), so full
+    /// screen shows the player instead of it.
+    private var windowContent: some View {
+        Group {
+            if state.isFullScreen, let video = nowPlayingVideo, !model.missing.contains(video.id) {
+                MacPlayerView(model: model, playback: model.playback, video: video)
+            } else {
+                splitView
+            }
+        }
+        .background(LibraryWindowMarker())
+        .toolbar(state.isFullScreen && model.nowPlaying != nil ? .hidden : .automatic, for: .windowToolbar)
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willEnterFullScreenNotification)) { note in
+            guard (note.object as? NSWindow)?.identifier == LibraryWindowState.windowIdentifier else { return }
+            state.isFullScreen = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willExitFullScreenNotification)) { note in
+            guard (note.object as? NSWindow)?.identifier == LibraryWindowState.windowIdentifier else { return }
+            state.isFullScreen = false
+        }
     }
 
     private var splitView: some View {
@@ -74,19 +97,6 @@ struct MacLibraryView: View {
             state.isDropTargeted = targeted && canImport
         }
         .overlay { if state.isDropTargeted, state.dropTarget == nil { DropHighlight() } }
-        .background(LibraryWindowMarker())
-        // Full screen shows the player alone: no sidebar, list or toolbar.
-        .toolbar(state.isFullScreen && model.nowPlaying != nil ? .hidden : .automatic, for: .windowToolbar)
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willEnterFullScreenNotification)) { note in
-            guard (note.object as? NSWindow)?.identifier == LibraryWindowState.windowIdentifier else { return }
-            state.isFullScreen = true
-            if model.nowPlaying != nil { state.columns = .detailOnly }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willExitFullScreenNotification)) { note in
-            guard (note.object as? NSWindow)?.identifier == LibraryWindowState.windowIdentifier else { return }
-            state.isFullScreen = false
-            state.columns = .all
-        }
     }
 
     private func withDialogs(_ content: some View) -> some View {
@@ -489,7 +499,7 @@ final class LibraryWindowState {
     static let windowIdentifier = NSUserInterfaceItemIdentifier("trice-library")
 
     var scope: LibraryScope? = .all
-    /// The sidebar and the list, hidden while the player is full screen.
+    /// Which of the sidebar and the list show. In full screen the window shows the player alone.
     var columns = NavigationSplitViewVisibility.all
     var isFullScreen = false
     var isMiniPlayerOpen = false
