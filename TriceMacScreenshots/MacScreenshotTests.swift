@@ -89,10 +89,14 @@ final class MacScreenshotTests: XCTestCase {
             settle(4)
         }
 
-        // At its end, Up Next counts down to the next video of the list.
-        for _ in 0..<14 { app.typeKey(.rightArrow, modifierFlags: []) }
-        if element("up-next", in: app).waitForExistence(timeout: 20) {
-            settle(1)
+        // At its end, Up Next counts down to the next video of the list. Skip only until it shows,
+        // so the picture catches the countdown rather than the next video.
+        let upNext = element("up-next", in: app)
+        for _ in 0..<20 where !upNext.exists {
+            app.typeKey(.rightArrow, modifierFlags: [])
+        }
+        if upNext.waitForExistence(timeout: 20) {
+            settle(0.5)
             snap("up-next", of: app)
             app.typeKey(.escape, modifierFlags: [])
         }
