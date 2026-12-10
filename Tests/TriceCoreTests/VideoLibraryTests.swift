@@ -249,9 +249,14 @@ import Testing
         #expect(try excluded(file))
         #expect(try !excluded(directory.appendingPathComponent("library.json")))
 
-        // A restore or a move can drop the flag; the next launch puts it back.
-        try setExcluded(media, false)
-        try setExcluded(file, false)
+        // A restore or a move can drop the flag; the next launch puts it back. The system can still
+        // apply a flag set a moment ago after it was cleared, so it is cleared until it stays so.
+        let deadline = Date().addingTimeInterval(10)
+        repeat {
+            try setExcluded(media, false)
+            try setExcluded(file, false)
+            try await Task.sleep(for: .milliseconds(200))
+        } while try (excluded(media) || excluded(file)) && Date() < deadline
         #expect(try !excluded(file))
         _ = try VideoLibrary(directory: directory)
         #expect(try excluded(media))

@@ -28,6 +28,10 @@ import Testing
         #expect(Shortcuts.newFolder.press.symbols == "⇧⌘N" && Shortcuts.rename.press.symbols == "⇧⌘R")
         #expect(Shortcuts.find.press.symbols == "⌘F" && Shortcuts.importFiles.press.symbols == "⌘O")
         #expect(Shortcuts.download.press.symbols == "⇧⌘D" && Shortcuts.showLibrary.press.symbols == "⌘0")
+        // Previous and next item are ⌘← and ⌘→, as in IINA and VLC; plain ← and → skip.
+        #expect(Shortcuts.previous.press.symbols == "⌘←" && Shortcuts.next.press.symbols == "⌘→")
+        #expect(Shortcuts.repeatMode.press.symbols == "⌘R" && Shortcuts.goToCurrent.press.symbols == "⌘L")
+        #expect(Shortcuts.miniPlayer.press.symbols == "⇧⌘M" && Shortcuts.escape.press.symbols == "Esc")
         // ↑ and ↓ move through lists; they are no shortcut.
         #expect(!Shortcuts.all.contains { $0.press == KeyPress(.upArrow) || $0.press == KeyPress(.downArrow) })
     }
@@ -69,7 +73,7 @@ import Testing
         }
         // The rest goes the usual way: ↑ and ↓ select in lists, letters jump to a title.
         for press in [KeyPress(.upArrow), KeyPress(.downArrow), KeyPress(.character("m")), KeyPress(.tab),
-                      KeyPress(.character("a"), .command), KeyPress(.escape)] {
+                      KeyPress(.character("a"), .command), KeyPress(.character("f"), [.control, .command])] {
             #expect(KeyRouting.route(press, editingText: false, inSheet: false) == .usual, "\(press.symbols)")
         }
     }

@@ -58,7 +58,7 @@ final class MacScreenshotTests: XCTestCase {
 
         // A double-click plays.
         row("Midnight Hills", in: app).doubleClick()
-        XCTAssertTrue(app.buttons["Forward 10 Seconds"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["next-item"].waitForExistence(timeout: 30))
         settle(2)
         app.menuBars.menuBarItems["Controls"].click()
         settle(1)
@@ -75,6 +75,49 @@ final class MacScreenshotTests: XCTestCase {
         app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.62, dy: 0.5)).hover()
         settle(1)
         snap("player", of: app)
+
+        // Full screen: the video alone, with the same controls, then back with Esc.
+        // A toolbar button shows up twice, the item and its button: click the first.
+        let fullScreen = app.buttons["enter-full-screen"].firstMatch
+        if fullScreen.waitForExistence(timeout: 5) {
+            fullScreen.click()
+            settle(4)
+            app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).hover()
+            settle(1)
+            snapScreen("full-screen")
+            app.typeKey(.escape, modifierFlags: [])
+            settle(4)
+        }
+
+        // At its end, Up Next counts down to the next video of the list. Skip only until it shows,
+        // so the picture catches the countdown rather than the next video.
+        let upNext = element("up-next", in: app)
+        for _ in 0..<20 where !upNext.exists {
+            app.typeKey(.rightArrow, modifierFlags: [])
+        }
+        if upNext.waitForExistence(timeout: 20) {
+            settle(0.5)
+            snap("up-next", of: app)
+            app.typeKey(.escape, modifierFlags: [])
+        }
+
+        // A song in the Music folder: its artwork and position, and the mini player.
+        element("folder-Music", in: app).click()
+        let song = row("Morning Song", in: app)
+        if song.waitForExistence(timeout: 10) {
+            song.doubleClick()
+            settle(3)
+            snap("music-player", of: app)
+            app.typeKey("m", modifierFlags: [.command, .shift])
+            let mini = app.windows["Mini Player"]
+            if mini.waitForExistence(timeout: 5) {
+                settle(1)
+                let attachment = XCTAttachment(data: mini.screenshot().pngRepresentation, uniformTypeIdentifier: "public.png")
+                attachment.name = "Mac-mini-player"
+                attachment.lifetime = .keepAlways
+                add(attachment)
+            }
+        }
     }
 
     private func launch(withSampleVideos samples: Bool) -> XCUIApplication {

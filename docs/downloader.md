@@ -89,6 +89,7 @@ AVFoundation reads MP4 but not WebM, so only MP4 streams are offered:
 | Picture | AV1 (`av01`) | devices that decode AV1 in hardware: A17 Pro and later, M3 and later |
 | Picture | HEVC | handled, though YouTube doesn't offer it to these clients |
 | Sound | AAC (`mp4a`) | every device; AC-3 and E-AC-3 are handled too |
+| Sound only | AAC (`mp4a`) in MP4, saved as M4A | every device |
 
 VP9 and Opus (WebM) are never offered. AV1 support is read from VideoToolbox at run time.
 
@@ -115,25 +116,49 @@ What that leaves:
   encode. It has one for most high-resolution videos, but not all. These are iPhone 15 Pro and
   later, iPads with an M3, M4 or A17 Pro, and Macs with an M3 or later.
 
+**Sound only.** `YouTubeVideo.audioOnly` is the choice to save only the sound, as an M4A file with
+no picture:
+
+- It is YouTube's AAC stream in MP4 (`audio/mp4`, `mp4a`), from the original-language track of a
+  dubbed video, else the default track, at the highest bitrate. `DownloadQuality.bestAudio` picks
+  it, among AAC streams only.
+- For ordinary videos that is itag 140, about 128 kbit/s, so about 1 MB a minute. YouTube's Opus
+  sound comes only in WebM, which AVFoundation doesn't read.
+- The choice carries a label ("Audio only"), the codec, the bitrate and the size, exact when
+  YouTube states it.
+- A video without an AAC stream has no sound-only choice (`audioOnly` is nil). Asking for one
+  anyway ends with a plain message: "YouTube doesn't offer this video's sound on its own as AAC…"
+
+**Channel and thumbnail.** Every download keeps the video's channel (`author` in YouTube's answer)
+as the item's channel, which also stands as its artist, and its thumbnail as the item's artwork.
+The thumbnail is the largest JPEG on YouTube's image hosts in `videoDetails.thumbnail`, up to
+1280 pixels wide as the answer states it (`YouTubeVideo.thumbnailURL`).
+
 ## API
 
 ```swift
 let engine = try DownloadEngine(library: library)        // one per library, for the app's life
 DownloadNotice.accept()                                  // after the user accepts the notice
-let video = try await engine.resolve(link)               // YouTubeVideo: title, author, duration,
-                                                         // sourceURL, qualities (best first), formats
+let video = try await engine.resolve(link)               // YouTubeVideo: title, author (the channel),
+                                                         // duration, sourceURL, thumbnailURL,
+                                                         // qualities (best first), audioOnly, formats
 let saved = try await engine.download(video, quality: video.qualities[0], into: folderID) { progress in
     // progress.phase: .waiting(until:) / .downloading / .combining / .importing
     // progress.fraction, receivedBytes, totalBytes
 }                                                        // returns the library's Video, in that
                                                          // folder (nil: Unfiled)
-let stopped = await engine.interruptedDownloads()        // cancelled, failed or cut off by a quit
+let song = try await engine.downloadAudio(video, into: folderID) // the sound alone, as M4A
+let stopped = await engine.interruptedDownloads()        // cancelled, failed or cut off by a quit;
+                                                         // isAudioOnly for the sound alone
 let resumed = try await engine.resume(stopped[0])        // fetches only the missing segments
 await engine.discard(stopped[0])
 engine.handleBackgroundEvents(completion: handler)       // iOS: from handleEventsForBackgroundURLSession
 ```
 
-Cancelling the task that runs `download` or `resume` stops it and keeps what was downloaded.
+`folderID` is the library folder the item goes into, nil for Unfiled. The item has the video's
+channel (`Video.channel`) and, once its thumbnail arrived, artwork (`VideoLibrary.artworkURL(for:)`).
+A sound-only download reports no `.combining` phase. Cancelling the task that runs `download`,
+`downloadAudio` or `resume` stops it and keeps what was downloaded.
 
 ## Screens
 
@@ -170,9 +195,23 @@ change.
 1. **Free space.** Before writing anything, the engine checks for room for the rest of the
    download, plus a second copy, plus 200 MB. The second copy is needed because joining and
    combining each write the file again before the first copy is deleted.
-2. **Preroll wait.** If YouTube's answer has a preroll ad, the engine waits for that time first.
+2. **The record.** `Downloads/<id>/job.json` keeps what the download needs after a relaunch:
+   - the video, and whether it saves the video or the sound alone;
+   - the chosen streams and their sizes;
+   - the folder, the channel and the thumbnail's address.
+
+   It is version 2. Version 1 records, from before sound-only downloads, still resume, as videos;
+   an older Trice leaves a version 2 record alone.
+3. **Thumbnail.** Before the streams, the engine fetches the thumbnail into
+   `Downloads/<id>/thumbnail.jpg`, unless it is there already.
+   - It uses the same session without cookies, only over HTTPS and only to YouTube's image hosts
+     (`ytimg.com`, `ggpht.com`), redirects included.
+   - Only a JPEG of up to 5 MB is kept, and the wait is short.
+   - It is tried once each time the download runs, best effort: a thumbnail that can't be fetched
+     never fails the download. A thumbnail fetched before a relaunch is kept.
+4. **Preroll wait.** If YouTube's answer has a preroll ad, the engine waits for that time first.
    YouTube refuses the streams until it has passed.
-3. **Segments.** Each stream is fetched in 10 MB HTTP range requests, the size yt-dlp also uses.
+5. **Segments.** Each stream is fetched in 10 MB HTTP range requests, the size yt-dlp also uses.
    Each segment is a download task, saved as its own file in `Downloads/<id>/`, named by its byte
    range, after checking the status, the range and total length in `Content-Range`, and the size.
    `Downloads/` sits next to `Media/` and is kept out of backups.
@@ -181,31 +220,34 @@ change.
      system wakes it, because each task's description names its download and byte range. At
      launch the engine adopts the tasks still running and cancels those of discarded downloads.
    - **Elsewhere** a few segments run at a time.
-4. **Errors.**
+6. **Errors.**
    - Expired addresses (HTTP 403 or 410) are asked for again.
    - Network and server errors are retried three times. The count starts again whenever segments
      arrive.
    - A stream whose length changed on YouTube stops the download, as its parts no longer fit.
-5. **Finishing.**
-   - Segments are joined into one file per stream, and picture and sound are combined.
+7. **Finishing.**
+   - Segments are joined into one file per stream, and picture and sound are combined. The sound
+     alone is not combined: its stream is kept as `output.m4a`.
    - YouTube's separate streams are fragmented MP4 files: every sample is in a fragment, yet
      their `moov` still states the whole length in `mvhd` and in each track's `tkhd` and `mdhd`.
      AVFoundation adds that to the fragments' own length, so a 150-second stream reads as
      300 seconds. The first full download by hand found this.
-   - So before combining, those duration fields are set to zero in place (`FragmentedMP4`):
+   - So before combining, or before the sound alone is kept, those duration fields are set to
+     zero in place (`FragmentedMP4`):
      - They have a fixed width, 32 or 64 bits, so nothing is resized.
      - A bounds-checked walk over `moov`, `trak` and `mdia` reads the whole structure first.
      - A file that doesn't read cleanly is left as it is and reported, and an ordinary,
        unfragmented movie is never touched.
    - A finished file more than a second longer than YouTube states (`lengthSeconds` or the
      streams' `approxDurationMs`) is not added: "The combined file is longer than the video."
-   - The file must play on this device.
+   - The file must play on this device, and have a picture, or sound for the sound alone.
    - It then goes through the library's import pipeline: staged in `Media/`, committed to the
-     catalog with its title, watch page (`Video.sourceURL`) and the length read from the file,
-     and kept out of backups.
+     catalog with its title, watch page (`Video.sourceURL`), channel (`Video.channel`) and the
+     length read from the file, and kept out of backups. The thumbnail becomes the item's
+     artwork, `Artwork/<id>.jpg` next to `Media/`, also out of backups.
    - A download interrupted after the commit is recognised as done.
-   - Downloads stay in the library, with no thumbnail scraping: the player makes its thumbnails
-     from the file.
+   - An item whose thumbnail couldn't be fetched has no artwork; the app can make a picture from
+     the file.
 
 ## Tests
 
@@ -213,7 +255,7 @@ change.
 to the network.
 
 - **Fixtures.** `Tests/TriceCoreTests/Fixtures/YouTube` holds player answers for:
-  - an ordinary 4K video;
+  - an ordinary 4K video, with YouTube's usual list of thumbnails;
   - an HDR 60 fps video with a dubbed track;
   - a made-for-kids video, as both clients see it;
   - DRM, payment, Premium, private, age, region, members-only, removed, live, content-warning,
@@ -224,13 +266,19 @@ to the network.
 - **Coverage:**
   - link parsing;
   - answer reading and every refusal;
-  - quality selection with and without AV1;
+  - quality selection with and without AV1, and the sound-only choice with and without AAC;
+  - the choice of thumbnail, and that thumbnails come only from YouTube's image hosts over HTTPS;
   - segment planning and task descriptions;
   - the title and source hook in the import pipeline;
   - combining fragmented H.264 and AAC streams generated on the test machine;
   - the whole engine against a stub YouTube. That includes the notice, the space check, resuming
     after a failure with range requests for only the missing segments, cancel and discard,
     expired addresses, a single-file download after a preroll wait, and cleaning up leftovers;
+  - the sound alone: saved as M4A at its real length despite its stated one, with its title,
+    channel and artwork, in its folder, also when it resumes after a relaunch; a video without
+    AAC offers no such choice;
+  - a thumbnail that can't be fetched, which never fails a download, and a version 1 record, which
+    still resumes as a video;
   - the visitor ID:
     - a bot check that issues one is asked once more with it, and the answer plays;
     - a second bot check, or one without an ID, is final;

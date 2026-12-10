@@ -122,7 +122,7 @@ public struct DownloadQuality: Sendable, Hashable, Identifiable {
     }
 
     /// The original-language track of a dubbed video (else YouTube's default track), in AAC when
-    /// offered, at the highest bitrate.
+    /// offered, at the highest bitrate. `AudioOnlyQuality` picks its stream the same way.
     static func bestAudio(_ formats: [MediaFormat]) -> MediaFormat? {
         let tracks = formats.compactMap(\.audioTrack)
         let chosenTrack = tracks.first(where: \.isOriginal) ?? tracks.first(where: \.isDefault) ?? tracks.first
@@ -139,5 +139,37 @@ public struct DownloadQuality: Sendable, Hashable, Identifiable {
             if lhs.isHDR != rhs.isHDR { return lhs.isHDR }
             return lhs.id < rhs.id
         }
+    }
+}
+
+/// The choice to save only a video's sound, as an M4A file with no picture. It is YouTube's AAC
+/// stream (`audio/mp4`, `mp4a`), from the original-language track of a dubbed video, else the
+/// default track, at the highest bitrate offered. For most videos that is itag 140, about
+/// 128 kbit/s, so about 1 MB a minute: YouTube offers Opus only in WebM, which AVFoundation
+/// doesn't read.
+public struct AudioOnlyQuality: Sendable, Hashable, Identifiable {
+    public let id: String
+    /// "Audio only".
+    public let label: String
+    public let codec: AudioCodec
+    /// Bits per second, as YouTube states it for the stream.
+    public let bitrate: Int?
+    /// Download size: exact when YouTube states it, else estimated from the bitrate.
+    public let estimatedBytes: Int64?
+    public let format: MediaFormat
+
+    init(format: MediaFormat, duration: Double) {
+        id = "a\(format.itag)"
+        label = "Audio only"
+        codec = format.audioCodec ?? .aac
+        bitrate = format.bitrate
+        estimatedBytes = format.estimatedBytes(duration: duration)
+        self.format = format
+    }
+
+    /// The sound-only choice among `formats`, or nil when YouTube offers no AAC stream in MP4.
+    static func best(in formats: [MediaFormat], duration: Double) -> AudioOnlyQuality? {
+        DownloadQuality.bestAudio(formats.filter { $0.kind == .audio && $0.isMP4 && $0.audioCodec == .aac })
+            .map { AudioOnlyQuality(format: $0, duration: duration) }
     }
 }

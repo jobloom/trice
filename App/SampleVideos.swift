@@ -25,14 +25,17 @@ extension LibraryModel {
         return environment[uiTestLibraryKey] == "1" && environment[standInImportsKey] == "1"
     }
 
+    /// Imports "Test clip", then "Test clip 2" and so on.
     func importStandInClip(into folderID: UUID?, replacing target: Video? = nil) {
+        Self.standInClips += 1
+        let name = Self.standInClips == 1 ? "Test clip" : "Test clip \(Self.standInClips)"
         Task {
             let folder = FileManager.default.temporaryDirectory
                 .appendingPathComponent("StandInImport-" + UUID().uuidString, isDirectory: true)
             defer { try? FileManager.default.removeItem(at: folder) }
             do {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                let file = folder.appendingPathComponent("Test clip.mp4")
+                let file = folder.appendingPathComponent(name + ".mp4")
                 try await makeTestMovie(at: file)
                 await importFiles([file], into: folderID, replacing: target)
             } catch {
@@ -41,9 +44,11 @@ extension LibraryModel {
         }
     }
 
+    private static var standInClips = 0
+
     /// Imports the sample videos as the Files picker would, then gives two of them a saved
     /// position, so their rows show progress and Continue Watching lists them. Three go into a
-    /// Video folder, "Landscapes", next to an empty Music folder.
+    /// Video folder, "Landscapes", and two generated songs into a Music folder.
     func importSampleVideos() async {
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("SampleVideos-" + UUID().uuidString, isDirectory: true)
@@ -75,11 +80,73 @@ extension LibraryModel {
             }
             let landscapes = Set(videos.filter { ["Sunrise Ridge", "Forest Trail", "Golden Dunes"].contains($0.title) }.map(\.id))
             _ = await createFolder(named: "Landscapes", kind: .video, moving: landscapes)
-            _ = await createFolder(named: "Music", kind: .music)
+            if case let .success(music) = await createFolder(named: "Music", kind: .music) {
+                var songs: [URL] = []
+                for (title, pitch) in [("Morning Song", 440.0), ("Evening Song", 330.0)] {
+                    let file = folder.appendingPathComponent(title + ".m4a")
+                    try await writeSampleSong(to: file, pitch: pitch, seconds: 20)
+                    songs.append(file)
+                }
+                await importFiles(songs, into: music.id)
+            }
         } catch {
             problem = "The sample videos could not be made. \(error.localizedDescription)"
         }
     }
+}
+
+/// A quiet tone of `pitch` hertz, `seconds` long, encoded to AAC: a song for the Music folder.
+private func writeSampleSong(to url: URL, pitch: Double, seconds: Double) async throws {
+    let writer = try AVAssetWriter(outputURL: url, fileType: .m4a)
+    let input = AVAssetWriterInput(mediaType: .audio, outputSettings: [
+        AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44_100, AVNumberOfChannelsKey: 2, AVEncoderBitRateKey: 128_000,
+    ])
+    input.expectsMediaDataInRealTime = false
+    writer.add(input)
+    guard writer.startWriting() else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
+    writer.startSession(atSourceTime: .zero)
+    var description = AudioStreamBasicDescription(
+        mSampleRate: 44_100, mFormatID: kAudioFormatLinearPCM,
+        mFormatFlags: kLinearPCMFormatFlagIsSignedInteger | kLinearPCMFormatFlagIsPacked,
+        mBytesPerPacket: 4, mFramesPerPacket: 1, mBytesPerFrame: 4, mChannelsPerFrame: 2, mBitsPerChannel: 16, mReserved: 0)
+    var format: CMAudioFormatDescription?
+    guard CMAudioFormatDescriptionCreate(allocator: nil, asbd: &description, layoutSize: 0, layout: nil, magicCookieSize: 0,
+                                         magicCookie: nil, extensions: nil, formatDescriptionOut: &format) == noErr,
+          let format else { throw CocoaError(.fileWriteUnknown) }
+    let frames = 4_410
+    for chunk in 0..<Int(seconds * 10) {
+        let deadline = Date().addingTimeInterval(60)
+        while !input.isReadyForMoreMediaData {
+            guard writer.status == .writing, Date() < deadline else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        var samples = [Int16](repeating: 0, count: frames * 2)
+        for index in 0..<frames {
+            let value = Int16(sin(Double(chunk * frames + index) * 2 * .pi * pitch / 44_100) * 3_000)
+            samples[2 * index] = value
+            samples[2 * index + 1] = value
+        }
+        let length = samples.count * MemoryLayout<Int16>.size
+        var block: CMBlockBuffer?
+        guard CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: length, blockAllocator: nil,
+                                                 customBlockSource: nil, offsetToData: 0, dataLength: length,
+                                                 flags: kCMBlockBufferAssureMemoryNowFlag, blockBufferOut: &block) == noErr,
+              let block else { throw CocoaError(.fileWriteUnknown) }
+        let copied = samples.withUnsafeBytes { raw in
+            CMBlockBufferReplaceDataBytes(with: raw.baseAddress!, blockBuffer: block, offsetIntoDestination: 0, dataLength: length)
+        }
+        var sample: CMSampleBuffer?
+        guard copied == noErr,
+              CMAudioSampleBufferCreateReadyWithPacketDescriptions(
+                allocator: nil, dataBuffer: block, formatDescription: format, sampleCount: frames,
+                presentationTimeStamp: CMTime(value: Int64(chunk * frames), timescale: 44_100), packetDescriptions: nil,
+                sampleBufferOut: &sample) == noErr, let sample, input.append(sample) else {
+            throw writer.error ?? CocoaError(.fileWriteUnknown)
+        }
+    }
+    input.markAsFinished()
+    await writer.finishWriting()
+    guard writer.status == .completed else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
 }
 
 /// One sample video: a sky in bands of color, a sun or moon, and hills listed from back to front.

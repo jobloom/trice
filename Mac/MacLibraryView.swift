@@ -29,7 +29,7 @@ struct MacLibraryView: View {
     }
 
     var body: some View {
-        withDialogs(splitView)
+        withDialogs(windowContent)
             .focusedSceneValue(\.libraryActions, menuActions)
             .onChange(of: model.nowPlaying) { _, id in savedNowPlaying = id?.uuidString ?? "" }
             .onChange(of: state.scope) { _, scope in
@@ -43,8 +43,31 @@ struct MacLibraryView: View {
             .onChange(of: model.isLoading) { _, isLoading in if !isLoading { restoreState() } }
     }
 
+    /// The split view; in full screen with something in the player, the player alone. A split view
+    /// with three columns can't hide its first two on the Mac (`.detailOnly` leaves them), so full
+    /// screen shows the player instead of it.
+    private var windowContent: some View {
+        Group {
+            if state.isFullScreen, let video = nowPlayingVideo, !model.missing.contains(video.id) {
+                MacPlayerView(model: model, playback: model.playback, video: video)
+            } else {
+                splitView
+            }
+        }
+        .background(LibraryWindowMarker())
+        .toolbar(state.isFullScreen && model.nowPlaying != nil ? .hidden : .automatic, for: .windowToolbar)
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willEnterFullScreenNotification)) { note in
+            guard (note.object as? NSWindow)?.identifier == LibraryWindowState.windowIdentifier else { return }
+            state.isFullScreen = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willExitFullScreenNotification)) { note in
+            guard (note.object as? NSWindow)?.identifier == LibraryWindowState.windowIdentifier else { return }
+            state.isFullScreen = false
+        }
+    }
+
     private var splitView: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $state.columns) {
             sidebar
                 .navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 320)
         } content: {
@@ -205,23 +228,31 @@ struct MacLibraryView: View {
                                download: model.downloads == nil ? nil : { openDownload() })
                     .frame(maxHeight: .infinity)
             } else {
-                List(selection: $state.selection) {
-                    ForEach(items) { video in
-                        VideoRow(video: video, url: model.localURL(for: video), isMissing: model.missing.contains(video.id),
-                                 isPlaying: model.nowPlaying == video.id, folderName: folderName(of: video))
-                            // The list's own dragging, which keeps clicks selecting; a drag of a selected row
-                            // carries the whole selection.
-                            .itemProvider { NSItemProvider(object: ItemDrag.url(for: dragged(video.id, among: items)) as NSURL) }
-                            .accessibilityIdentifier("item-" + video.title)
+                ScrollViewReader { proxy in
+                    List(selection: $state.selection) {
+                        ForEach(items) { video in
+                            VideoRow(video: video, url: model.localURL(for: video), artwork: model.artworkURL(for: video),
+                                     isMissing: model.missing.contains(video.id), isPlaying: model.nowPlaying == video.id,
+                                     folderName: folderName(of: video))
+                                // The list's own dragging, which keeps clicks selecting; a drag of a selected row carries
+                                // the whole selection.
+                                .itemProvider { NSItemProvider(object: ItemDrag.url(for: dragged(video.id, among: items)) as NSURL) }
+                                .accessibilityIdentifier("item-" + video.title)
+                        }
                     }
+                    .contextMenu(forSelectionType: UUID.self) { ids in
+                        itemMenu(ids)
+                    } primaryAction: { ids in
+                        play(ids)
+                    }
+                    .onDeleteCommand { if canChange, !state.selection.isEmpty { state.removing = ItemSet(state.selection) } }
+                    .onChange(of: state.reveal) { _, id in
+                        guard let id else { return }
+                        withAnimation { proxy.scrollTo(id, anchor: .center) }
+                        state.reveal = nil
+                    }
+                    .accessibilityIdentifier("item-list")
                 }
-                .contextMenu(forSelectionType: UUID.self) { ids in
-                    itemMenu(ids)
-                } primaryAction: { ids in
-                    play(ids)
-                }
-                .onDeleteCommand { if canChange, !state.selection.isEmpty { state.removing = ItemSet(state.selection) } }
-                .accessibilityIdentifier("item-list")
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -290,24 +321,20 @@ struct MacLibraryView: View {
                 Button("Try Again") { Task { await model.load() } }
             }
         } else if let video = nowPlayingVideo {
-            Group {
-                if model.missing.contains(video.id) {
-                    MissingVideoView(video: video, canChange: canChange,
-                                     reimport: { reimport(video) }, remove: { state.removing = ItemSet([video.id]) })
-                } else if let playback = model.playback, playback.videoID == video.id {
-                    MacPlayerView(video: video, playback: playback) { model.stop() }
-                } else {
-                    ProgressView()
-                }
+            if model.missing.contains(video.id) {
+                MissingVideoView(video: video, canChange: canChange,
+                                 reimport: { reimport(video) }, remove: { state.removing = ItemSet([video.id]) })
+            } else {
+                // Not rebuilt for the next item, so full screen and Picture in Picture carry over.
+                MacPlayerView(model: model, playback: model.playback, video: video)
             }
-            .id(video.id)
         } else if state.selection.count == 1, let video = selectedVideos.first {
             if model.missing.contains(video.id) {
                 MissingVideoView(video: video, canChange: canChange,
                                  reimport: { reimport(video) }, remove: { state.removing = ItemSet([video.id]) })
             } else {
-                ItemPreview(video: video, url: model.localURL(for: video),
-                            folderName: model.folder(video.folderID)?.name ?? "Unfiled") { model.play(video.id) }
+                ItemPreview(video: video, url: model.localURL(for: video), artwork: model.artworkURL(for: video),
+                            folderName: model.folder(video.folderID)?.name ?? "Unfiled") { play([video.id]) }
                     .id(video.id)
             }
         } else if state.selection.count > 1 {
@@ -340,8 +367,10 @@ struct MacLibraryView: View {
         actions.order = Binding(get: { model.order(for: currentScope) }, set: { model.setOrder($0, for: currentScope) })
         if canChange { actions.newFolder = { state.folderSheet = FolderDraft(.create(moving: [])) } }
         let ids = state.selection
+        // Return plays Up Next's item at once while it shows.
+        if model.upNext != nil { actions.playSelected = { model.playUpNext() } }
         guard !ids.isEmpty else { return actions }
-        actions.playSelected = { play(ids) }
+        if model.upNext == nil { actions.playSelected = { play(ids) } }
         if canChange {
             actions.removeSelected = { state.removing = ItemSet(ids) }
             actions.moveSelected = { target in Task { await model.move(ids, to: target) } }
@@ -355,18 +384,19 @@ struct MacLibraryView: View {
         return actions
     }
 
-    /// Plays the first of `ids` in the list's order. One that is not on this Mac opens with
-    /// Re-import and Remove.
+    /// Plays the first of `ids` in the list's order, with the list on screen as the queue. One
+    /// that is not on this Mac opens with Re-import and Remove.
     private func play(_ ids: Set<UUID>) {
-        guard let first = visible.first(where: { ids.contains($0.id) }) else { return }
-        model.play(first.id)
+        let items = visible
+        guard let first = items.first(where: { ids.contains($0.id) }) else { return }
+        model.play(first.id, in: currentScope, visible: items)
     }
 
     private func openImporter() { runImporter(replacing: nil) }
 
     /// Opens the YouTube sheet, set to download into the folder on screen.
     private func openDownload() {
-        model.downloads?.destination = destination
+        model.downloads?.prepare(destination: destination, kind: model.folder(destination)?.kind)
         state.showDownload = true
     }
 
@@ -428,7 +458,7 @@ struct MacLibraryView: View {
         }
         guard model.nowPlaying == nil, let id = UUID(uuidString: savedNowPlaying),
               model.videos.contains(where: { $0.id == id }) else { return }
-        model.nowPlaying = id
+        model.open(id, in: currentScope)
     }
 
     private func removalMessage(_ removal: ItemSet) -> String {
@@ -466,7 +496,15 @@ struct MacLibraryView: View {
 /// search, and the sheet or dialog that is open. The app keeps it, so it outlasts the window.
 @Observable @MainActor
 final class LibraryWindowState {
+    static let windowIdentifier = NSUserInterfaceItemIdentifier("trice-library")
+
     var scope: LibraryScope? = .all
+    /// Which of the sidebar and the list show. In full screen the window shows the player alone.
+    var columns = NavigationSplitViewVisibility.all
+    var isFullScreen = false
+    var isMiniPlayerOpen = false
+    /// An item to scroll to in the list, for Go to Current Item.
+    var reveal: UUID?
     var selection = Set<UUID>()
     var search = ""
     var renaming: Video?
@@ -487,6 +525,20 @@ private final class URLCollector: @unchecked Sendable {
     var urls: [URL] { lock.withLock { collected } }
 
     func add(_ url: URL) { lock.withLock { collected.append(url) } }
+}
+
+/// Names the library's window, so that full screen and Esc know it from the mini player.
+private struct LibraryWindowMarker: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { Marker() }
+
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    private final class Marker: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            window?.identifier = LibraryWindowState.windowIdentifier
+        }
+    }
 }
 
 /// Finds the window's search field, for ⌘F. SwiftUI's `searchFocused` needs macOS 15.
@@ -513,25 +565,33 @@ enum SearchField {
 private struct ItemPreview: View {
     let video: Video
     let url: URL?
+    let artwork: URL?
     let folderName: String
     let play: () -> Void
     @State private var thumbnail: CGImage?
 
     var body: some View {
         VStack(spacing: 14) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 12).fill(.indigo.opacity(0.12))
-                if let thumbnail {
-                    Image(decorative: thumbnail, scale: 1).resizable().scaledToFill()
+            Group {
+                if artwork != nil || video.isAudio {
+                    ArtworkThumbnail(url: artwork, placeholder: video.isAudio ? "music.note" : "film")
                 } else {
-                    Image(systemName: "play.rectangle").font(.largeTitle).foregroundStyle(.indigo)
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 12).fill(.indigo.opacity(0.12))
+                        if let thumbnail {
+                            Image(decorative: thumbnail, scale: 1).resizable().scaledToFill()
+                        } else {
+                            Image(systemName: "play.rectangle").font(.largeTitle).foregroundStyle(.indigo)
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
             }
-            .frame(maxWidth: 420).aspectRatio(16 / 9, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .frame(maxWidth: 420).aspectRatio(video.isAudio ? 1 : 16 / 9, contentMode: .fit)
             .accessibilityHidden(true)
             Text(video.title).font(.title2.bold()).multilineTextAlignment(.center).lineLimit(3)
-            Text("\(folderName) · \(Duration.seconds(video.duration).formatted(.time(pattern: .hourMinuteSecond)))")
+            Text(([video.channel, folderName, Duration.seconds(video.duration).formatted(.time(pattern: .hourMinuteSecond))]
+                    as [String?]).compactMap { $0 }.joined(separator: " · "))
                 .foregroundStyle(.secondary)
             Button(action: play) {
                 Label(video.position > 0
@@ -547,7 +607,7 @@ private struct ItemPreview: View {
         .padding(30)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: video.id) {
-            guard let url else { return }
+            guard let url, artwork == nil, !video.isAudio else { return }
             // A frame a tenth of the way in: the first one is often black.
             let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
             generator.appliesPreferredTrackTransform = true

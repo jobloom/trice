@@ -66,6 +66,25 @@ import Testing
         #expect(qualities.first?.label == "1080p" && qualities.first?.resolution == 1080)
     }
 
+    @Test func theSoundAloneIsAACFromTheOriginalTrackAtTheHighestBitrate() throws {
+        let ok = try Fixture.answer("player-ok", videoID: Fixture.okVideo)
+        let audio = try #require(AudioOnlyQuality.best(in: ok.formats, duration: ok.duration))
+        // Itag 140: not the lower 139, nor Opus in WebM (251), however high its bitrate.
+        #expect(audio.format.itag == 140 && audio.id == "a140" && audio.label == "Audio only")
+        #expect(audio.codec == .aac && audio.format.mimeType == "audio/mp4")
+        // About 128 kbit/s, so about 1 MB a minute: 129.5 kbit/s for 150 s, as stated.
+        #expect(audio.bitrate == 129_500 && audio.estimatedBytes == 2_429_193)
+        // A dubbed video's sound is its original language.
+        let dubbed = try Fixture.answer("player-hdr-dubbed", videoID: Fixture.hdrVideo)
+        let original = try #require(AudioOnlyQuality.best(in: dubbed.formats, duration: dubbed.duration))
+        #expect(original.format.audioTrack?.id == "en-US.4" && original.format.itag == 140)
+        // Without an AAC stream there is no sound-only choice, even when Opus is offered, and a
+        // single-file stream's sound doesn't count: it comes with a picture.
+        let withoutAAC = ok.formats.filter { $0.kind != .audio || $0.audioCodec != .aac }
+        #expect(withoutAAC.contains { $0.audioCodec == .opus } && withoutAAC.contains { $0.itag == 18 })
+        #expect(AudioOnlyQuality.best(in: withoutAAC, duration: ok.duration) == nil)
+    }
+
     @Test func playbackSupportFollowsTheDevice() {
         let support = PlaybackSupport.current
         #expect(support.hevc)

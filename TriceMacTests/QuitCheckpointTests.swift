@@ -3,10 +3,8 @@ import Foundation
 import Testing
 @testable import Trice
 
-/// ⌘Q saves the position of the video that is actually playing. That video is the library
-/// model's playback, never a player view's: switching videos ends the previous playback before
-/// the next player view appears, so the previous view's late `onDisappear` reaches only its own,
-/// already ended playback.
+/// ⌘Q saves the position of the item that is actually playing. The app has one player for every
+/// item: playing another item saves where the one before was, and the queue moves on in it.
 @MainActor
 @Suite(.serialized)
 final class QuitCheckpointTests {
@@ -20,42 +18,32 @@ final class QuitCheckpointTests {
 
     deinit { try? FileManager.default.removeItem(at: root) }
 
-    @Test func lateDisappearOfThePreviousVideoLeavesTheNextOnePlaying() async throws {
+    @Test func theNextItemPlaysInTheSamePlayerAndTheOneBeforeIsSaved() async throws {
         let (model, first, second) = try await libraryWithTwoVideos()
-        model.nowPlaying = first
-        let firstPlayback = try #require(model.playback)
-        firstPlayback.screenAppeared()
-        try await waitUntilReady(firstPlayback)
-
-        model.nowPlaying = second
-        let secondPlayback = try #require(model.playback)
-        #expect(secondPlayback !== firstPlayback)
-        #expect(secondPlayback.videoID == second)
-        secondPlayback.screenAppeared()
-        try await waitUntilReady(secondPlayback)
-        secondPlayback.player.play()
-
-        // SwiftUI may tell the first video's player view that it went away only now.
-        firstPlayback.screenDisappeared()
-        #expect(model.playback === secondPlayback)
-        #expect(secondPlayback.player.rate > 0)
-        secondPlayback.player.pause()
+        let player = model.playback.player
+        model.play(first, in: .all, visible: model.items(in: .all))
+        try await waitUntilReady(model.playback)
+        try await seek(model.playback, to: 1.0)
+        model.play(second, in: .all, visible: model.items(in: .all))
+        #expect(model.playback.player === player, "one player for every item")
+        #expect(model.playback.videoID == second && model.nowPlaying == second)
+        try await waitUntilReady(model.playback)
+        #expect(model.playback.player.rate > 0, "it plays")
+        model.playback.pause()
+        await model.prepareToQuit()
+        let firstPosition = try #require(try await reopenedPositions()[first])
+        #expect(abs(firstPosition - 1.0) < 0.05, "saved when the next item started")
     }
 
     @Test func quittingAfterSwitchingVideosSavesTheVideoThatIsPlaying() async throws {
         let (model, first, second) = try await libraryWithTwoVideos()
-        model.nowPlaying = first
-        let firstPlayback = try #require(model.playback)
-        firstPlayback.screenAppeared()
-        try await waitUntilReady(firstPlayback)
-        try await seek(firstPlayback, to: 1.0)
+        model.open(first)
+        try await waitUntilReady(model.playback)
+        try await seek(model.playback, to: 1.0)
 
-        model.nowPlaying = second
-        let secondPlayback = try #require(model.playback)
-        secondPlayback.screenAppeared()
-        try await waitUntilReady(secondPlayback)
-        try await seek(secondPlayback, to: 0.5)
-        firstPlayback.screenDisappeared()
+        model.open(second)
+        try await waitUntilReady(model.playback)
+        try await seek(model.playback, to: 0.5)
 
         await model.prepareToQuit()
         let saved = try await reopenedPositions()
@@ -65,24 +53,24 @@ final class QuitCheckpointTests {
         #expect(abs(secondPosition - 0.5) < 0.05, "saved when quitting")
     }
 
-    @Test func quittingSavesAVideoInPictureInPictureWithNothingSelected() async throws {
+    @Test func quittingSavesAVideoInPictureInPictureWithThePlayerClosed() async throws {
         let (model, first, _) = try await libraryWithTwoVideos()
-        model.nowPlaying = first
-        let playback = try #require(model.playback)
+        model.open(first)
+        let playback = model.playback
         playback.screenAppeared()
         try await waitUntilReady(playback)
         playback.playerViewWillStartPicture(inPicture: playback.playerView)
 
-        model.nowPlaying = nil
+        model.stop()
         playback.screenDisappeared()
-        #expect(model.playback === playback, "Picture in Picture keeps playing without a player view")
+        #expect(playback.videoID == first, "Picture in Picture keeps playing without the player")
         try await seek(playback, to: 1.2)
 
         await model.prepareToQuit()
         let position = try #require(try await reopenedPositions()[first])
         #expect(abs(position - 1.2) < 0.05)
         playback.playerViewDidStopPicture(inPicture: playback.playerView)
-        #expect(model.playback == nil)
+        #expect(playback.videoID == nil)
     }
 
     @Test func quittingWaitsForEarlierSavesAndKeepsTheirOrder() async throws {
@@ -116,7 +104,7 @@ final class QuitCheckpointTests {
         return Dictionary(uniqueKeysWithValues: reopened.videos.map { ($0.id, $0.position) })
     }
 
-    private func waitUntilReady(_ playback: Playback) async throws {
+    func waitUntilReady(_ playback: Playback) async throws {
         let deadline = Date().addingTimeInterval(15)
         while !playback.isReady {
             try #require(Date() < deadline, "the video became ready to play")

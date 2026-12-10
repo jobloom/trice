@@ -33,6 +33,11 @@ struct LibraryView: View {
     private var visible: [Video] { model.items(in: currentScope, search: search) }
     private var nowPlayingVideo: Video? { model.videos.first { $0.id == model.nowPlaying } }
     private var canChange: Bool { model.isAvailable && !model.isReadOnly }
+    /// On an iPhone the search field stays at the top of the list: at the bottom, where iOS puts it
+    /// by default, the mini player of what plays covers it.
+    private var searchPlacement: SearchFieldPlacement {
+        sizeClass == .compact ? .navigationBarDrawer(displayMode: .always) : .automatic
+    }
     private var canImport: Bool { canChange && model.importing == nil }
 
     var body: some View {
@@ -49,10 +54,7 @@ struct LibraryView: View {
                 // Playing, also from Picture in Picture, shows the player on an iPhone.
                 if id != nil, sizeClass == .compact { compactColumn = .detail }
             }
-            .onChange(of: compactColumn) { _, column in
-                // Going back from the player on an iPhone closes it, unless it is in Picture in Picture.
-                if sizeClass == .compact, column != .detail { model.stop() }
-            }
+
     }
 
     private var splitView: some View {
@@ -63,11 +65,18 @@ struct LibraryView: View {
         } detail: {
             detail
         }
+        // On an iPhone, what plays stays at the bottom of the lists: music plays on, a video waits.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if sizeClass == .compact, compactColumn != .detail, let video = nowPlayingVideo,
+               model.playback.videoID == video.id {
+                MiniPlayerBar(model: model, playback: model.playback, video: video) { compactColumn = .detail }
+            }
+        }
     }
 
     private func withDialogs(_ content: some View) -> some View {
         content
-            .fileImporter(isPresented: $showImporter, allowedContentTypes: [.movie],
+            .fileImporter(isPresented: $showImporter, allowedContentTypes: [.movie, .audio],
                           allowsMultipleSelection: relinking == nil) { result in
                 switch result {
                 case .success(let urls):
@@ -217,8 +226,9 @@ struct LibraryView: View {
             } else {
                 List(selection: $selection) {
                     ForEach(items) { video in
-                        VideoRow(video: video, url: model.localURL(for: video), isMissing: model.missing.contains(video.id),
-                                 isPlaying: model.nowPlaying == video.id, folderName: folderName(of: video))
+                        VideoRow(video: video, url: model.localURL(for: video), artwork: model.artworkURL(for: video),
+                                 isMissing: model.missing.contains(video.id), isPlaying: model.nowPlaying == video.id,
+                                 folderName: folderName(of: video))
                             .swipeActions {
                                 if canChange {
                                     // Not .destructive: that role animates the row away before Remove is confirmed.
@@ -246,7 +256,7 @@ struct LibraryView: View {
             if let downloads = model.downloads { DownloadsBar(downloads: downloads) }
         }
         .navigationTitle(model.title(of: currentScope))
-        .searchable(text: $search, prompt: "Find in \(model.title(of: currentScope))")
+        .searchable(text: $search, placement: searchPlacement, prompt: "Find in \(model.title(of: currentScope))")
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 if model.downloads != nil {
@@ -333,13 +343,11 @@ struct LibraryView: View {
                 if model.missing.contains(video.id) {
                     MissingVideoView(video: video, canChange: canChange,
                                      reimport: { reimport(video) }, remove: { removing = ItemSet([video.id]) })
-                } else if let playback = model.playback, playback.videoID == video.id {
-                    PlayerScreen(video: video, playback: playback)
                 } else {
-                    ProgressView()
+                    // Not rebuilt for the next item, so Picture in Picture carries over.
+                    PlayerScreen(model: model, playback: model.playback, video: video)
                 }
             }
-            .id(video.id)
             .toolbar {
                 if canChange {
                     Menu("Video actions", systemImage: "ellipsis.circle") {
@@ -361,8 +369,9 @@ struct LibraryView: View {
 
     /// Plays the first of `ids` in the list's order, and on an iPhone shows the player.
     private func play(_ ids: Set<UUID>) {
-        guard let first = visible.first(where: { ids.contains($0.id) }) else { return }
-        model.play(first.id)
+        let items = visible
+        guard let first = items.first(where: { ids.contains($0.id) }) else { return }
+        model.play(first.id, in: currentScope, visible: items)
         if sizeClass == .compact { compactColumn = .detail }
     }
 
@@ -392,7 +401,7 @@ struct LibraryView: View {
 
     /// Opens the YouTube sheet, set to download into the folder on screen.
     private func openDownload() {
-        model.downloads?.destination = currentScope.folderID
+        model.downloads?.prepare(destination: currentScope.folderID, kind: model.folder(currentScope.folderID)?.kind)
         showDownload = true
     }
 

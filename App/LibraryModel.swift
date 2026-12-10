@@ -17,6 +17,14 @@ struct ImportStatus: Equatable {
     var folderName: String? = nil
 }
 
+/// What a finished video offers: its queue's next item, counting down until it plays on its own, or
+/// waiting to be played.
+struct UpNext: Equatable {
+    let video: Video
+    /// When the next item starts on its own; nil when it waits for Play.
+    var startsAt: Date?
+}
+
 @MainActor
 final class LibraryModel: ObservableObject {
     @Published var videos: [Video] = []
@@ -24,11 +32,19 @@ final class LibraryModel: ObservableObject {
     @Published private(set) var folders: [Folder] = []
     /// Videos whose copy is not on this device, for example after restoring a backup.
     @Published private(set) var missing: Set<UUID> = []
+    /// The app's one player.
+    let playback = Playback()
     /// The item in the player, playing or paused. Choosing items in a list only selects them; an
     /// item comes here when it is played, and stays while the lists are browsed.
-    @Published var nowPlaying: UUID? { didSet { if nowPlaying != oldValue { syncPlayback() } } }
-    /// The playback of `nowPlaying`, or of a video still playing in Picture in Picture.
-    @Published private(set) var playback: Playback?
+    @Published private(set) var nowPlaying: UUID?
+    /// What plays after it: the list playback started in, fixed as it was then.
+    @Published private(set) var queue: PlaybackQueue?
+    /// Repeat, shuffle and "Play next automatically" of the queue's list.
+    @Published private(set) var playbackSettings = PlaybackSettings()
+    /// A finished video's next item: counting down, or waiting to be played.
+    @Published private(set) var upNext: UpNext?
+    /// The queue played to its end with Repeat off.
+    @Published private(set) var reachedEnd = false
     /// The volume and mute of every item played, kept between launches.
     @Published private(set) var volume: Float
     @Published private(set) var isMuted: Bool
@@ -45,6 +61,10 @@ final class LibraryModel: ObservableObject {
     @Published private(set) var downloads: DownloadsModel?
     private var library: VideoLibrary?
     private var opening: Task<Void, Never>?
+    private var countdown: Task<Void, Never>?
+    private var nowPlayingCenter: NowPlaying?
+    /// Items whose frame Now Playing is waiting for, so each is asked for once.
+    private var framesAsked: Set<UUID> = []
     private var importTask: Task<Void, Never>?
     /// The newest position save. Each save waits for the one before it.
     private var lastSave: Task<Void, Never>?
@@ -65,6 +85,25 @@ final class LibraryModel: ObservableObject {
         volume = saved.map { min(1, max(0, $0)) } ?? 1
         isMuted = preferences.bool(forKey: Self.mutedKey)
         sortingHintFolder = preferences.string(forKey: Self.sortingHintKey).flatMap(UUID.init(uuidString:))
+        playback.setVolume(volume, muted: isMuted)
+        playback.onSave = { [weak self] id, seconds in self?.queueSave(id: id, seconds: seconds) }
+        playback.onFinished = { [weak self] id in self?.itemFinished(id) }
+        playback.onVolumeChange = { [weak self] volume, muted in self?.remember(volume: volume, muted: muted) }
+        playback.onStateChange = { [weak self] in self?.playbackChanged() }
+        // Also the player's own position slider: back before the end, Up Next goes.
+        playback.onTimeJump = { [weak self] in
+            guard let self else { return }
+            self.moved(to: self.playback.currentTime)
+        }
+        // Picture in Picture restored: show its item in the player again.
+        playback.onRestore = { [weak self] in
+            guard let self, let id = self.playback.videoID else { return }
+            self.nowPlaying = id
+        }
+        playback.onPictureInPictureEnded = { [weak self] in
+            guard let self, self.nowPlaying == nil else { return }
+            self.playback.unload()
+        }
     }
 
     static let volumeKey = "volume"
@@ -116,6 +155,7 @@ final class LibraryModel: ObservableObject {
         do {
             let downloads = try await DownloadsModel.make(
                 library: library,
+                folderName: { [weak self] id in self?.folder(id)?.name },
                 finished: { [weak self] _ in await self?.refresh() },
                 report: { [weak self] message in self?.problem = message })
             self.downloads = downloads
@@ -137,6 +177,20 @@ final class LibraryModel: ObservableObject {
     }
 
     func localURL(for video: Video) -> URL? { library?.mediaURL(for: video) }
+
+    /// The item's picture as it is now: its artwork, such as a download's thumbnail, or else the
+    /// frame made from its video earlier. Nil until there is one; `picture(for:)` makes the frame.
+    func artworkURL(for video: Video) -> URL? {
+        library?.artworkURL(for: video) ?? library?.cachedFrame(for: video)
+    }
+
+    /// The item's picture: its artwork, or else a frame from about a tenth of the way into its video,
+    /// made once in the background from Trice's copy, which is only read, and kept in the library.
+    /// Nil for a sound file without artwork.
+    func picture(for video: Video) async -> URL? {
+        if let artwork = library?.artworkURL(for: video) { return artwork }
+        return await library?.frame(for: video)
+    }
 
     // MARK: Lists
 
@@ -169,14 +223,235 @@ final class LibraryModel: ObservableObject {
 
     // MARK: Playing
 
-    /// Opens `id` in the player and starts it where it stopped.
-    func play(_ id: UUID) {
-        nowPlaying = id
-        playback?.play()
+    /// Plays `id`, started from the list on screen: `scope` and its items as `visible` shows them.
+    /// The queue is that folder, or in All, Unfiled and Continue Watching that list's items of the
+    /// same kind, in that order (`PlaybackQueue` has the rules). A video starts where it stopped,
+    /// music from the top.
+    func play(_ id: UUID, in scope: LibraryScope, visible: [Video]) {
+        let settings = PlaybackSettings.saved(for: scope, in: preferences)
+        playbackSettings = settings
+        queue = PlaybackQueue(starting: id, in: scope, visible: visible, library: videos, folders: folders,
+                              missing: missing, shuffled: settings.shuffle)
+        start(id, autoplay: true)
     }
 
-    /// Closes the player. A video in Picture in Picture keeps playing there.
-    func stop() { nowPlaying = nil }
+    /// Opens `id` in the player, paused where it stopped, as when macOS restores the window. With
+    /// Shuffle on for the list, the queue is shuffled again after `id`, so the toggle and the order
+    /// agree.
+    func open(_ id: UUID, in scope: LibraryScope = .all) {
+        playbackSettings = PlaybackSettings.saved(for: scope, in: preferences)
+        queue = PlaybackQueue(starting: id, in: scope, visible: items(in: scope), library: videos, folders: folders,
+                              missing: missing, shuffled: playbackSettings.shuffle)
+        start(id, autoplay: false)
+    }
+
+    /// Plays or pauses the item in the player; with none, `orPlay` plays something.
+    func togglePlayback(orPlay: (() -> Void)?) {
+        if playback.videoID != nil { playPause() } else { orPlay?() }
+    }
+
+    // MARK: The player's controls
+    //
+    // Trice's buttons, the keyboard and Now Playing act through these, so that only something the
+    // person does stops Up Next's countdown: Play or Pause, a move to before the end, Previous, Next
+    // or Esc. Skipping or seeking to the end, which ends the item, starts the countdown and leaves it
+    // running.
+
+    /// Play or Pause. While Up Next counts down it stops the countdown, and Up Next stays as a button.
+    func playPause() {
+        if playback.player.timeControlStatus == .paused { play() } else { pause() }
+    }
+
+    /// Plays the item in the player. While Up Next counts down it only stops the countdown; a
+    /// finished item plays again from its beginning, and Up Next goes.
+    func play() {
+        guard playback.videoID != nil else { return }
+        if upNext?.startsAt != nil {
+            cancelUpNext()
+            return
+        }
+        if upNext != nil || reachedEnd { clearUpNext() }
+        playback.play()
+    }
+
+    /// Pauses the item in the player. While Up Next counts down it stops the countdown instead.
+    func pause() {
+        if upNext?.startsAt != nil {
+            cancelUpNext()
+            return
+        }
+        playback.pause()
+    }
+
+    /// Moves the item playing to `seconds`: a position slider or Now Playing.
+    func seek(to seconds: Double) {
+        moved(to: seconds)
+        playback.seek(to: seconds)
+    }
+
+    /// Skips back or forward `seconds`: ← and → and the Controls menu.
+    func skip(_ seconds: Double) {
+        moved(to: playback.currentTime + seconds)
+        playback.skip(seconds)
+    }
+
+    /// The item was moved to `seconds`. Before its end it is being watched again, so Up Next, or the
+    /// end of the list, goes; at its end a countdown runs on.
+    private func moved(to seconds: Double) {
+        guard upNext != nil || reachedEnd, playback.videoID != nil, playback.duration > 0,
+              seconds < playback.duration - 1 else { return }
+        clearUpNext()
+    }
+
+    /// Whether Next has an item to go to.
+    var canGoNext: Bool {
+        nowPlaying != nil && queue?.nextItem(repeat: playbackSettings.repeatMode, missing: missing) != nil
+    }
+
+    /// Next: the queue's next item, which plays at once.
+    func next() {
+        guard var queue, let id = queue.advance(repeat: playbackSettings.repeatMode, missing: missing) else { return }
+        self.queue = queue
+        start(id, autoplay: true)
+    }
+
+    /// Previous: more than 3 seconds in, the item starts again; otherwise the item before plays.
+    func previous() {
+        guard nowPlaying != nil, var queue else { return }
+        switch queue.goBack(at: playback.currentTime, repeat: playbackSettings.repeatMode, missing: missing) {
+        case .restart:
+            clearUpNext()
+            playback.restart()
+        case let .play(id):
+            self.queue = queue
+            start(id, autoplay: true)
+        }
+    }
+
+    /// Plays the item Up Next shows, at once.
+    func playUpNext() {
+        guard upNext != nil else { return }
+        next()
+    }
+
+    /// Stops Up Next's countdown; it stays as a button for the next item.
+    func cancelUpNext() {
+        countdown?.cancel()
+        countdown = nil
+        if let upNext, upNext.startsAt != nil { self.upNext = UpNext(video: upNext.video, startsAt: nil) }
+    }
+
+    /// Closes the player. An item in Picture in Picture keeps playing there until it is closed.
+    func stop() {
+        clearUpNext()
+        nowPlaying = nil
+        guard !playback.isInPictureInPicture else { return }
+        queue = nil
+        playback.unload()
+    }
+
+    /// Repeat for the queue's list: off, then the whole list, then the item playing.
+    func cycleRepeat() {
+        let modes = RepeatMode.allCases
+        let next = modes[((modes.firstIndex(of: playbackSettings.repeatMode) ?? 0) + 1) % modes.count]
+        changeSettings { $0.repeatMode = next }
+    }
+
+    func setRepeat(_ mode: RepeatMode) { changeSettings { $0.repeatMode = mode } }
+
+    /// Shuffle for the queue's list: on, the item playing stays and the others follow in a new
+    /// order; off, the list's order comes back.
+    func setShuffle(_ on: Bool) {
+        changeSettings { $0.shuffle = on }
+        queue?.setShuffled(on)
+    }
+
+    func setPlaysNextAutomatically(_ on: Bool) {
+        changeSettings { $0.playsNextAutomatically = on }
+        if !on { cancelUpNext() }
+    }
+
+    func setSpeed(_ speed: Float) { playback.setSpeed(speed) }
+
+    /// The list a setting belongs to is the queue's; each list keeps its own.
+    private func changeSettings(_ change: (inout PlaybackSettings) -> Void) {
+        change(&playbackSettings)
+        if let scope = queue?.scope { playbackSettings.save(for: scope, in: preferences) }
+        playbackChanged()
+    }
+
+    /// Loads the queue's item `id` into the player. One whose copy is missing shows Re-import and
+    /// Remove instead.
+    private func start(_ id: UUID, autoplay: Bool) {
+        clearUpNext()
+        nowPlaying = id
+        guard let video = videos.first(where: { $0.id == id }), !missing.contains(id), let library else {
+            playback.unload()
+            return
+        }
+        playback.keepsPlayingOffScreen = video.playbackKind(among: folders) == .music
+        playback.load(video, url: library.mediaURL(for: video), at: video.startPosition(among: folders),
+                      autoplay: autoplay)
+    }
+
+    /// The item playing ended: Repeat One plays it again, music goes on, a video counts down to
+    /// the next item, or playback stops where "Play next automatically" is off or the queue ends.
+    private func itemFinished(_ id: UUID) {
+        guard id == nowPlaying, let queue else { return }
+        switch queue.whenFinished(settings: playbackSettings, missing: missing) {
+        case .restart:
+            playback.restart()
+        case .playNext:
+            next()
+        case let .countdown(next, seconds):
+            guard let video = videos.first(where: { $0.id == next }) else { return }
+            upNext = UpNext(video: video, startsAt: Date().addingTimeInterval(Double(seconds)))
+            announce("Up next in \(seconds) seconds: \(video.title)")
+            countdown = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(seconds))
+                guard !Task.isCancelled else { return }
+                self?.playUpNext()
+            }
+        case let .offerNext(next):
+            upNext = videos.first { $0.id == next }.map { UpNext(video: $0, startsAt: nil) }
+        case .stop:
+            reachedEnd = true
+        }
+    }
+
+    private func clearUpNext() {
+        countdown?.cancel()
+        countdown = nil
+        upNext = nil
+        reachedEnd = false
+    }
+
+    /// Keeps Now Playing up to date. Up Next's countdown is not touched here: the player reports
+    /// playing a moment after an item ended, so only the person's own actions stop it.
+    private func playbackChanged() {
+        if nowPlayingCenter == nil {
+            nowPlayingCenter = NowPlaying(commands: .init(
+                play: { [weak self] in self?.play() },
+                pause: { [weak self] in self?.pause() },
+                toggle: { [weak self] in self?.playPause() },
+                next: { [weak self] in self?.next() },
+                previous: { [weak self] in self?.previous() },
+                seek: { [weak self] seconds in self?.seek(to: seconds) }))
+        }
+        let video = videos.first { $0.id == playback.videoID }
+        let artwork = video.flatMap(artworkURL(for:))
+        if let video, artwork == nil, !video.isAudio, framesAsked.insert(video.id).inserted {
+            // Now Playing gets the item's frame once it is made.
+            Task { [weak self] in
+                guard let self, await self.picture(for: video) != nil, self.playback.videoID == video.id else { return }
+                self.playbackChanged()
+            }
+        }
+        nowPlayingCenter?.update(video, artworkURL: artwork,
+                                 isMusic: video?.playbackKind(among: folders) == .music, isPlaying: playback.isPlaying,
+                                 elapsed: playback.currentTime, duration: playback.duration, speed: playback.speed,
+                                 hasNext: canGoNext)
+    }
 
     /// Raises or lowers the volume in steps of a tenth, and unmutes.
     func changeVolume(by step: Float) {
@@ -188,7 +463,7 @@ final class LibraryModel: ObservableObject {
     private func setVolume(_ value: Float, muted: Bool) {
         volume = min(1, max(0, (value * 10).rounded() / 10))
         isMuted = muted
-        playback?.setVolume(volume, muted: isMuted)
+        playback.setVolume(volume, muted: isMuted)
         remember(volume: volume, muted: isMuted)
     }
 
@@ -229,7 +504,7 @@ final class LibraryModel: ObservableObject {
         let contained = Set(videos.filter { $0.folderID == folder.id }.map(\.id))
         do {
             try await library?.deleteFolder(folder.id, deletingItems: deletingItems)
-            if deletingItems, let nowPlaying, contained.contains(nowPlaying) { self.nowPlaying = nil }
+            if deletingItems, let nowPlaying, contained.contains(nowPlaying) { stop() }
             await refresh()
         } catch { problem = error.localizedDescription }
     }
@@ -306,7 +581,7 @@ final class LibraryModel: ObservableObject {
                     let duration = try await Self.playableDuration(of: staged.url)
                     try Task.checkCancellation()
                     let video = try await library.commitImport(staged, duration: duration, replacing: target?.id)
-                    if let target, nowPlaying == target.id { nowPlaying = video.id }
+                    if let target, nowPlaying == target.id { open(video.id) }
                 } catch {
                     library.discard(staged)
                     throw error
@@ -342,7 +617,7 @@ final class LibraryModel: ObservableObject {
         do {
             try await library?.remove(ids)
             // Otherwise an iPhone stays on an empty page for the removed video.
-            if let nowPlaying, ids.contains(nowPlaying) { self.nowPlaying = nil }
+            if let nowPlaying, ids.contains(nowPlaying) { stop() }
             await refresh()
         } catch { problem = error.localizedDescription }
     }
@@ -356,10 +631,7 @@ final class LibraryModel: ObservableObject {
     /// another video ends the previous playback (saving its position) before the next player view
     /// appears, and a view that goes away only reaches its own playback, which by then has ended.
     func prepareToQuit() async {
-        if let playback {
-            playback.player.pause()
-            playback.persist()
-        }
+        playback.pause()
         cancelImport()
         await lastSave?.value
         await importTask?.value
@@ -384,39 +656,20 @@ final class LibraryModel: ObservableObject {
         catch { problem = "Playback progress could not be saved. \(error.localizedDescription)" }
     }
 
-    /// Keeps one playback for the item in the player. Playing another item ends the old one;
-    /// closing the player ends it too, unless it is in Picture in Picture.
-    private func syncPlayback() {
-        if let current = playback {
-            let gone = !videos.contains { $0.id == current.videoID } || missing.contains(current.videoID)
-            let keptInPictureInPicture = nowPlaying == nil && current.isInPictureInPicture
-            if gone || (current.videoID != nowPlaying && !keptInPictureInPicture) { end(current) }
-        }
-        guard playback == nil, let id = nowPlaying, !missing.contains(id),
-              let video = videos.first(where: { $0.id == id }), let library else { return }
-        let session = Playback(video: video, url: library.mediaURL(for: video), volume: volume, isMuted: isMuted) {
-            [weak self] seconds in self?.queueSave(id: id, seconds: seconds)
-        }
-        session.onRestore = { [weak self] in self?.nowPlaying = id }
-        session.onPictureInPictureEnded = { [weak self, weak session] in
-            guard let self, let session, self.playback === session, self.nowPlaying != id else { return }
-            self.end(session)
-        }
-        session.onVolumeChange = { [weak self] volume, muted in self?.remember(volume: volume, muted: muted) }
-        playback = session
-    }
-
-    private func end(_ session: Playback) {
-        session.end()
-        if playback === session { playback = nil }
-    }
-
     private func refresh() async {
         videos = await library?.allVideos() ?? []
         folders = await library?.allFolders() ?? []
         missing = await library?.missingVideoIDs() ?? []
         if let hint = sortingHintFolder, library != nil, !folders.contains(where: { $0.id == hint }) { dismissSortingHint() }
-        syncPlayback()
+        if var queue {
+            queue.update(library: videos, folders: folders)
+            self.queue = queue
+        }
+        if let id = nowPlaying, !videos.contains(where: { $0.id == id }) {
+            stop()
+        } else if let id = playback.videoID, missing.contains(id) || !videos.contains(where: { $0.id == id }) {
+            playback.unload()
+        }
     }
 
     /// Adds back copies whose catalog entries were lost, as "Recovered video". A copy that cannot
@@ -465,8 +718,12 @@ final class LibraryModel: ObservableObject {
     }
 
     private func announce(imported: Int, of count: Int, cancelled: Bool) {
-        let text = cancelled ? "Import cancelled. \(imported) of \(count) imported."
-            : imported == count ? "Import finished." : "Imported \(imported) of \(count) videos."
+        announce(cancelled ? "Import cancelled. \(imported) of \(count) imported."
+                 : imported == count ? "Import finished." : "Imported \(imported) of \(count) items.")
+    }
+
+    /// Says `text` with VoiceOver.
+    private func announce(_ text: String) {
         #if os(macOS)
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
                              userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
@@ -475,12 +732,14 @@ final class LibraryModel: ObservableObject {
         #endif
     }
 
-    /// Checks the library's own copy, which is complete and local, rather than the picked file.
+    /// Checks the library's own copy, which is complete and local, rather than the picked file: it
+    /// must play and have a picture or sound.
     static func playableDuration(of url: URL) async throws -> Double {
         let asset = AVURLAsset(url: url)
         do {
-            guard try await asset.load(.isPlayable),
-                  !(try await asset.loadTracks(withMediaType: .video)).isEmpty else { throw LibraryError.invalidVideo }
+            guard try await asset.load(.isPlayable) else { throw LibraryError.invalidVideo }
+            if try await asset.loadTracks(withMediaType: .video).isEmpty,
+               try await asset.loadTracks(withMediaType: .audio).isEmpty { throw LibraryError.invalidVideo }
             let seconds = try await asset.load(.duration).seconds
             guard seconds.isFinite, seconds > 0 else { throw LibraryError.invalidVideo }
             return seconds

@@ -9,7 +9,9 @@ final class LibraryUITests: XCTestCase {
         XCTAssertTrue(add.waitForExistence(timeout: 10))
         XCTAssertTrue(add.isEnabled)
         add.tap()
-        XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 10))
+        // The Files picker is a process of its own, slow to appear on a busy simulator: about 7 s
+        // in passing runs, so 10 s was too close.
+        XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 30))
         app.buttons["Cancel"].tap()
         XCTAssertTrue(add.waitForExistence(timeout: 5))
     }

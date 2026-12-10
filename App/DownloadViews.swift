@@ -13,6 +13,10 @@ struct DownloadSheet: View {
     var body: some View {
         content
             .onDisappear { downloads.clearLookup() }
+            // A Music folder takes the sound alone, another folder the video.
+            .onChange(of: downloads.destination) { _, id in
+                downloads.audioOnly = folders.first { $0.id == id }?.kind == .music
+            }
     }
 
     private func download() {
@@ -58,7 +62,7 @@ struct DownloadSheet: View {
                         .keyboardShortcut(.cancelAction)
                     Button("Download") { download() }
                         .keyboardShortcut(.defaultAction)
-                        .disabled(downloads.chosenQuality == nil || downloads.isDownloading)
+                        .disabled(!downloads.canStart || downloads.isDownloading)
                         .accessibilityIdentifier("start-download")
                 }
             } else {
@@ -122,7 +126,7 @@ struct DownloadSheet: View {
                         ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Download") { download() }
-                                .disabled(downloads.chosenQuality == nil || downloads.isDownloading)
+                                .disabled(!downloads.canStart || downloads.isDownloading)
                                 .accessibilityIdentifier("start-download")
                         }
                     }
@@ -176,7 +180,20 @@ private struct LookupResult: View {
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
             }
-            qualities(of: video)
+            container {
+                Picker("Download", selection: $downloads.audioOnly) {
+                    Text("Video").tag(false)
+                    Text("Audio only").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .disabled(video.audioOnly == nil)
+                .accessibilityIdentifier("download-kind")
+            }
+            if downloads.audioOnly, let sound = video.audioOnly {
+                container { AudioOnlyRow(sound: sound) }
+            } else {
+                qualities(of: video)
+            }
         }
     }
 
@@ -208,6 +225,31 @@ private struct LookupResult: View {
                 downloads.chosenQualityID = quality.id
             }
         }
+    }
+}
+
+/// The sound alone: "Audio only · AAC", its bitrate and size, about a megabyte a minute.
+private struct AudioOnlyRow: View {
+    let sound: AudioOnlyQuality
+
+    private var detail: String {
+        var parts: [String] = []
+        if let bitrate = sound.bitrate, bitrate > 0 { parts.append("\(Int((Double(bitrate) / 1000).rounded())) kbps") }
+        parts.append(sound.estimatedBytes.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "size unknown")
+        return parts.joined(separator: " · ")
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "music.note").foregroundStyle(.tint).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(sound.label) · \(sound.codec == .aac ? "AAC" : sound.codec.rawValue.uppercased())")
+                    .font(.body.weight(.semibold))
+                Text(detail + ", saved as M4A without the picture").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("quality-audio-only")
     }
 }
 
@@ -274,10 +316,13 @@ struct DownloadsBar: View {
         if downloads.active != nil || !downloads.interrupted.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 if let active = downloads.active {
-                    ActiveDownloadRow(download: active) { downloads.cancel() }
+                    ActiveDownloadRow(download: active, destination: downloads.destinationName(of: active.folderID)) {
+                        downloads.cancel()
+                    }
                 }
                 ForEach(downloads.interrupted) { download in
-                    InterruptedRow(download: download, canResume: !downloads.isDownloading,
+                    InterruptedRow(download: download, destination: downloads.destinationName(of: download.folderID),
+                                   canResume: !downloads.isDownloading,
                                    resume: { downloads.resume(download) },
                                    remove: { Task { await downloads.remove(download) } })
                 }
@@ -289,14 +334,15 @@ struct DownloadsBar: View {
 
 private struct ActiveDownloadRow: View {
     let download: ActiveDownload
+    /// The folder it goes into, in quotes, or Unfiled.
+    let destination: String
     let cancel: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Downloading “\(download.title)” into \(download.folderName.map { "“\($0)”" } ?? "Unfiled") · "
-                         + download.qualityLabel)
+                    Text("Downloading “\(download.title)” into \(destination) · " + download.qualityLabel)
                         .font(.footnote).lineLimit(2)
                     Text(status).font(.caption).foregroundStyle(.secondary)
                 }
@@ -329,6 +375,8 @@ private struct ActiveDownloadRow: View {
 
 private struct InterruptedRow: View {
     let download: InterruptedDownload
+    /// The folder it goes into, in quotes, or Unfiled.
+    let destination: String
     let canResume: Bool
     let resume: () -> Void
     let remove: () -> Void
@@ -338,7 +386,7 @@ private struct InterruptedRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(download.title).font(.footnote).lineLimit(1)
                 Text("Stopped at \(ActiveDownloadRow.size(download.receivedBytes)) of "
-                     + "\(ActiveDownloadRow.size(download.totalBytes)) · \(download.qualityLabel)")
+                     + "\(ActiveDownloadRow.size(download.totalBytes)) · \(download.qualityLabel) · into \(destination)")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Spacer()

@@ -5,13 +5,20 @@ public struct YouTubeVideo: Sendable, Identifiable {
     public var id: String { videoID }
     public let videoID: String
     public let title: String
+    /// The channel's name, which the library keeps as the item's channel, also its artist.
     public let author: String?
     /// Seconds, as YouTube states it. The library stores the length read from the finished file.
     public let duration: Double
     /// The watch page, which the library keeps as the video's source.
     public let sourceURL: URL
+    /// The thumbnail a download keeps as the item's artwork: the largest JPEG on YouTube's image
+    /// hosts, up to 1280 pixels wide. Nil when YouTube's answer has none.
+    public let thumbnailURL: URL?
     /// What this device can play, best first. The first is the default choice.
     public let qualities: [DownloadQuality]
+    /// The sound on its own, for `DownloadEngine.downloadAudio`. Nil when YouTube offers no AAC
+    /// stream of it.
+    public let audioOnly: AudioOnlyQuality?
     /// Every stream YouTube offered, including those this device can't play.
     public let formats: [MediaFormat]
     let answer: PlayerAnswer
@@ -46,17 +53,20 @@ public struct InterruptedDownload: Sendable, Identifiable, Hashable {
     public let startedAt: Date
     /// The library folder it goes into; nil for Unfiled.
     public var folderID: UUID? = nil
+    /// It saves the sound only, as an M4A file.
+    public var isAudioOnly = false
 }
 
 /// Downloads ordinary public YouTube videos into a `VideoLibrary`: resolve a link, pick one of
-/// its qualities, download.
+/// its qualities or the sound only, download.
 ///
 /// A download fetches its streams in byte-range segments (on iOS through a background
 /// `URLSession`, so it continues while Trice is suspended), joins them, combines picture and
-/// sound into one MP4 without re-encoding and adds the result through the library's import
-/// pipeline: staged in `Media/`, committed to the catalog, kept out of backups. Work in progress
-/// lives in `Downloads/<id>/` next to `Media/`, also out of backups. A download that stops keeps
-/// its finished segments: `interruptedDownloads()` lists it and `resume` continues it.
+/// sound into one MP4 without re-encoding, or keeps the sound alone as an M4A file, and adds the
+/// result through the library's import pipeline: staged in `Media/`, committed to the catalog,
+/// kept out of backups. The item keeps the video's channel, and its thumbnail as artwork. Work in
+/// progress lives in `Downloads/<id>/` next to `Media/`, also out of backups. A download that
+/// stops keeps its finished segments: `interruptedDownloads()` lists it and `resume` continues it.
 ///
 /// Nothing here signs in, sends cookies or tokens, runs YouTube's JavaScript or deciphers stream
 /// addresses. Like a browser, it uses the anonymous visitor ID YouTube issues on its first
@@ -162,24 +172,47 @@ public actor DownloadEngine {
         let qualities = DownloadQuality.menu(for: answer.formats, duration: answer.duration, support: options.support)
         guard !qualities.isEmpty else { throw DownloadError.noPlayableFormat }
         return YouTubeVideo(videoID: answer.videoID, title: answer.title, author: answer.author,
-                            duration: answer.duration, sourceURL: parsed.watchURL, qualities: qualities,
+                            duration: answer.duration, sourceURL: parsed.watchURL, thumbnailURL: answer.thumbnail,
+                            qualities: qualities,
+                            audioOnly: AudioOnlyQuality.best(in: answer.formats, duration: answer.duration),
                             formats: answer.formats, answer: answer)
     }
 
     /// Downloads one of `video`'s qualities into the library, in the folder `folderID` (nil for
-    /// Unfiled), and returns the new library entry. Cancelling the calling task stops the transfer
-    /// and keeps what was downloaded for `resume`, which still puts it in that folder.
+    /// Unfiled), and returns the new library entry, with the video's channel and its thumbnail as
+    /// artwork. Cancelling the calling task stops the transfer and keeps what was downloaded for
+    /// `resume`, which still puts it in that folder.
     public func download(_ video: YouTubeVideo, quality: DownloadQuality, into folderID: UUID? = nil,
                          progress: @escaping @Sendable (DownloadProgress) -> Void = { _ in }) async throws -> Video {
         guard options.noticeAccepted() else { throw DownloadError.noticeNotAccepted }
         guard !library.health.isReadOnly else { throw LibraryError.newerLibrary }
         guard video.qualities.contains(quality) else { throw DownloadError.noPlayableFormat }
+        let parts = [(quality.audio == nil ? StreamRole.single : .video, quality.video)]
+            + (quality.audio.map { [(StreamRole.audio, $0)] } ?? [])
+        return try await start(video, kind: .video, label: quality.label, parts: parts, into: folderID, progress: progress)
+    }
+
+    /// Downloads only the sound of `video` (`video.audioOnly`) into the library as an M4A file, in
+    /// the folder `folderID` (nil for Unfiled), and returns the new library entry, with the
+    /// video's channel and its thumbnail as artwork. Nothing is combined: the AAC stream is kept as
+    /// it is, after the same repair of its stated length a video's streams get. Cancelling and
+    /// resuming work as for `download`.
+    public func downloadAudio(_ video: YouTubeVideo, into folderID: UUID? = nil,
+                              progress: @escaping @Sendable (DownloadProgress) -> Void = { _ in }) async throws -> Video {
+        guard options.noticeAccepted() else { throw DownloadError.noticeNotAccepted }
+        guard !library.health.isReadOnly else { throw LibraryError.newerLibrary }
+        guard let audio = video.audioOnly else { throw DownloadError.audioOnlyUnavailable }
+        return try await start(video, kind: .audio, label: audio.label, parts: [(.audio, audio.format)],
+                               into: folderID, progress: progress)
+    }
+
+    /// Records a new download of `parts`, the chosen streams and what each is, and runs it.
+    private func start(_ video: YouTubeVideo, kind: DownloadJob.Kind, label: String, parts: [(StreamRole, MediaFormat)],
+                       into folderID: UUID?, progress: @escaping @Sendable (DownloadProgress) -> Void) async throws -> Video {
         var answer = video.answer
         if answer.expiresAt.timeIntervalSince(options.now()) < 600 {
             answer = try await playerAnswer(videoID: video.videoID, preferring: answer.client.name)
         }
-        let parts = [(quality.audio == nil ? StreamRole.single : .video, quality.video)]
-            + (quality.audio.map { [(StreamRole.audio, $0)] } ?? [])
         var streams: [DownloadJob.Stream] = []
         for (role, chosen) in parts {
             guard let format = answer.formats.first(where: { $0.itag == chosen.itag && $0.audioTrack?.id == chosen.audioTrack?.id }) else {
@@ -192,8 +225,9 @@ public actor DownloadEngine {
         }
         let stated = ([answer.duration] + parts.compactMap { $0.1.duration }).max() ?? 0
         let job = DownloadJob(id: UUID(), videoID: video.videoID, title: video.title, client: answer.client.name,
-                              qualityLabel: quality.label, createdAt: options.now(), streams: streams,
-                              statedDuration: stated > 0 ? stated : nil, folderID: folderID)
+                              qualityLabel: label, createdAt: options.now(), streams: streams,
+                              statedDuration: stated > 0 ? stated : nil, folderID: folderID, kind: kind,
+                              channel: video.author, thumbnailURL: video.thumbnailURL)
         try checkSpace(for: job)
         try FileManager.default.createDirectory(at: folder(for: job.id), withIntermediateDirectories: false)
         try save(job)
@@ -224,7 +258,7 @@ public actor DownloadEngine {
             found.append(InterruptedDownload(
                 id: id, videoID: job.videoID, title: job.title, sourceURL: YouTubeLink.watchURL(job.videoID),
                 qualityLabel: job.qualityLabel, receivedBytes: receivedBytes(job), totalBytes: job.totalBytes,
-                startedAt: job.createdAt, folderID: job.folderID))
+                startedAt: job.createdAt, folderID: job.folderID, isAudioOnly: job.kind == .audio))
         }
         return found.sorted { $0.startedAt < $1.startedAt }
     }
@@ -248,7 +282,8 @@ public actor DownloadEngine {
 
     // MARK: Steps
 
-    /// Runs the steps a job still needs, skipping those already done: transfer, join, combine, import.
+    /// Runs the steps a job still needs, skipping those already done: thumbnail, transfer, join,
+    /// combine (not for the sound alone), import.
     private func run(_ job: DownloadJob, answer: PlayerAnswer?,
                      progress: @escaping @Sendable (DownloadProgress) -> Void) async throws -> Video {
         guard running.insert(job.id).inserted else { throw DownloadError.alreadyDownloading }
@@ -258,6 +293,8 @@ public actor DownloadEngine {
             try? FileManager.default.removeItem(at: folder)
             return video
         }
+        // Best effort, before the streams: a thumbnail that can't be fetched never fails the download.
+        await fetchThumbnail(of: job)
         let reporter = ProgressReporter(total: job.totalBytes, completed: receivedBytes(job), handler: progress)
         let downloader = downloader
         downloader.observe(job: job.id) { [weak reporter] in
@@ -278,7 +315,7 @@ public actor DownloadEngine {
                 try await transfer(job, streams: pending, answer: current!, reporter: reporter)
                 for stream in pending { try await join(stream, of: job) }
             }
-            reporter.setPhase(.combining)
+            if job.kind == .video { reporter.setPhase(.combining) }
             (output, notes) = try await combine(job)
         }
         reporter.setPhase(.importing)
@@ -454,14 +491,25 @@ public actor DownloadEngine {
         for segment in segments { try? FileManager.default.removeItem(at: folder.appendingPathComponent(segment.fileName)) }
     }
 
-    /// Produces `output.mp4` (or `.mov`): the single-file stream as it is, or picture and sound
-    /// combined without re-encoding. Also returns what could not be read while checking the
-    /// streams' stated durations.
+    /// Produces the finished file: for the sound alone `output.m4a`, the sound stream as it is;
+    /// otherwise `output.mp4` (or `.mov`), the single-file stream as it is, or picture and sound
+    /// combined without re-encoding. A fragmented stream first has its stated durations cleared
+    /// (`FragmentedMP4`). Also returns what could not be read while checking them.
     private nonisolated func combine(_ job: DownloadJob) async throws -> (URL, [String]) {
         let folder = folder(for: job.id)
         let finished: URL
         var notes: [String] = []
-        if let single = job.streams.first(where: { $0.role == .single }) {
+        if job.kind == .audio {
+            guard let audio = job.streams.first(where: { $0.role == .audio }) else {
+                throw DownloadError.extractionChanged(detail: "The download's record lists no sound.")
+            }
+            let file = folder.appendingPathComponent(audio.fileName)
+            if case let .unreadable(reason) = FragmentedMP4.clearDeclaredDurations(in: file) {
+                notes.append("The sound stream's structure was left as it was: \(reason)")
+            }
+            finished = folder.appendingPathComponent("output.m4a")
+            try FileManager.default.moveItem(at: file, to: finished)
+        } else if let single = job.streams.first(where: { $0.role == .single }) {
             let file = folder.appendingPathComponent(single.fileName)
             // An ordinary movie is left as it is; a fragmented one gets the same repair as below.
             if case let .unreadable(reason) = FragmentedMP4.clearDeclaredDurations(in: file) {
@@ -487,13 +535,21 @@ public actor DownloadEngine {
         return (finished, notes)
     }
 
-    /// Adds the finished file through the library's import pipeline and deletes the download's
-    /// folder. A file more than a second longer than YouTube says the video is, as a stream with
-    /// a doubled length would make it, is not added.
+    /// Adds the finished file through the library's import pipeline, with the channel and the
+    /// thumbnail as artwork, and deletes the download's folder. The file must have a picture, or
+    /// sound for a sound-only download. A file more than a second longer than YouTube says the
+    /// video is, as a stream with a doubled length would make it, is not added.
     private func importOutput(_ output: URL, of job: DownloadJob, notes: [String]) async throws -> Video {
         let inspection = try await MediaMuxer.inspect(output)
-        guard inspection.hasVideo, inspection.duration > 0 else {
-            throw DownloadError.couldNotCombine(detail: "The finished file has no picture.")
+        switch job.kind {
+        case .video:
+            guard inspection.hasVideo, inspection.duration > 0 else {
+                throw DownloadError.couldNotCombine(detail: "The finished file has no picture.")
+            }
+        case .audio:
+            guard inspection.hasAudio, inspection.duration > 0 else {
+                throw DownloadError.extractionChanged(detail: "The finished file has no sound.")
+            }
         }
         if let stated = job.statedDuration, inspection.duration > stated + 1 {
             let detail = (["The finished file lasts \(inspection.duration) s; YouTube states \(stated) s."] + notes)
@@ -501,8 +557,10 @@ public actor DownloadEngine {
             throw DownloadError.combinedTooLong(seconds: inspection.duration, expected: stated, detail: detail)
         }
         guard inspection.isPlayable else { throw DownloadError.noPlayableFormat }
-        let staged = try await library.stageImport(from: output, title: job.title,
-                                                   sourceURL: YouTubeLink.watchURL(job.videoID), folderID: job.folderID)
+        let thumbnail = folder(for: job.id).appendingPathComponent(DownloadJob.thumbnailFileName)
+        let staged = try await library.stageImport(
+            from: output, title: job.title, sourceURL: YouTubeLink.watchURL(job.videoID), channel: job.channel,
+            artwork: FileManager.default.fileExists(atPath: thumbnail.path) ? thumbnail : nil, folderID: job.folderID)
         var committing = job
         committing.stagedID = staged.id
         do {
@@ -566,6 +624,23 @@ public actor DownloadEngine {
         }
     }
 
+    /// Fetches the job's thumbnail into its folder, for the item's artwork, unless it is there
+    /// already: once each time the download runs, best effort, so a failure only leaves the item
+    /// without artwork. Like every request here it sends no cookies, and it goes only over HTTPS to
+    /// YouTube's image hosts, redirects included. Only a JPEG of up to 5 MB is kept.
+    private nonisolated func fetchThumbnail(of job: DownloadJob) async {
+        let file = folder(for: job.id).appendingPathComponent(DownloadJob.thumbnailFileName)
+        guard let url = job.thumbnailURL, PlayerAnswer.isThumbnailAddress(url),
+              !FileManager.default.fileExists(atPath: file.path) else { return }
+        // A short wait: the download starts once this is done.
+        var request = URLRequest(url: url, timeoutInterval: 10)
+        request.httpShouldHandleCookies = false
+        let fetched = try? await api.data(for: request, delegate: ThumbnailRedirects())
+        guard let data = fetched?.0, (fetched?.1 as? HTTPURLResponse)?.statusCode == 200,
+              data.count <= VideoLibrary.maximumArtworkBytes, data.starts(with: [0xFF, 0xD8, 0xFF]) else { return }
+        try? data.write(to: file, options: .atomic)
+    }
+
     /// The size of a stream whose answer did not state it, from a one-byte range request.
     private nonisolated func probeLength(_ url: URL, userAgent: String) async throws -> Int64 {
         var request = URLRequest(url: url, timeoutInterval: 30)
@@ -616,7 +691,8 @@ public actor DownloadEngine {
     }
 
     private nonisolated func finishedOutput(_ job: DownloadJob) -> URL? {
-        ["mp4", "mov"].map { folder(for: job.id).appendingPathComponent("output").appendingPathExtension($0) }
+        (job.kind == .audio ? ["m4a"] : ["mp4", "mov"])
+            .map { folder(for: job.id).appendingPathComponent("output").appendingPathExtension($0) }
             .first { VideoLibrary.fileSize($0) > 0 }
     }
 
@@ -678,6 +754,14 @@ public actor DownloadEngine {
     nonisolated func shutDown() {
         downloader.invalidate()
         api.invalidateAndCancel()
+    }
+}
+
+/// Lets a thumbnail request follow a redirect only to another address on YouTube's image hosts.
+final class ThumbnailRedirects: NSObject, URLSessionTaskDelegate, Sendable {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest) async -> URLRequest? {
+        request.url.map(PlayerAnswer.isThumbnailAddress) == true ? request : nil
     }
 }
 

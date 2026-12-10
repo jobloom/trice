@@ -37,6 +37,7 @@ final class StubServer: @unchecked Sendable {
     var log: [URLRequest] { requests.value }
     var playerRequests: [URLRequest] { log.filter { $0.url?.path == "/youtubei/v1/player" } }
     var mediaRequests: [URLRequest] { log.filter { $0.url?.path == "/videoplayback" } }
+    var imageRequests: [URLRequest] { log.filter { $0.url?.host?.hasSuffix("ytimg.com") == true } }
 
     func reply(to request: URLRequest) -> Reply {
         requests.update { $0.append(request) }
@@ -105,11 +106,14 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
     }
 }
 
-/// A YouTube for one test: player answers per client, and media files per itag.
+/// A YouTube for one test: player answers per client, media files per itag, and thumbnails.
 final class FakeYouTube: @unchecked Sendable {
     /// Answers by `X-YouTube-Client-Name`; the last one repeats.
     let answers = Locked<[String: [Data]]>([:])
     let media = Locked<[Int: Data]>([:])
+    /// Replies of the image hosts, by path, such as `/vi/<video ID>/maxresdefault.jpg`. Any other
+    /// image is not found.
+    let images = Locked<[String: StubServer.Reply]>([:])
     /// Overrides the media server for some requests, for failures and delays.
     let rule = Locked<(@Sendable (_ itag: Int, _ range: ClosedRange<Int64>?, _ token: String?) -> StubServer.Reply?)?>(nil)
 
@@ -126,6 +130,7 @@ final class FakeYouTube: @unchecked Sendable {
             return body.map { StubServer.Reply(headers: ["Content-Type": "application/json"], body: $0) }
                 ?? StubServer.Reply(status: 500)
         }
+        if url.host?.hasSuffix("ytimg.com") == true { return images.value[url.path] ?? StubServer.Reply(status: 404) }
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         guard let itag = items.first(where: { $0.name == "itag" })?.value.flatMap(Int.init) else {
             return StubServer.Reply(status: 404)
@@ -134,6 +139,15 @@ final class FakeYouTube: @unchecked Sendable {
         if let override = rule.value?(itag, StubServer.requestedRange(request), token) { return override }
         guard let bytes = media.value[itag] else { return StubServer.Reply(status: 404) }
         return StubServer.serve(bytes, for: request)
+    }
+
+    /// The start of a JPEG, which is all Trice checks of a thumbnail.
+    static let thumbnail = Data([0xFF, 0xD8, 0xFF, 0xE0]) + Data(repeating: 0x5A, count: 200)
+
+    /// Serves `bytes` as the largest thumbnail of the `player-ok` fixture.
+    func serveThumbnail(_ bytes: Data = FakeYouTube.thumbnail, status: Int = 200) {
+        images.value["/vi/Fx7_q2Lr9aZ/maxresdefault.jpg"] = StubServer.Reply(
+            status: status, headers: ["Content-Type": "image/jpeg"], body: bytes)
     }
 
     /// A fixture answer whose streams for `files` point at this fake and have the files' sizes.
