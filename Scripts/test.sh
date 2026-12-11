@@ -8,7 +8,7 @@
 #
 #   TRICE_TEST_FILTER=<regex>   run only the Mac tests it matches, e.g. "MenuBarTests|SandboxTests"
 #
-# The Mac tests open windows, so they need a session that is logged in and unlocked.
+# The Mac tests open windows, so they need a logged-in session (a locked screen is fine).
 set -euo pipefail
 . "$(dirname "$0")/common.sh"
 
