@@ -52,8 +52,10 @@ embed() {
 
 mkdir -p "$root/build"
 work="$(mktemp -d "$root/build/tests.XXXXXX")"
-trap 'rm -rf "$work"' EXIT
 host="$work/TriceTestHost.app"
+# macOS registers the host with Launch Services when it starts; it is forgotten with its folder.
+lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+trap '"$lsregister" -u "$host" >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
 mkdir -p "$host/Contents/MacOS" "$host/Contents/PlugIns"
 cp "$bin_dir/TriceTestHost" "$host/Contents/MacOS/TriceTestHost"
 plugin="$host/Contents/PlugIns/$(basename "$tests")"
