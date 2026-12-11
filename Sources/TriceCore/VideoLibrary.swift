@@ -203,6 +203,9 @@ public actor VideoLibrary {
 
     public nonisolated let directory: URL
     public nonisolated let health: LibraryHealth
+    /// How many backup flags opening the library had to set again: none, unless files were
+    /// restored or moved since the last launch.
+    nonisolated let backupFlagsSet: Int
     private nonisolated let options: Options
     private var contents: Contents
     private nonisolated var catalogURL: URL { directory.appendingPathComponent("library.json") }
@@ -268,15 +271,15 @@ public actor VideoLibrary {
                 Self.sweepFrames(Self.framesDirectory(in: artwork), listing: contents.videos)
             }
         }
-        // Re-applied at every launch: the flag can be lost when files are restored or moved.
-        Self.excludeFromBackup(media)
-        Self.excludeFromBackup(artwork)
+        // Checked at every launch: the flag can be lost when files are restored or moved.
+        var kept = [media, artwork]
         for video in contents.videos {
             let file = media.appendingPathComponent(video.fileName)
-            if fileManager.fileExists(atPath: file.path) { Self.excludeFromBackup(file) }
+            if fileManager.fileExists(atPath: file.path) { kept.append(file) }
             let picture = artwork.appendingPathComponent(Self.artworkName(video.id))
-            if fileManager.fileExists(atPath: picture.path) { Self.excludeFromBackup(picture) }
+            if fileManager.fileExists(atPath: picture.path) { kept.append(picture) }
         }
+        backupFlagsSet = kept.filter { Self.setBackupFlag($0) == .set }.count
         if needsWrite { try Self.write(contents, to: catalog) }
         self.health = health
         self.contents = contents
@@ -859,12 +862,34 @@ public actor VideoLibrary {
         Int64((try? URL(fileURLWithPath: url.path).resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
     }
 
+    /// Keeps `url` out of iCloud and computer backups, and returns whether it is.
     @discardableResult
-    static func excludeFromBackup(_ url: URL) -> Bool {
+    static func excludeFromBackup(_ url: URL) -> Bool { setBackupFlag(url) != .failed }
+
+    enum BackupFlag { case alreadySet, set, failed }
+
+    /// Sets the flag that keeps `url` out of backups, only where it is missing: setting it reaches
+    /// the backup service each time, and a launch that set it again on every copy of a library of
+    /// 14 items posted about 20,000 notifications a second.
+    static func setBackupFlag(_ url: URL) -> BackupFlag {
+        if isExcludedFromBackup(url) { return .alreadySet }
         var url = url
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
-        return (try? url.setResourceValues(values)) != nil
+        return (try? url.setResourceValues(values)) != nil ? .set : .failed
+    }
+
+    /// Whether `url` is already kept out of backups, read from the file itself. On the Mac that is
+    /// Time Machine's exclusion attribute, which `isExcludedFromBackup` writes: inside the App
+    /// Sandbox the resource value asks Time Machine's service instead, which can be slow or say
+    /// no while the attribute is set.
+    static func isExcludedFromBackup(_ url: URL) -> Bool {
+        #if os(macOS)
+        return getxattr(url.path, "com.apple.metadata:com_apple_backup_excludeItem", nil, 0, 0, 0) > 0
+        #else
+        let values = try? URL(fileURLWithPath: url.path).resourceValues(forKeys: [.isExcludedFromBackupKey])
+        return values?.isExcludedFromBackup == true
+        #endif
     }
 
     static func importantCapacity(_ url: URL) throws -> Int64? {

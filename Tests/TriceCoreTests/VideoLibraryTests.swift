@@ -264,6 +264,24 @@ import Testing
         #expect(try !excluded(directory.appendingPathComponent("library.json")))
     }
 
+    /// The flag that keeps copies out of backups is set only where it is missing: setting it again
+    /// at every launch, on every copy, posted about 20,000 notifications a second.
+    @Test func aLaunchSetsTheBackupFlagOnlyWhereItIsMissing() async throws {
+        let directory = temporary.appendingPathComponent("Library")
+        let library = try VideoLibrary(directory: directory)
+        let video = try await library.importVideo(from: source(), duration: 100)
+        let copy = library.mediaURL(for: video)
+        #expect(VideoLibrary.isExcludedFromBackup(copy))
+        #expect(try VideoLibrary(directory: directory).backupFlagsSet == 0, "a launch touches no copy already kept out")
+
+        // A restore or a move can drop the flag; the next launch puts back only that one.
+        #expect(removexattr(copy.path, "com.apple.metadata:com_apple_backup_excludeItem", 0) == 0)
+        #expect(!VideoLibrary.isExcludedFromBackup(copy))
+        #expect(try VideoLibrary(directory: directory).backupFlagsSet == 1)
+        #expect(VideoLibrary.isExcludedFromBackup(copy))
+        #expect(!VideoLibrary.isExcludedFromBackup(directory.appendingPathComponent("library.json")))
+    }
+
     @Test func missingCopiesAreReportedAndCanBeReimportedOrRemoved() async throws {
         let directory = temporary.appendingPathComponent("Library")
         let library = try VideoLibrary(directory: directory)
