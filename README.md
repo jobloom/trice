@@ -32,21 +32,57 @@ session and list rows that the Mac app builds too; `Mac/` holds the Mac window, 
 
 ## Install on a Mac
 
-Every check run on `main` keeps the universal Release app it built and verified, signed to run
-locally, for 90 days. No Xcode is needed:
+Build it from source with the Command Line Tools; Xcode isn't needed. Install them once with
+`xcode-select --install`, then:
+
+```sh
+git clone https://github.com/jobloom/trice.git && cd trice && make install
+```
+
+`make install` builds an optimized Trice.app for this Mac, quits Trice if it is open, as ⌘Q does, so
+it saves the position of what is playing, puts the new app in `~/Applications` in place of the old
+one and opens it. To update, run `git pull` and `make install` again.
+
+Your library stays where it is: it lives in Trice's container, not in the app. macOS gives that
+container to every build signed to run locally (ad hoc) with Trice's bundle ID, as both
+`make install` and CI sign it, so each new build opens the same library without asking.
+
+CI also keeps the universal Release app that each check run on `main` builds and verifies, for 90
+days. To install that one instead, quit Trice first:
 
 ```sh
 cd "$(mktemp -d)" && gh run download -R jobloom/trice -n Trice-mac "$(gh run list -R jobloom/trice -w Check -b main -s success -L 1 --json databaseId -q '.[0].databaseId')" && ditto -x -k Trice-mac.zip ~/Applications && open ~/Applications/Trice.app
 ```
 
-Quit Trice first when replacing an installed copy. Your library stays where it is: it lives in the app's
-container, not in the app.
-
 ## Build and test
 
-Open `Trice.xcodeproj` in Xcode 26 or later. No server, account or API key is needed; only YouTube
-downloads use the network. The version of both apps is set in `Config/Version.xcconfig`; the icons in
-`App/Assets.xcassets` are placeholders.
+No server, account or API key is needed; only YouTube downloads use the network. The version of
+both apps is set in `Config/Version.xcconfig`; the icons in `App/Assets.xcassets` are placeholders.
+
+**The Mac app without Xcode.** With only the Command Line Tools, `make` builds, tests and installs
+the Mac app from `MacPackage/`, a Swift package that compiles the same files as Xcode's TriceMac
+target (`App/` and `Mac/`, through links) with `TriceCore`:
+
+| Command | What it does |
+| --- | --- |
+| `make app` | `build/Trice.app`: optimized, for this Mac, with Trice's bundle ID, App Sandbox and hardened runtime, signed ad hoc |
+| `make install` | `make app`, then quits Trice and puts the app in `~/Applications` in place of the old one |
+| `make test` | TriceCore's tests, then the Mac app's unit tests inside a sandboxed test host |
+| `make check` | MacPackage builds the files Xcode builds, the Mac app's files use no SwiftUI macro the Command Line Tools lack, and the SDK is CI's |
+
+- The app is built with the newest macOS 26 SDK installed, the generation CI's Xcode 26.3 uses, so it
+  behaves as CI checked it. The build checks that the app records that SDK.
+- `make test` runs the TriceMac scheme's unit tests as Xcode does, inside the app, but in a test
+  host of its own, `com.jobloom.trice.tests`, so they never touch your library's container. They
+  open windows and need a logged-in session. `TRICE_TEST_FILTER='MenuBarTests' make test` runs only
+  the Mac tests that a regular expression matches. The UI tests and the iPhone and iPad tests need
+  Xcode; CI runs them.
+- The Command Line Tools have no SwiftUI macro plugin, and in the macOS 27 SDK `@State` is a macro:
+  the files the Mac app compiles write `@ViewState` instead (`App/LibraryParts.swift`). They have no
+  XCTest either, so the tests use Swift Testing.
+- The scripts are in `Scripts/`. Nothing is fetched.
+
+**Xcode.** Open `Trice.xcodeproj` in Xcode 26 or later.
 
 - **iPhone and iPad:** choose the Trice scheme and a simulator, then run. For a physical device,
   choose your development team in Signing & Capabilities.
@@ -56,7 +92,8 @@ downloads use the network. The version of both apps is set in `Config/Version.xc
 
 Tests:
 
-- `swift test` runs the library core's tests (`Sources/TriceCore`) on macOS with Xcode's toolchain.
+- `swift test` runs the library core's tests (`Sources/TriceCore`) on macOS, with Xcode or the
+  Command Line Tools.
 - The Trice scheme's tests run on a simulator. One generates a real H.264 movie and imports,
   decodes, plays, resumes, renames, re-imports after its copy is lost and removes it; a UI test
   opens and cancels the Files picker. Another downloads a video with the stand-in YouTube: accept
@@ -166,9 +203,9 @@ or remove it.
   the window back. When macOS restores windows, the window comes back with its size, position,
   list and the item that was in the player.
 - **Sandbox:** Trice runs in the App Sandbox with the hardened runtime. It can read only the files
-  you pick or drop, and has no network access. A build signed to run locally, without a team, has
-  no hardened runtime: Xcode leaves it off for that ad-hoc signature. The library is in the app's
-  container, at
+  you pick or drop, and connects out only for YouTube downloads. Builds signed to run locally, CI's
+  and those of `make app`, are signed ad hoc and keep the hardened runtime. The library is in the
+  app's container, at
   `~/Library/Containers/com.jobloom.trice/Data/Library/Application Support/Trice/` (`library.json`
   and the `Media` folder). Copies are kept out of Time Machine, like iCloud backups on iPhone; the
   list of videos is backed up.

@@ -73,7 +73,9 @@ struct TextEditingKeysTests {
         holder.submenu = shortcuts.menu
         let mainMenu = try #require(NSApp.mainMenu)
         mainMenu.addItem(holder)
-        defer { mainMenu.removeItem(holder) }
+        // From whichever menu holds it by then: while the app is active, SwiftUI can rebuild the
+        // menu bar when the field's window becomes key, and drop the holder itself.
+        defer { holder.menu?.removeItem(holder) }
 
         // Dispatched like real key presses, through the key monitor the app installs at launch.
         NSApp.sendEvent(keyDown(.leftArrow, [], in: window.window))

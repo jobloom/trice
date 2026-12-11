@@ -1,10 +1,14 @@
 import AVFoundation
-import XCTest
+import Foundation
+import Testing
 @testable import Trice
 
+/// A real movie, generated here: imported, decoded, played, resumed, renamed, imported again after
+/// its copy is lost, and removed.
 @MainActor
-final class MediaImportTests: XCTestCase {
-    func testRealVideoImportFramePlaybackAndResume() async throws {
+@Suite(.serialized)
+struct MediaImportTests {
+    @Test func realVideoImportFramePlaybackAndResume() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -13,62 +17,64 @@ final class MediaImportTests: XCTestCase {
         let directory = root.appendingPathComponent("Library")
         let model = LibraryModel(directory: directory)
         await model.load()
-        XCTAssertTrue(model.isAvailable, model.problem ?? "library unavailable")
+        #expect(model.isAvailable, "\(model.problem ?? "library unavailable")")
         await model.importFiles([source])
-        XCTAssertNil(model.problem)
-        let video = try XCTUnwrap(model.videos.first)
-        XCTAssertEqual(video.title, "Test video")
-        XCTAssertGreaterThan(video.duration, 1.9)
-        let local = try XCTUnwrap(model.localURL(for: video))
-        XCTAssertNotEqual(local, source)
+        #expect(model.problem == nil)
+        let video = try #require(model.videos.first)
+        #expect(video.title == "Test video")
+        #expect(video.duration > 1.9)
+        let local = try #require(model.localURL(for: video))
+        #expect(local != source)
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: local))
         let frame = try await generator.image(at: .zero)
-        XCTAssertEqual(frame.image.width, 64)
+        #expect(frame.image.width == 64)
 
         let player = AVPlayer(url: local)
-        let ready = expectation(description: "imported video is ready to play")
-        let observation = player.currentItem?.observe(\.status, options: [.initial, .new]) { item, _ in
-            if item.status != .unknown { ready.fulfill() }
+        defer { player.pause() }
+        let deadline = Date().addingTimeInterval(15)
+        while player.currentItem?.status == .unknown {
+            try #require(Date() < deadline, "the imported video became ready to play")
+            try await Task.sleep(for: .milliseconds(20))
         }
-        defer { observation?.invalidate(); player.pause() }
-        await fulfillment(of: [ready], timeout: 15)
-        XCTAssertEqual(player.currentItem?.status, .readyToPlay)
+        #expect(player.currentItem?.status == .readyToPlay)
         let sought = await player.seek(to: CMTime(seconds: 0.5, preferredTimescale: 600),
                                        toleranceBefore: .zero, toleranceAfter: .zero)
-        XCTAssertTrue(sought)
+        #expect(sought)
         await model.saveProgress(video, seconds: player.currentTime().seconds)
         let reopened = LibraryModel(directory: directory)
         await reopened.load()
-        XCTAssertEqual(try XCTUnwrap(reopened.videos.first).position, 0.5, accuracy: 0.05)
+        let resumed = try #require(reopened.videos.first)
+        #expect(abs(resumed.position - 0.5) < 0.05)
         let renameError = await reopened.rename(video, to: "Renamed video")
-        XCTAssertNil(renameError)
-        XCTAssertEqual(reopened.videos.first?.title, "Renamed video")
-        XCTAssertTrue(try isExcludedFromBackup(local), "imported copies stay out of backups")
+        #expect(renameError == nil)
+        #expect(reopened.videos.first?.title == "Renamed video")
+        #expect(try isExcludedFromBackup(local), "imported copies stay out of backups")
 
         // After restoring a backup the catalog is back but the copy is not.
         try FileManager.default.removeItem(at: local)
         let restored = LibraryModel(directory: directory)
         await restored.load()
-        XCTAssertEqual(restored.missing, [video.id])
-        await restored.importFiles([source], replacing: try XCTUnwrap(restored.videos.first))
-        XCTAssertNil(restored.problem)
-        XCTAssertTrue(restored.missing.isEmpty)
-        XCTAssertEqual(restored.videos.count, 1)
-        let relinked = try XCTUnwrap(restored.videos.first)
-        XCTAssertEqual(relinked.title, "Renamed video")
-        XCTAssertEqual(relinked.position, 0.5, accuracy: 0.05)
-        let relinkedLocal = try XCTUnwrap(restored.localURL(for: relinked))
+        #expect(restored.missing == [video.id])
+        let lost = try #require(restored.videos.first)
+        await restored.importFiles([source], replacing: lost)
+        #expect(restored.problem == nil)
+        #expect(restored.missing.isEmpty)
+        #expect(restored.videos.count == 1)
+        let relinked = try #require(restored.videos.first)
+        #expect(relinked.title == "Renamed video")
+        #expect(abs(relinked.position - 0.5) < 0.05)
+        let relinkedLocal = try #require(restored.localURL(for: relinked))
 
         let invalid = root.appendingPathComponent("Broken.mp4")
         try Data("not a movie".utf8).write(to: invalid)
         await restored.importFiles([invalid])
-        XCTAssertNotNil(restored.problem)
-        XCTAssertEqual(restored.videos.count, 1)
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.appendingPathComponent("Media").path),
-                       [relinkedLocal.lastPathComponent])
+        #expect(restored.problem != nil)
+        #expect(restored.videos.count == 1)
+        let media = try FileManager.default.contentsOfDirectory(atPath: directory.appendingPathComponent("Media").path)
+        #expect(media == [relinkedLocal.lastPathComponent])
         await restored.remove(relinked)
-        XCTAssertTrue(restored.videos.isEmpty)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: relinkedLocal.path))
+        #expect(restored.videos.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: source.path))
+        #expect(!FileManager.default.fileExists(atPath: relinkedLocal.path))
     }
 }

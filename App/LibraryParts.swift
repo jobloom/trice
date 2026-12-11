@@ -2,6 +2,12 @@ import AVFoundation
 import SwiftUI
 import TriceCore
 
+/// SwiftUI's `State`, under a name that only the property wrapper has. In the macOS 27 SDK,
+/// `@State` is also a macro, and its plugin comes only with Xcode, so the Command Line Tools
+/// (`make app`) can't build a view that writes `@State`. The files the Mac app compiles write
+/// `@ViewState`, the same `State` that earlier SDKs have; `make check` keeps it that way.
+typealias ViewState<Value> = SwiftUI.State<Value>
+
 /// Views the iPhone, iPad and Mac libraries share.
 enum ThisDevice {
     #if os(macOS)
@@ -44,7 +50,7 @@ struct VideoRow: View {
     var isPlaying = false
     /// The item's folder, in lists that show several folders.
     var folderName: String? = nil
-    @State private var thumbnail: CGImage?
+    @ViewState private var thumbnail: CGImage?
 
     #if os(macOS)
     private let thumbnailSize = CGSize(width: 72, height: 48)

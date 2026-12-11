@@ -259,7 +259,7 @@ struct ItemPicture: View {
     let video: Video
     var placeholder = "film"
     /// The picture found for an item; it is not shown for another one.
-    @State private var found: (id: UUID, url: URL?)?
+    @ViewState private var found: (id: UUID, url: URL?)?
 
     var body: some View {
         ArtworkThumbnail(url: found?.id == video.id ? found?.url : model.artworkURL(for: video), placeholder: placeholder)
