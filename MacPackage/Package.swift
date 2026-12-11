@@ -52,6 +52,11 @@ let package = Package(
             ],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
-        .executableTarget(name: "TriceTestHost"),
+        .executableTarget(
+            name: "TriceTestHost",
+            // Scripts/test.sh copies the libraries the tests link with @rpath, Swift Testing among them,
+            // into the host's Frameworks folder.
+            linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]
+        ),
     ]
 )

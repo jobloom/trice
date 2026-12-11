@@ -27,8 +27,9 @@ shopt -u nullglob
 tests="${found[0]}"
 
 # The tests link Swift Testing, and what it needs, with @rpath. swift test finds them through the
-# environment; a sandboxed app finds them in its bundle, so they are copied into it from where the
-# Command Line Tools or Xcode keep them.
+# environment; the test host finds them in its Frameworks folder, where they are copied from where the
+# Command Line Tools or Xcode keep them, through its own run path (MacPackage/Package.swift): the
+# tests' run paths differ between SwiftPM's build systems.
 search=("$developer_dir/Library/Developer/Frameworks" "$developer_dir/Library/Developer/usr/lib"
         "$developer_dir/Platforms/MacOSX.platform/Developer/Library/Frameworks"
         "$developer_dir/Platforms/MacOSX.platform/Developer/Library/PrivateFrameworks"
@@ -60,7 +61,7 @@ mkdir -p "$host/Contents/MacOS" "$host/Contents/PlugIns"
 cp "$bin_dir/TriceTestHost" "$host/Contents/MacOS/TriceTestHost"
 plugin="$host/Contents/PlugIns/$(basename "$tests")"
 ditto "$tests" "$plugin"
-frameworks="$plugin/Contents/Frameworks"
+frameworks="$host/Contents/Frameworks"
 mkdir -p "$frameworks"
 embed "$plugin/Contents/MacOS/$(basename "$tests" .xctest)"
 [[ -d "$frameworks/Testing.framework" ]] || fail "$(basename "$tests") does not link Swift Testing."
