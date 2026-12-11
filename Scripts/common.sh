@@ -4,7 +4,8 @@
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 package="$root/MacPackage"
 bundle_id=com.jobloom.trice
-developer_dir="$(xcode-select -p)"
+# The toolchain swift and xcrun use: DEVELOPER_DIR when it is set, as in CI, else the selected one.
+developer_dir="${DEVELOPER_DIR:-$(xcode-select -p)}"
 
 fail() { echo "error: $*" >&2; exit 1; }
 
