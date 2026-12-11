@@ -22,6 +22,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: xcodebuild -version
       - run: swift test
+  # The Mac app as `make` builds and tests it on a Mac with only the Command Line Tools (README,
+  # "Build and test"): MacPackage against the Xcode targets, the app and its signature, and the Mac
+  # unit tests inside a sandboxed test host.
+  swiftpm:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: make check
+      - run: make app
+      - run: make test
   ios:
     runs-on: macos-15
     timeout-minutes: 25
