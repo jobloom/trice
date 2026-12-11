@@ -568,7 +568,7 @@ private struct ItemPreview: View {
     let artwork: URL?
     let folderName: String
     let play: () -> Void
-    @State private var thumbnail: CGImage?
+    @ViewState private var thumbnail: CGImage?
 
     var body: some View {
         VStack(spacing: 14) {
@@ -637,9 +637,9 @@ private struct RenameSheet: View {
     let video: Video
     @ObservedObject var model: LibraryModel
     @Environment(\.dismiss) private var dismiss
-    @State private var title: String
+    @ViewState private var title: String
     /// Shown in the sheet: an alert from the window cannot appear over it.
-    @State private var error: String?
+    @ViewState private var error: String?
 
     init(video: Video, model: LibraryModel) {
         self.video = video
