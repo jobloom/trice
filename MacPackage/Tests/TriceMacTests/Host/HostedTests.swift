@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import ObjectiveC
 import Testing
 @testable import Trice
 
@@ -14,9 +15,11 @@ import Testing
 
 @_cdecl("trice_run_hosted_tests")
 func runHostedTests() {
+    NSSetUncaughtExceptionHandler { exception in HostedTestExceptions.stop(at: exception) }
     MainActor.assumeIsolated {
         _ = NotificationCenter.default.addObserver(forName: NSApplication.didFinishLaunchingNotification,
                                                    object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { HostedTestExceptions.install() }
             Task { @MainActor in exit(await __swiftPMEntryPoint(passing: hostedTestArguments())) }
         }
         TriceMacApp.main()
@@ -32,4 +35,27 @@ private func hostedTestArguments() -> __CommandLineArguments_v0 {
         arguments.filter = [filter]
     }
     return arguments
+}
+
+/// AppKit logs an exception that reaches its event loop and carries on. A test that raised one never
+/// finishes, so the run would wait for it until Scripts/test.sh gives up. In the test host such an
+/// exception ends the run at once instead, saying which it was, and without a crash report.
+private final class HostedTestExceptions: NSObject {
+    /// Has NSApp report exceptions through `report(_:)` in place of AppKit's own method.
+    @MainActor static func install() {
+        let selector = #selector(NSApplication.reportException(_:))
+        guard let app = NSApp, let original = class_getInstanceMethod(type(of: app), selector),
+              let replacement = class_getInstanceMethod(Self.self, #selector(report(_:))) else { return }
+        class_replaceMethod(type(of: app), selector, method_getImplementation(replacement),
+                            method_getTypeEncoding(original))
+    }
+
+    static func stop(at exception: NSException) -> Never {
+        let reason = exception.reason.map { ": \($0)" } ?? ""
+        FileHandle.standardError.write(Data("TriceTestHost: a test raised \(exception.name.rawValue)\(reason)\n".utf8))
+        exit(70)
+    }
+
+    /// Runs as NSApplication's `reportException(_:)`, so `self` is NSApp.
+    @objc func report(_ exception: NSException) { Self.stop(at: exception) }
 }

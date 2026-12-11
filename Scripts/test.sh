@@ -26,15 +26,29 @@ shopt -u nullglob
 (( ${#found[@]} == 1 )) || fail "expected one test bundle in $bin_dir."
 tests="${found[0]}"
 
-# Swift Testing, which the tests link with @rpath: where the Command Line Tools keep it, or Xcode.
-if [[ -d "$developer_dir/Library/Developer/Frameworks/Testing.framework" ]]; then
-    testing_framework="$developer_dir/Library/Developer/Frameworks/Testing.framework"
-    testing_interop="$developer_dir/Library/Developer/usr/lib/lib_TestingInterop.dylib"
-else
-    testing_framework="$developer_dir/Platforms/MacOSX.platform/Developer/Library/Frameworks/Testing.framework"
-    testing_interop="$developer_dir/Platforms/MacOSX.platform/Developer/usr/lib/lib_TestingInterop.dylib"
-fi
-[[ -d "$testing_framework" && -f "$testing_interop" ]] || fail "Swift Testing is not in $developer_dir."
+# The tests link Swift Testing, and what it needs, with @rpath. swift test finds them through the
+# environment; a sandboxed app finds them in its bundle, so they are copied into it from where the
+# Command Line Tools or Xcode keep them.
+search=("$developer_dir/Library/Developer/Frameworks" "$developer_dir/Library/Developer/usr/lib"
+        "$developer_dir/Platforms/MacOSX.platform/Developer/Library/Frameworks"
+        "$developer_dir/Platforms/MacOSX.platform/Developer/Library/PrivateFrameworks"
+        "$developer_dir/Platforms/MacOSX.platform/Developer/usr/lib"
+        "$developer_dir/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/macosx" "$developer_dir/usr/lib")
+# Copies each @rpath library the Mach-O file $1 links into $frameworks, then the ones they link.
+embed() {
+    local name dir source
+    for name in $(otool -L "$1" | awk 'NR > 1 && $1 ~ /^@rpath\// { sub(/^@rpath\//, "", $1); print $1 }'); do
+        name="${name%%/*}"
+        [[ -e "$frameworks/$name" ]] && continue
+        source=""
+        for dir in "${search[@]}"; do
+            if [[ -e "$dir/$name" ]]; then source="$dir/$name"; break; fi
+        done
+        [[ -n "$source" ]] || fail "the tests link $name, which is not in $developer_dir."
+        ditto "$source" "$frameworks/$name"
+        if [[ -d "$source" ]]; then embed "$frameworks/$name/${name%.framework}"; else embed "$frameworks/$name"; fi
+    done
+}
 
 mkdir -p "$root/build"
 work="$(mktemp -d "$root/build/tests.XXXXXX")"
@@ -44,10 +58,10 @@ mkdir -p "$host/Contents/MacOS" "$host/Contents/PlugIns"
 cp "$bin_dir/TriceTestHost" "$host/Contents/MacOS/TriceTestHost"
 plugin="$host/Contents/PlugIns/$(basename "$tests")"
 ditto "$tests" "$plugin"
-# swift test finds Swift Testing through the environment; a sandboxed app finds it in its bundle.
-mkdir -p "$plugin/Contents/Frameworks"
-ditto "$testing_framework" "$plugin/Contents/Frameworks/Testing.framework"
-cp "$testing_interop" "$plugin/Contents/Frameworks/"
+frameworks="$plugin/Contents/Frameworks"
+mkdir -p "$frameworks"
+embed "$plugin/Contents/MacOS/$(basename "$tests" .xctest)"
+[[ -d "$frameworks/Testing.framework" ]] || fail "$(basename "$tests") does not link Swift Testing."
 cat > "$host/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -55,7 +69,7 @@ cat > "$host/Contents/Info.plist" <<PLIST
     <key>CFBundleExecutable</key><string>TriceTestHost</string>
     <key>CFBundleIdentifier</key><string>$bundle_id.tests</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-    <key>CFBundleName</key><string>Trice</string>
+    <key>CFBundleName</key><string>Trice Tests</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
 </dict></plist>
@@ -66,6 +80,9 @@ codesign --force --sign - --timestamp=none "$plugin"
 codesign --force --sign - --timestamp=none --entitlements "$root/Mac/Trice.entitlements" "$host"
 
 # XCTestConfigurationFilePath tells Trice it only hosts tests, as under Xcode, so it opens no library.
-# Ten minutes at most, in case the app never finishes launching.
+# ApplePersistenceIgnoreState: no windows from an earlier run come back, and macOS never asks whether
+# to reopen them, as Xcode launches apps. Five minutes at most, in case the app never finishes
+# launching; the tests take about one.
 XCTestConfigurationFilePath="$plugin" \
-    perl -e 'alarm shift; exec @ARGV' 600 env -u TRICE_UI_TEST_LIBRARY "$host/Contents/MacOS/TriceTestHost"
+    perl -e 'alarm shift; exec @ARGV' 300 env -u TRICE_UI_TEST_LIBRARY \
+    "$host/Contents/MacOS/TriceTestHost" -ApplePersistenceIgnoreState YES
