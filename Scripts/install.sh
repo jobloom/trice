@@ -16,21 +16,27 @@ install_dir="${INSTALL_DIR:-$HOME/Applications}"
 
 # How many copies of Trice are running; with "quit", each is asked to quit first. This is AppKit's
 # NSRunningApplication, through JavaScript for Automation: the normal quit, as ⌘Q, which needs no
-# permission to control another app.
+# permission to control another app. It is only called as `running="$(trice ...)"`, so that without
+# an answer the install stops (set -e): the app must not be replaced while it runs.
 trice() {
-    osascript -l JavaScript -e "ObjC.import('AppKit');
+    local count
+    count="$(osascript -l JavaScript -e "ObjC.import('AppKit');
         const apps = \$.NSRunningApplication.runningApplicationsWithBundleIdentifier('$bundle_id');
         if ('$1' === 'quit') { for (let i = 0; i < apps.count; i++) apps.objectAtIndex(i).terminate; }
-        apps.count"
+        apps.count")" || fail "could not ask macOS whether Trice is running."
+    [[ "$count" =~ ^[0-9]+$ ]] || fail "could not tell whether Trice is running: \"$count\"."
+    echo "$count"
 }
-if (( $(trice count) > 0 )); then
+running="$(trice count)"
+if (( running > 0 )); then
     echo "Quitting Trice"
-    trice quit >/dev/null
+    running="$(trice quit)"
     for _ in $(seq 150); do
-        (( $(trice count) == 0 )) && break
+        running="$(trice count)"
+        (( running == 0 )) && break
         sleep 0.2
     done
-    (( $(trice count) == 0 )) || fail "Trice is still open after 30 s; quit it, then run the install again."
+    (( running == 0 )) || fail "Trice is still open after 30 s; quit it, then run the install again."
 fi
 
 # The new copy is checked next to the old one, then takes its place. The old one moves aside until
