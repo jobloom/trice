@@ -9,10 +9,14 @@ import Testing
 struct SandboxTests {
     /// The container's own folder, `~/Library/Containers/<bundle id>/Data`, in a sandboxed app.
     private let container = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
+    /// The app the tests run in: Trice itself in Xcode; with `make test`, a test host of its own,
+    /// com.jobloom.trice.tests, so that they stay out of the container that holds your library.
+    private let host = Bundle.main.bundleIdentifier ?? ""
 
     @Test func testsRunSandboxedWithoutOpeningTheRealLibrary() {
         #expect(ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] != nil)
-        #expect(container.path.hasSuffix("/Library/Containers/com.jobloom.trice/Data"))
+        #expect(["com.jobloom.trice", "com.jobloom.trice.tests"].contains(host), "hosted by \(host)")
+        #expect(container.path.hasSuffix("/Library/Containers/\(host)/Data"))
         #expect(LibraryModel.isHostingUnitTests)
     }
 
