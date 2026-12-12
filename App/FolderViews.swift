@@ -374,19 +374,30 @@ struct SortMenu: View {
 
 /// Title, Date Added, Length or Last Played, then Ascending or Descending, as in Finder and Music.
 /// A new key starts in its own direction: titles A to Z, lengths shortest first, dates newest first.
+/// In a menu already called Sort By, as View > Sort By, the two groups have no headings.
 struct SortChoices: View {
     @Binding var order: ItemOrder
+    var showsHeadings = true
 
     var body: some View {
         Picker("Sort By", selection: Binding(get: { order.key }, set: { order = ItemOrder($0) })) {
             ForEach(ItemOrder.Key.allCases, id: \.self) { key in Text(key.title).tag(key) }
         }
         .pickerStyle(.inline)
+        .labelsHidden(!showsHeadings)
         Picker("Direction", selection: Binding(get: { order.ascending }, set: { order.ascending = $0 })) {
             Text("Ascending").tag(true)
             Text("Descending").tag(false)
         }
         .pickerStyle(.inline)
+        .labelsHidden(!showsHeadings)
+    }
+}
+
+private extension View {
+    /// Hides the label where `hidden`.
+    @ViewBuilder func labelsHidden(_ hidden: Bool) -> some View {
+        if hidden { labelsHidden() } else { self }
     }
 }
 

@@ -82,7 +82,7 @@ struct LibraryCommands: Commands {
         SidebarCommands()
         CommandGroup(after: .sidebar) {
             Menu("Sort By") {
-                SortChoices(order: actions?.order ?? .constant(.newestFirst))
+                SortChoices(order: actions?.order ?? .constant(.newestFirst), showsHeadings: false)
             }
             .disabled(actions?.order == nil)
         }

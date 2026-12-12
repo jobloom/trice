@@ -278,12 +278,12 @@ final class MacLibraryUITests: XCTestCase {
 
         // View > Sort By: Title, then Descending.
         app.menuBars.menuBarItems["View"].click()
-        app.menuBars.menuItems["Sort By"].click()
-        app.menuBars.menuItems["Title"].click()
+        app.menuBars.menuItems["Sort By"].firstMatch.click()
+        app.menuBars.menuItems["Title"].firstMatch.click()
         XCTAssertTrue(waitUntil { clip.frame.minY < second.frame.minY }, "Title, A to Z")
         app.menuBars.menuBarItems["View"].click()
-        app.menuBars.menuItems["Sort By"].click()
-        app.menuBars.menuItems["Descending"].click()
+        app.menuBars.menuItems["Sort By"].firstMatch.click()
+        app.menuBars.menuItems["Descending"].firstMatch.click()
         XCTAssertTrue(waitUntil { second.frame.minY < clip.frame.minY }, "Title, Z to A")
     }
 
