@@ -260,22 +260,19 @@ private struct LookupResult: View {
     /// own title is one click away.
     @ViewBuilder private var names: some View {
         #if os(macOS)
-        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8, verticalSpacing: 6) {
-            GridRow {
-                Text("Title:").gridColumnAlignment(.trailing)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("Title:").frame(width: Self.labelWidth, alignment: .trailing)
                 TextField("Title", text: $downloads.title, prompt: Text("Title")).textFieldStyle(.roundedBorder)
                     .accessibilityIdentifier("download-title")
             }
-            GridRow {
-                Text("Artist:")
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("Artist:").frame(width: Self.labelWidth, alignment: .trailing)
                 TextField("Artist", text: $downloads.artist, prompt: Text("Artist or channel")).textFieldStyle(.roundedBorder)
                     .accessibilityIdentifier("download-artist")
             }
             if let original = downloads.youTubeTitle {
-                GridRow {
-                    Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
-                    cleanedUp(from: original)
-                }
+                cleanedUp(from: original).padding(.leading, Self.labelWidth + 8)
             }
         }
         #else
@@ -288,6 +285,11 @@ private struct LookupResult: View {
         }
         #endif
     }
+
+    #if os(macOS)
+    /// Room for "Artist:", so that both fields start at the same place.
+    private static let labelWidth: CGFloat = 46
+    #endif
 
     private func cleanedUp(from original: String) -> some View {
         HStack(alignment: .firstTextBaseline) {

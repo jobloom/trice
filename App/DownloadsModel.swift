@@ -413,6 +413,8 @@ final class DownloadsModel: ObservableObject {
                 case let .video(label):
                     let chosen = quality ?? found.qualities.first { $0.label == label } ?? found.qualities.first
                     guard let chosen else { throw DownloadError.noPlayableFormat }
+                    // The bar names the quality the video has, once it is known.
+                    active?.qualityLabel = chosen.label
                     video = try await engine.download(found, quality: chosen, into: entry.folderID, progress: progress)
                 }
             }
