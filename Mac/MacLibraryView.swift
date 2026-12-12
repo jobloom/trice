@@ -85,8 +85,12 @@ struct MacLibraryView: View {
             sidebar
                 .navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 320)
         } content: {
-            itemList
-                .navigationSplitViewColumnWidth(min: 280, ideal: 340, max: 560)
+            // The grid wants room for at least two columns of pictures, and can take most of the window.
+            if model.layout(for: currentScope) == .grid {
+                itemList.navigationSplitViewColumnWidth(min: 440, ideal: 660, max: 1400)
+            } else {
+                itemList.navigationSplitViewColumnWidth(min: 280, ideal: 340, max: 560)
+            }
         } detail: {
             detail
         }
@@ -899,7 +903,7 @@ private struct ItemPreview: View {
         VStack(spacing: 14) {
             ItemThumbnail(video: video, thumbnails: thumbnails, maxPixels: ItemThumbnail.largePixels,
                           placeholder: video.isAudio ? "music.note" : "film", cornerRadius: 12, symbolFont: .largeTitle)
-                .frame(maxWidth: 420).aspectRatio(video.isAudio ? 1 : 16 / 9, contentMode: .fit)
+                .aspectRatio(video.isAudio ? 1 : 16 / 9, contentMode: .fit).frame(maxWidth: 420)
                 .accessibilityHidden(true)
             Text(video.title).font(.title2.bold()).multilineTextAlignment(.center).lineLimit(3)
             Text(([video.channel, folderName, TimeSlider.time(video.duration), isWatched ? "Watched" : nil,

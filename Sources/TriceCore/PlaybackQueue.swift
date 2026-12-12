@@ -241,7 +241,8 @@ public struct PlaybackQueue: Equatable, Sendable {
 
     /// The items still to play, in order, as the queue shows them: those added with Play Next or Add
     /// to Queue, then the rest of the list, round to its start with Repeat All, up to `limit`. Items
-    /// whose copy is `missing` are left out, as they are skipped.
+    /// whose copy is `missing` are left out, as they are skipped, and so is an added item further on
+    /// in the list, which plays when its turn comes as an added one and not again.
     public func upcoming(repeat mode: RepeatMode, missing: Set<UUID> = [], limit: Int = 100) -> (added: [UUID], list: [UUID]) {
         let queued = Array(added.filter { !missing.contains($0) }.prefix(limit))
         var rest: [UUID] = []
@@ -253,7 +254,7 @@ public struct PlaybackQueue: Equatable, Sendable {
                 index = 0
             }
             if index == currentIndex { break }
-            if !missing.contains(items[index]) { rest.append(items[index]) }
+            if !missing.contains(items[index]), !added.contains(items[index]) { rest.append(items[index]) }
         }
         return (queued, rest)
     }

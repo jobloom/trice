@@ -114,6 +114,8 @@ import Testing
         let a = item("A"), b = item("B"), c = item("C")
         var queue = try makeQueue(a, in: .all, [a, b, c])
         queue.playNext([c.id], library: [a, b, c], folders: [])
+        #expect(queue.upcoming(repeat: .off).added == [c.id] && queue.upcoming(repeat: .off).list == [b.id],
+                "Playing Next shows it once")
         #expect(queue.advance(repeat: .off) == c.id)
         #expect(queue.items == [a.id, c.id, b.id])
         #expect(queue.advance(repeat: .off) == b.id)

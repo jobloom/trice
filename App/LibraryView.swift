@@ -2,10 +2,10 @@ import SwiftUI
 import TriceCore
 import UniformTypeIdentifiers
 
-/// The iPhone and iPad library: All, the smart views, Unfiled and the folders, then the chosen
-/// list, then the player. A tap plays an item; Select picks several to move or remove. An iPhone
-/// opens on All, with the folders one step back. A change shows a banner with Undo for a few
-/// seconds.
+/// The iPhone and iPad library: All, the smart views, Unfiled, the folders and the playlists, then
+/// the chosen list, as rows or as a grid, then the player. A tap plays an item; Select picks several
+/// to move, add to a playlist or remove. An iPhone opens on All, with the folders one step back. A
+/// change shows a banner with Undo for a few seconds.
 struct LibraryView: View {
     @ObservedObject var model: LibraryModel
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -23,6 +23,8 @@ struct LibraryView: View {
     @State private var subtitlesFor: Video?
     /// The folder the file picker's files go into.
     @State private var importDestination: UUID?
+    /// The playlist they join, when one is on screen.
+    @State private var importPlaylist: UUID?
     /// The item Info shows.
     @State private var info: Video?
     @State private var removing: ItemSet?
@@ -33,9 +35,16 @@ struct LibraryView: View {
     @State private var folderDraft: FolderDraft?
     @State private var deletingFolder: Folder?
     @State private var showDownload = false
+    @State private var playlistDraft: PlaylistDraft?
+    /// Items Add to Playlist… is choosing a playlist for.
+    @State private var addingToPlaylist: ItemSet?
+    /// Items Add to Playlist's New Playlist… makes a playlist for, once its sheet has closed.
+    @State private var newPlaylistItems: [UUID]?
 
     private var currentScope: LibraryScope { scope ?? .all }
     private var visible: [Video] { model.items(in: currentScope, search: search) }
+    /// The playlist on screen, if it is one.
+    private var currentPlaylist: Playlist? { model.playlist(currentScope.playlistID) }
     private var nowPlayingVideo: Video? { model.videos.first { $0.id == model.nowPlaying } }
     private var canChange: Bool { model.isAvailable && !model.isReadOnly }
     /// On an iPhone the search field stays at the top of the list: at the bottom, where iOS puts it
@@ -54,7 +63,7 @@ struct LibraryView: View {
     }
 
     var body: some View {
-        withDuplicateImportDialog(withConfirmations(withDialogs(splitView)))
+        withPlaylistSheets(withDuplicateImportDialog(withConfirmations(withDialogs(splitView))))
             .onChange(of: scope) { _, _ in
                 selection = []
                 editMode = .inactive
@@ -63,9 +72,14 @@ struct LibraryView: View {
                 // The folder on screen was deleted.
                 if let id = scope?.folderID, !folders.contains(where: { $0.id == id }) { scope = .all }
             }
+            .onChange(of: model.playlists) { _, playlists in
+                // The playlist on screen was deleted.
+                if let id = scope?.playlistID, !playlists.contains(where: { $0.id == id }) { scope = .all }
+            }
             .onChange(of: model.nowPlaying) { _, id in
-                // Playing, also from Picture in Picture, shows the player on an iPhone.
-                if id != nil, sizeClass == .compact { compactColumn = .detail }
+                // Playing, also from Picture in Picture, shows the player on an iPhone; the queue opened
+                // again at launch waits in the mini player instead.
+                if id != nil, sizeClass == .compact, !model.queueRestoredAtLaunch { compactColumn = .detail }
             }
             // A download's notification, or Show, asks to show an item: when it asks, and when the
             // window appears for it.
@@ -114,7 +128,8 @@ struct LibraryView: View {
                         subtitlesFor = nil
                         Task { await model.addSubtitles(urls, to: video.id) }
                     } else {
-                        model.startImport(urls, into: importDestination, replacing: relinking)
+                        model.startImport(urls, into: importDestination, replacing: relinking,
+                                          playlist: relinking == nil ? importPlaylist : nil)
                         relinking = nil
                     }
                 case .failure(let error):
@@ -145,6 +160,31 @@ struct LibraryView: View {
             .sheet(isPresented: $showDownload) {
                 if let downloads = model.downloads {
                     DownloadSheet(downloads: downloads, folders: model.folders, show: showInList)
+                }
+            }
+    }
+
+    /// The playlist sheets, making or renaming one and choosing one for items: on their own, as each of
+    /// these chains must be short enough for the compiler to type-check in reasonable time.
+    private func withPlaylistSheets(_ content: some View) -> some View {
+        content
+            .sheet(item: $playlistDraft) { draft in
+                PlaylistEditor(draft: draft, model: model) { playlist in
+                    // A playlist made with New Playlist opens; one made for items stays put.
+                    if case let .create(items) = draft.purpose, items.isEmpty { scope = .playlist(playlist.id) }
+                }
+            }
+            .sheet(item: $addingToPlaylist, onDismiss: {
+                guard let items = newPlaylistItems else { return }
+                newPlaylistItems = nil
+                playlistDraft = PlaylistDraft(.create(adding: items))
+            }) { request in
+                PlaylistPickerSheet(items: visible.map(\.id).filter { request.ids.contains($0) }, model: model) { items in
+                    newPlaylistItems = items
+                    addingToPlaylist = nil
+                } added: {
+                    selection = []
+                    editMode = .inactive
                 }
             }
     }
@@ -243,10 +283,35 @@ struct LibraryView: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
+            if !model.playlists.isEmpty {
+                Section("Playlists") {
+                    ForEach(model.playlists) { playlist in
+                        scopeRow(.playlist(playlist.id))
+                            .swipeActions {
+                                if canChange {
+                                    Button("Delete", systemImage: "trash") { Task { await model.deletePlaylist(playlist) } }
+                                        .tint(.red)
+                                    Button("Rename", systemImage: "pencil") { playlistDraft = PlaylistDraft(.rename(playlist)) }
+                                }
+                            }
+                            .contextMenu {
+                                if canChange {
+                                    Button("Rename playlist", systemImage: "pencil") { playlistDraft = PlaylistDraft(.rename(playlist)) }
+                                    Button("Delete playlist", systemImage: "trash", role: .destructive) {
+                                        Task { await model.deletePlaylist(playlist) }
+                                    }
+                                }
+                            }
+                    }
+                }
+            }
         }
         .navigationTitle("Trice")
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button("New Playlist", systemImage: Playlist.systemImage) { playlistDraft = PlaylistDraft(.create(adding: [])) }
+                    .disabled(!canChange)
+                    .accessibilityIdentifier("new-playlist")
                 Button("New Folder", systemImage: "folder.badge.plus") { folderDraft = FolderDraft(.create(moving: [])) }
                     .disabled(!canChange)
                     .accessibilityIdentifier("new-folder")
@@ -291,10 +356,21 @@ struct LibraryView: View {
                                importFiles: { importFiles(into: currentScope.folderID) },
                                download: model.downloads == nil ? nil : { openDownload() })
                     .frame(maxHeight: .infinity)
+            } else if model.layout(for: currentScope) == .grid {
+                ItemGrid(items: items, selection: $selection, thumbnails: model.thumbnails, missing: model.missing,
+                         nowPlaying: model.nowPlaying, isWatched: model.showsWatched, folderName: folderName(of:),
+                         play: play, reveal: .constant(nil), menu: { ids in itemMenu(ids) }, isSelecting: editMode.isEditing)
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        ListStatus(summary: model.summary(of: currentScope), removeWatched: nil)
+                            .padding(.horizontal).padding(.vertical, 6)
+                            .background(.bar)
+                    }
             } else {
                 List(selection: $selection) {
                     Section {
                         ForEach(items) { video in row(video) }
+                            // A playlist's own order, which a drag changes in Select, while the whole playlist shows.
+                            .onMove(perform: canReorder ? { offsets, destination in reorder(offsets, to: destination) } : nil)
                     } footer: {
                         ListStatus(summary: model.summary(of: currentScope), removeWatched: nil)
                     }
@@ -320,7 +396,9 @@ struct LibraryView: View {
         .dropDestination(for: URL.self) { urls, _ in
             guard canImport else { return false }
             let folderID = currentScope.folderID
-            return model.add(Intake(urls: urls), into: folderID) { links in openDownload(into: folderID, links: links) }
+            return model.add(Intake(urls: urls), into: folderID, playlist: currentScope.playlistID) { links in
+                openDownload(into: folderID, links: links)
+            }
         }
         .navigationTitle(model.title(of: currentScope))
         .searchable(text: $search, placement: searchPlacement, prompt: "Find in \(model.title(of: currentScope))")
@@ -333,9 +411,10 @@ struct LibraryView: View {
                 }
                 importMenu
             }
+            ToolbarItem(placement: .primaryAction) { layoutToggle }
             ToolbarItemGroup(placement: .secondaryAction) {
-                SortMenu(model: model, scope: currentScope)
-                if canChange, !model.summary(of: currentScope).watched.isEmpty {
+                if currentScope.isSortable { SortMenu(model: model, scope: currentScope) }
+                if canChange, currentPlaylist == nil, !model.summary(of: currentScope).watched.isEmpty {
                     Button("Remove Watched Videos…", systemImage: "eye.slash") {
                         removingWatched = WatchedRemoval(scope: currentScope, summary: model.summary(of: currentScope))
                     }
@@ -357,13 +436,37 @@ struct LibraryView: View {
                         .disabled(selection.isEmpty)
                         .accessibilityIdentifier("move-selected")
                     Spacer()
+                    Button("Add to Playlist", systemImage: Playlist.systemImage) { addingToPlaylist = ItemSet(selection) }
+                        .disabled(selection.isEmpty)
+                        .accessibilityIdentifier("add-selected-to-playlist")
+                    Spacer()
                     Text(selection.count == 1 ? "1 selected" : "\(selection.count) selected").font(.footnote)
                     Spacer()
-                    Button("Remove", role: .destructive) { removing = ItemSet(selection) }
+                    if let playlist = currentPlaylist {
+                        Button("Remove", role: .destructive) {
+                            let ids = selection
+                            selection = []
+                            Task { await model.removeFromPlaylist(ids, playlist: playlist.id) }
+                        }
                         .disabled(selection.isEmpty)
+                    } else {
+                        Button("Remove", role: .destructive) { removing = ItemSet(selection) }
+                            .disabled(selection.isEmpty)
+                    }
                 }
             }
         }
+    }
+
+    /// The list on screen as rows or as a grid of large pictures, kept for each list.
+    private var layoutToggle: some View {
+        let layout = model.layout(for: currentScope)
+        return Button(layout == .list ? "View as Grid" : "View as List",
+                      systemImage: layout == .list ? "square.grid.2x2" : "list.bullet") {
+            withAnimation { model.setLayout(layout == .list ? .grid : .list, for: currentScope) }
+        }
+        .disabled(visible.isEmpty && layout == .list)
+        .accessibilityIdentifier("layout-toggle")
     }
 
     /// Imports into the folder on screen; a long press offers the other folders.
@@ -385,7 +488,7 @@ struct LibraryView: View {
     /// A row of the list, with its swipe actions: Watched or Unwatched from the leading edge, Remove
     /// and Move from the trailing one.
     private func row(_ video: Video) -> some View {
-        VideoRow(video: video, url: model.localURL(for: video), artwork: model.artworkURL(for: video),
+        VideoRow(video: video, thumbnails: model.thumbnails,
                  isMissing: model.missing.contains(video.id), isPlaying: model.nowPlaying == video.id,
                  isWatched: model.showsWatched(video), folderName: folderName(of: video))
             .swipeActions(edge: .leading) {
@@ -400,7 +503,13 @@ struct LibraryView: View {
                 }
             }
             .swipeActions(edge: .trailing) {
-                if canChange {
+                if canChange, let playlist = currentPlaylist {
+                    // In a playlist, Remove takes the item out of it, which the banner's Undo puts back.
+                    Button("Remove", systemImage: "minus.circle") {
+                        Task { await model.removeFromPlaylist([video.id], playlist: playlist.id) }
+                    }
+                    .tint(.red)
+                } else if canChange {
                     // Not .destructive: that role animates the row away before Remove is confirmed.
                     Button("Remove", systemImage: "trash") { removing = ItemSet([video.id]) }.tint(.red)
                     Button("Move", systemImage: "folder") { moving = ItemSet([video.id]) }.tint(.indigo)
@@ -416,6 +525,11 @@ struct LibraryView: View {
         let videos = visible.filter { ids.contains($0.id) }
         if let first = videos.first {
             Button("Play", systemImage: "play.fill") { play(ids) }
+            let queued = videos.map(\.id)
+            if model.queueTarget(for: queued) != nil {
+                Button("Play Next", systemImage: "text.insert") { model.playNext(queued) }
+                Button("Add to Queue", systemImage: "text.append") { model.addToQueue(queued) }
+            }
             if canChange {
                 if videos.count == 1 {
                     Button("Info", systemImage: "info.circle") { info = first }
@@ -427,12 +541,20 @@ struct LibraryView: View {
                     }
                 }
                 Button("Move to…", systemImage: "folder") { moving = ItemSet(ids) }
+                Button("Add to Playlist…", systemImage: Playlist.systemImage) { addingToPlaylist = ItemSet(ids) }
                 let marking = model.videosToMark(ids)
                 if marking.contains(where: { !$0.isWatched }) {
                     Button("Mark as Watched", systemImage: "checkmark.circle") { Task { await model.setWatched(ids, true) } }
                 }
                 if marking.contains(where: \.isWatched) {
                     Button("Mark as Unwatched", systemImage: "eye.slash") { Task { await model.setWatched(ids, false) } }
+                }
+                if let playlist = currentPlaylist {
+                    Button(videos.count == 1 ? "Remove from playlist" : "Remove \(videos.count) items from playlist",
+                           systemImage: "minus.circle") {
+                        selection.subtract(ids)
+                        Task { await model.removeFromPlaylist(ids, playlist: playlist.id) }
+                    }
                 }
                 Button(videos.count == 1 ? "Remove from library" : "Remove \(videos.count) items",
                        systemImage: "trash", role: .destructive) { removing = ItemSet(ids) }
@@ -443,9 +565,18 @@ struct LibraryView: View {
     /// The folder of each item, in the lists that show several folders.
     private func folderName(of video: Video) -> String? {
         switch currentScope {
-        case .all, .continueWatching, .recentlyAdded, .recentlyPlayed, .unwatched: model.folder(video.folderID)?.name ?? "Unfiled"
+        case .all, .continueWatching, .recentlyAdded, .recentlyPlayed, .unwatched, .playlist:
+            model.folder(video.folderID)?.name ?? "Unfiled"
         case .unfiled, .folder: nil
         }
+    }
+
+    /// A playlist's items can be dragged into another order, in Select, while the whole playlist shows.
+    private var canReorder: Bool { canChange && currentPlaylist != nil && search.isEmpty }
+
+    private func reorder(_ offsets: IndexSet, to destination: Int) {
+        guard let playlist = currentPlaylist else { return }
+        Task { await model.movePlaylistItems(playlist.id, fromOffsets: offsets, toOffset: destination) }
     }
 
     /// How the confirmations say the change can be taken back.
@@ -475,6 +606,7 @@ struct LibraryView: View {
                             Label("Even Loudness", systemImage: "speaker.wave.2")
                         }
                         Button("Move to…", systemImage: "folder") { moving = ItemSet([video.id]) }
+                        Button("Add to Playlist…", systemImage: Playlist.systemImage) { addingToPlaylist = ItemSet([video.id]) }
                         Button("Remove from library", systemImage: "trash", role: .destructive) {
                             removing = ItemSet([video.id])
                         }
@@ -518,6 +650,7 @@ struct LibraryView: View {
         relinking = nil
         subtitlesFor = nil
         importDestination = folderID
+        importPlaylist = folderID == nil ? currentScope.playlistID : nil
         showImporter = true
     }
 
@@ -617,6 +750,48 @@ private struct MoveSheet: View {
     private func move(to folder: UUID?) {
         Task { await model.move(items, to: folder) }
         moved()
+        dismiss()
+    }
+}
+
+/// Add to Playlist…: a playlist for the items, those already holding them all disabled, or a new one.
+private struct PlaylistPickerSheet: View {
+    let items: [UUID]
+    @ObservedObject var model: LibraryModel
+    /// Closes this sheet so a new playlist can be made for the items.
+    let newPlaylist: ([UUID]) -> Void
+    let added: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(model.playlists) { playlist in
+                        Button { add(to: playlist.id) } label: {
+                            Label(playlist.name, systemImage: Playlist.systemImage)
+                        }
+                        .disabled(playlist.adding(items) == playlist.items)
+                        .accessibilityIdentifier("add-to-\(playlist.name)")
+                    }
+                    Button { newPlaylist(items) } label: { Label("New Playlist…", systemImage: "plus") }
+                        .accessibilityIdentifier("add-to-new-playlist")
+                } footer: {
+                    Text("A playlist plays its items in the order you give them; each stays in its folder too.")
+                }
+            }
+            .navigationTitle(items.count == 1 ? "Add to Playlist" : "Add \(items.count) items to Playlist")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func add(to playlist: UUID) {
+        Task { await model.addToPlaylist(items, playlist: playlist) }
+        added()
         dismiss()
     }
 }

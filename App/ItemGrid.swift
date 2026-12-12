@@ -36,8 +36,13 @@ struct LayoutPicker: View {
 
     var body: some View {
         Picker("View", selection: $layout) {
+            #if os(macOS)
             Label("as List", systemImage: "list.bullet").tag(ListLayout.list)
             Label("as Grid", systemImage: "square.grid.2x2").tag(ListLayout.grid)
+            #else
+            Label("List", systemImage: "list.bullet").tag(ListLayout.list)
+            Label("Grid", systemImage: "square.grid.2x2").tag(ListLayout.grid)
+            #endif
         }
         #if os(macOS)
         .pickerStyle(.segmented)
@@ -98,6 +103,7 @@ struct ItemGrid<Menu: View>: View {
                     }
                     .padding(padding)
                 }
+                .background(Self.background)
                 .onChange(of: reveal) { _, id in
                     guard let id else { return }
                     withAnimation { proxy.scrollTo(id, anchor: .center) }
@@ -127,6 +133,15 @@ struct ItemGrid<Menu: View>: View {
         }
         #endif
         .accessibilityIdentifier("item-grid")
+    }
+
+    /// The lists' own background, under the cells as under the rows.
+    private static var background: Color {
+        #if os(macOS)
+        Color(nsColor: .controlBackgroundColor)
+        #else
+        Color(uiColor: .systemBackground)
+        #endif
     }
 
     private func columnCount(for width: CGFloat) -> Int {
