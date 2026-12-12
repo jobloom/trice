@@ -102,14 +102,19 @@ Tests:
   check that quitting saves the position of the video that is playing, that a text field being
   edited keeps Space, the arrows, ⌫ and ⌘⌫ from the menus, that each menu item has its shortcut
   with the character AppKit matches to the key, where the library lives and that its copies stay
-  out of Time Machine.
+  out of Time Machine. Others take back and put back with Undo and Redo a removal (its copy waits
+  until Undo is over), a move, Get Info's changes, Mark as Watched and a deleted folder; check that
+  progress saved while playing stays in memory until a checkpoint, that rows keep their place while
+  something plays, Remove Watched Videos, and each list's order.
   UI tests open and cancel the Open panel from the toolbar, the File menu and ⌘O; download a video
   with the stand-in YouTube, as on the iPhone; make a folder with ⇧⌘N, import into it, move the item
   out with Move to and back by dragging it, and delete the folder keeping its item; and press the
   keys: Return plays, Space pauses, → skips, ⌘. closes the player, ⌘⌫ asks first, ⌘W closes the
-  window and ⌘0 brings it back.
+  window and ⌘0 brings it back; and edit an item with ⌘I, undo it with ⌘Z, mark it as watched,
+  remove it and bring it back with ⌘Z, and sort the list by title both ways.
 - An iPhone and iPad UI test makes a folder, imports into it, moves the item out and back with the
-  move sheet and deletes the folder keeping its item. Imports in UI tests take a generated clip
+  move sheet and deletes the folder keeping its item; another removes an item and brings it back
+  with the banner's Undo, and marks it as watched with a swipe. Imports in UI tests take a generated clip
   instead of the Files picker or the Open panel (`TRICE_UI_TEST_IMPORTS=1`, debug builds only).
 - Test runs never open the real library, and never reach YouTube: the UI tests start the app with
   `TRICE_UI_TEST_YOUTUBE=1`, which in debug builds sends every request to a stand-in that serves
@@ -135,9 +140,13 @@ background. Removing a video deletes Trice's copy and progress, and keeps the or
 **Folders** keep music and films apart. The sidebar lists:
 
 - **All**, every item, newest first, each with its folder;
-- **Continue Watching**, the videos started and not finished, outside Music folders;
+- **Continue Watching**, the videos started and not watched to the end, outside Music folders;
+- **Recently Added** and **Recently Played**, music and video, of the last 30 days;
+- **Unwatched**, the videos not watched yet, started or not;
 - **Unfiled**, the items in no folder;
-- your **folders**, each a Music or a Video folder, with how many items it holds.
+- your **folders**, each a Music or a Video folder. A Music folder shows how many items it holds,
+  a Video folder how many of its videos are unwatched, as Mail counts unread mail; the tooltip has
+  both and the size of the folder's copies.
 
 Folders are one flat list, and an item is in one folder or in none.
 
@@ -147,14 +156,32 @@ Folders are one flat list, and an item is in one folder or in none.
   onto a folder in the sidebar, and drop files from Finder on a folder to import them there.
 - **Deleting a folder** asks first. Its items move to Unfiled, unless you choose to delete them
   too, which removes Trice's copies and their progress; your original files stay where they are.
-- **Imports and downloads** go into the folder on screen, or into Unfiled from All, Unfiled or
-  Continue Watching. On the Mac the Open panel has "Import into" to choose another folder; on
+- **Imports and downloads** go into the folder on screen, or into Unfiled from All, Unfiled or a
+  smart view. On the Mac the Open panel has "Import into" to choose another folder; on
   iPhone and iPad a long press on Import offers the folders. The YouTube sheet has "Save to", and
   a download keeps its folder if Trice is relaunched before it finishes.
 - **Order:** a Video folder is sorted by title, numbers in numeric order, so a series is listed
-  1, 2, 3; a Music folder in the order its items were added; All and Unfiled newest first and
-  Continue Watching by what was played last. Sort By changes a list's order, and each list keeps
-  its own.
+  1, 2, 3; a Music folder in the order its items were added; All, Unfiled, Recently Added and
+  Unwatched newest first; Continue Watching and Recently Played by what was played last. Sort By
+  (the toolbar, or View > Sort By on the Mac) offers Title, Date Added, Length and Last Played,
+  each Ascending or Descending; each list keeps its own, and Next and Up Next follow the order on
+  screen.
+- **Watched.** A video played past 95% is watched: its row has a check mark and it starts from the
+  beginning next time. Mark as Watched or Unwatched is in the item's menu (on the Mac also the Item
+  menu) and, on iPhone and iPad, a swipe from the leading edge; either way the video starts from
+  the beginning. Watched videos leave Continue Watching and Unwatched. Music is never watched.
+- **Get Info** (⌘I on the Mac, Info on iPhone and iPad) edits the title, the artist or channel and
+  the folder, and shows the kind, length, size, the dates the item was added, last played and
+  watched, and where a download came from. Rename… (⇧⌘R) opens it too.
+- **Storage.** Below each list a line says how many items it holds, the space their copies take,
+  and its watched videos with the space they take. Remove Watched… there, in the Item menu or a
+  folder's menu on the Mac, and in the list's menu on iPhone and iPad removes them in one step,
+  after asking.
+- **Undo.** Removing, moving, Get Info, Mark as Watched or Unwatched, Remove Watched and editing or
+  deleting a folder can be taken back: on the Mac with Edit > Undo (⌘Z), which names the change,
+  and Redo (⇧⌘Z), for ten minutes for a removal; on iPhone and iPad with the banner's Undo, for a
+  few seconds. A removed item's copy is deleted only when it can no longer come back, and at the
+  latest when Trice quits.
 - **Choosing is not playing.** On the Mac a click selects, and ⌘-click, ⇧-click and ⌘A select
   several; Play, a double-click, Return or Space plays. What plays stays in the player while you
   browse, select or move other items. On iPhone and iPad a tap plays, and Select picks several to
@@ -163,14 +190,26 @@ Folders are one flat list, and an item is in one folder or in none.
   Continue Watching. An item's kind is its folder's; in no folder, a sound file is music and a video
   file is a video.
 
-Search finds titles in the list on screen. On iPhone its field is at the top of the list, clear of
-the mini player at the bottom.
+Search finds titles, and artists or channels, in the list on screen. On iPhone its field is at the
+top of the list, clear of the mini player at the bottom.
+
+**While something plays** the lists hold still. Every five seconds of playback the position is kept
+in memory, for that one item; the catalog is written when you pause, switch items, an item ends,
+Trice leaves the screen or quits, and at the latest every 30 seconds. Rows keep their place until
+playback pauses or stops: the item playing doesn't jump to the top of Continue Watching, or leave
+Unwatched once it is watched. Whether each copy is on this device is checked at launch and after
+imports, removals and restores only.
 
 **The upgrade.** The first launch of this version files a library from before folders into two new
 folders, Videos with every existing item and an empty Music folder, and shows once in Videos:
 "Drag music videos to Music to play them as music". Nothing is lost: every title, position and
 date is kept. The catalog is then version 2 of its format; an older Trice opens it read-only, and
 the catalog as the older version left it is kept next to it as `library-v1-<time>.json`.
+
+Each later format works the same way. Version 3 added sound files and channels; version 4 adds the
+date each video was watched. A version 3 library is upgraded at the first launch with nothing lost
+and nothing marked watched (Trice can't tell a finished video from one only opened), and the
+catalog as it was stays next to it as `library-v3-<time>.json`.
 
 Copies are kept out of iCloud and computer backups because they duplicate files you already have.
 The list of videos and folders, with titles and progress, is backed up. After a restore, videos
@@ -189,9 +228,9 @@ or remove it.
 
 ## Mac app
 
-- **Window:** the sidebar with All, Continue Watching, Unfiled and the folders; the chosen list in
-  the middle, with search at the top of the sidebar and Sort By in the toolbar; the player on the
-  right. With nothing playing, the selected item shows with Play.
+- **Window:** the sidebar with All, the smart views, Unfiled and the folders; the chosen list in
+  the middle, with search at the top of the sidebar, Sort By in the toolbar and the status line
+  below; the player on the right. With nothing playing, the selected item shows with Play.
 - **Import:** File > Import… (⌘O), the toolbar button, or drop files on the window or on a folder.
   Import works as on iPhone: progress and Cancel below the list.
 - **Player:** AVKit's player with its inline controls: play or pause, skips of 15 seconds, the
@@ -235,7 +274,9 @@ you type in the search field, a folder name, Rename or the YouTube link, Space, 
 | ⌘O | Import into the folder on screen | File |
 | ⇧⌘D | Download from YouTube into the folder on screen | File |
 | ⇧⌘N | New folder | File |
-| ⇧⌘R | Rename the selected item | Item |
+| ⌘I | Get Info: edit the title, artist and folder | Item |
+| ⇧⌘R | Rename the selected item (Get Info, with the title) | Item |
+| ⌘Z, ⇧⌘Z | Undo or redo a removal, a move, Get Info, Mark as Watched or a folder's change | Edit |
 | ⌘⌫, ⌫ | Remove the selected items, after one confirmation | Item |
 | ⌘A, ⌘-click, ⇧-click | Select several items | Edit |
 | ⌘W | Close the window; Trice keeps running, and music keeps playing | File |
@@ -378,6 +419,9 @@ Simulators and the core tests do not cover these. Run them from Xcode on an iPho
     Force-quit Trice during a download: after relaunch it is listed with Resume and Remove.
 15. With Download over cellular off, start a download on cellular data only: it waits; turn on
     Wi-Fi and it continues.
+16. Remove a video: a banner offers Undo for a few seconds, and Undo brings it back with its
+    progress. Swipe a video from the leading edge to mark it watched; Info changes its title,
+    artist and folder.
 
 ## Mac checklist before release
 
@@ -414,6 +458,15 @@ Intel.
 13. Play a film in a Video folder to its end, in full screen (⌃⌘F): Up Next counts down five seconds
     and the next film plays, still full screen. Press Esc during a countdown: it stops, and Play Now
     plays the next film.
+14. Install over a build with catalog version 3: nothing is lost or marked watched, and
+    `library-v3-<time>.json` is next to `library.json`. Watch a film past 95%: it has a check mark,
+    leaves Continue Watching and Unwatched once paused, and its Video folder's badge goes down.
+15. Remove a video, wait a minute and press ⌘Z: it comes back with its progress and plays. Remove it
+    again and quit: the container's `Media` folder no longer has its copy. Move items, change Get
+    Info and delete a folder, then undo each with ⌘Z and redo with ⇧⌘Z.
+16. Play a video from Continue Watching sorted by Last Played and browse the list: no row moves
+    while it plays; pause, and it goes to the top. Launch with `log stream --predicate 'process ==
+    "Trice"'` running: there is no "notification post rate" warning.
 
 This milestone covers the local-video workflow selected for #1. Transfer/sync and external
 subtitle import need separate design and device validation.
