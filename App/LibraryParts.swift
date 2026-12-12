@@ -158,7 +158,8 @@ struct ImportProgressBar: View {
 
     private var text: String {
         let what = status.count > 1 ? "Importing \(status.index) of \(status.count): \(status.name)" : "Importing \(status.name)"
-        return what + " into " + (status.folderName.map { "“\($0)”" } ?? "Unfiled")
+        let waiting = status.waiting == 0 ? "" : status.waiting == 1 ? " · 1 more file waiting" : " · \(status.waiting) more files waiting"
+        return what + " into " + (status.folderName.map { "“\($0)”" } ?? "Unfiled") + waiting
     }
 
     var body: some View {

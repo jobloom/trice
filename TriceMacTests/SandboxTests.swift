@@ -37,7 +37,7 @@ struct SandboxTests {
         let model = LibraryModel(directory: directory)
         await model.load()
         await model.importFiles([source])
-        #expect(model.problem == nil)
+        #expect(model.problem == nil && model.backgroundProblem == nil)
 
         let video = try #require(model.videos.first)
         let copy = try #require(model.localURL(for: video))

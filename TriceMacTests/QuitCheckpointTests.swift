@@ -91,7 +91,7 @@ final class QuitCheckpointTests {
         await model.load()
         #expect(model.isAvailable, "\(model.problem ?? "library unavailable")")
         await model.importFiles([firstFile, secondFile])
-        #expect(model.problem == nil)
+        #expect(model.problem == nil && model.backgroundProblem == nil)
         let first = try #require(model.videos.first { $0.title == "First" })
         let second = try #require(model.videos.first { $0.title == "Second" })
         return (model, first.id, second.id)

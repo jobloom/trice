@@ -147,7 +147,9 @@ DownloadNotice.accept()                                  // after the user accep
 let video = try await engine.resolve(link)               // YouTubeVideo: title, author (the channel),
                                                          // duration, sourceURL, thumbnailURL,
                                                          // qualities (best first), audioOnly, formats
-let saved = try await engine.download(video, quality: video.qualities[0], into: folderID) { progress in
+var named = video                                        // the title and channel the item is saved
+named.title = "Song"; named.author = "Artist"            // with can be changed before downloading
+let saved = try await engine.download(named, quality: video.qualities[0], into: folderID) { progress in
     // progress.phase: .waiting(until:) / .downloading / .combining / .importing
     // progress.fraction, receivedBytes, totalBytes
 }                                                        // returns the library's Video, in that
@@ -161,35 +163,72 @@ engine.handleBackgroundEvents(completion: handler)       // iOS: from handleEven
 ```
 
 `folderID` is the library folder the item goes into, nil for Unfiled. The item has the video's
-channel (`Video.channel`) and, once its thumbnail arrived, artwork (`VideoLibrary.artworkURL(for:)`).
-A sound-only download reports no `.combining` phase. Cancelling the task that runs `download`,
-`downloadAudio` or `resume` stops it and keeps what was downloaded.
+channel (`Video.channel`), or the artist set before downloading, and, once its thumbnail arrived,
+artwork (`VideoLibrary.artworkURL(for:)`). A sound-only download reports no `.combining` phase.
+Cancelling the task that runs `download`, `downloadAudio` or `resume` stops it and keeps what was
+downloaded. The engine runs as many downloads as it is given; the app runs one at a time from a
+`DownloadQueue` (below).
+
+Around the engine, TriceCore has what the app's screens decide with, each tested on its own:
+
+- `DownloadQueue`: the downloads still to do, in order, with the one running. Entries are added,
+  moved up or down or to the front, removed, started one at a time, and put back with the reason
+  when one can't start, to wait for Retry while the next runs. It is `Codable`: the app keeps it in
+  its preferences with the download that was running, so the queue goes on after a relaunch.
+- `MusicTitle`: the song and artist cleaned from a music video's title ("Artist - Song (Official
+  Video) [4K]" is "Song" by "Artist"), the channel standing as the artist without " - Topic" or
+  "VEVO". Only brackets and trailing parts that describe the upload go.
+- `LibraryDuplicates`: the items downloaded from a YouTube video before (`Video.youTubeVideoID`,
+  from the source), and the items a file to import is already: the same size, and its name as the
+  title or the same beginning, middle and end as the item's copy.
+- `YouTubeLink.all(in:)` and `Intake`: every video link in pasted or dropped text, each once, and
+  what a drop or a paste brings, sorted into links, files and the rest.
 
 ## Screens
 
 The library's toolbar has **Download from YouTube** (on the Mac also File > Download from YouTube…,
-⇧⌘D). It opens one sheet:
+⇧⌘D). A YouTube link dropped on the Mac window or a folder, or pasted with ⌘V outside a text
+field, and on iPad a link dragged from Safari, open it too, with the link filled in and looked up.
+It opens one sheet:
 
 1. Until the notice is accepted, the sheet shows it, with Not Now and I Understand.
 2. Then it has a link field and Find Video, which asks YouTube. A refusal shows its plain message in
    the sheet.
 3. The video's title, channel and length appear, with its qualities: label, codecs and size, best
-   first and chosen by default.
+   first and chosen by default. A video the library has already says "Already in ⟨folder⟩" with
+   Show, and Download becomes Download Again; one downloading or waiting says so too.
+   - **Title** and **Artist** say what the item is saved with. For music, the sound alone or a
+     Music folder, they start cleaned (`MusicTitle`), with "Use YouTube's" to put YouTube's back;
+     what the person typed is kept when the choice changes.
+   - Several links in the field list the videos instead, and Download queues them all, each in the
+     quality chosen last (or the best) or as the sound alone with a cleaned title, leaving out those
+     already in the library or the downloads.
 4. **Save to** offers Unfiled and the library's folders, starting with the folder on screen. A
    YouTube link on the clipboard is filled in when the sheet opens, if macOS lets Trice read the
    clipboard without asking (always before macOS 15.4, afterwards once Trice is allowed in System
    Settings); otherwise the Paste button next to the link fills it in without a prompt.
-5. Download closes the sheet. The download's phase, folder and progress show below the list, with
-   Cancel.
+5. Download closes the sheet and queues the download. One runs at a time: its phase, folder and
+   progress show below the list, with Cancel, and the others wait below it, each with Move Up,
+   Move Down and Remove, and Download Next in its menu. The Dock icon counts them.
 
-A cancelled or failed download stays below the list with Resume and Remove. Its folder is kept in
-its record (`job.json`), so a download that resumes after Trice was relaunched still lands there,
-or in Unfiled if that folder was deleted meanwhile. Any other failure
-shows in the library's alert. On iPhone and iPad the sheet also has **Download over cellular**:
+Cancel stops the running download, keeps what it downloaded and starts the next. A stopped
+download stays below the list with Resume, which puts it next in line, and Remove. Its folder is
+kept in its record (`job.json`), so a download that resumes after Trice was relaunched still lands
+there, or in Unfiled if that folder was deleted meanwhile. The queue is kept with the download that
+was running when Trice quit: after a relaunch that one resumes from its record, or starts again if
+it had none, and the others follow.
+
+Failures never come as an alert. A download that can't start (YouTube refuses the video, or there
+isn't room) stays in its place in the queue with the reason and Retry, while the others go on; one
+that stops after starting says why next to Resume. While the library isn't in front, a finished or
+stopped download posts a notification, and opening it shows the item; permission is asked at the
+first download. On iPhone and iPad the sheet also has **Download over cellular**:
 off at first, kept in the app's preferences, and applied to segments started or resumed after a
 change.
 
-- **App side:** `App/DownloadsModel.swift` and `App/DownloadViews.swift` are shared by both apps.
+- **App side:** `App/DownloadsModel.swift` (the queue and the sheet's state),
+  `App/DownloadViews.swift` and `App/DownloadNotices.swift` (notifications and the Dock count) are
+  shared by both apps.
 - **At launch:** the library model creates the engine as it opens the library.
 - **On iOS:** `handleEventsForBackgroundURLSession` reaches the engine through the app delegate,
   which owns the library, so transfers that finished while Trice was not running are filed.
@@ -269,7 +308,9 @@ to the network.
   `player-bot-check.json` is the answer YouTube sent this project on 2026-12-06, with its
   identifiers replaced. The others follow the same answer shape with invented videos.
 - **Coverage:**
-  - link parsing;
+  - link parsing, every link in pasted text and what a drop or a paste brings;
+  - the queue: order, one at a time, reordering, removing, Retry and keeping it between launches;
+  - cleaned music titles, and the duplicates of a download or an import;
   - answer reading and every refusal;
   - quality selection with and without AV1, and the sound-only choice with and without AAC;
   - the choice of thumbnail, and that thumbnails come only from YouTube's image hosts over HTTPS;
@@ -292,14 +333,18 @@ to the network.
     - no other refusal is asked again.
 
 **UI tests.** The iPhone, iPad and Mac UI tests accept the notice, paste a link, pick 360p,
-see the progress and find the video in the library. They launch the app with
-`TRICE_UI_TEST_YOUTUBE=1`.
+see the progress and find the video in the library; the Mac's also paste three links with ⌘V and
+see them download one after another. They launch the app with `TRICE_UI_TEST_YOUTUBE=1`. The
+Mac app's unit tests download through the same stand-in: a queue reordered, cancelled, resumed and
+opened again, a refused video waiting for Retry, a music video saved with its cleaned title, and a
+video downloaded before.
 
 - In debug builds only, that makes the app create the engine with
   `DownloadEngine(library:routingRequestsThrough:noticeAccepted:)`, so every request goes to
   `App/UITestYouTube.swift` instead of the network.
-- That stand-in answers the player API for one invented video and serves picture and sound
-  generated at launch.
+- That stand-in answers the player API for any invented video ID, among them a music video named
+  as YouTube names them and a video its uploader removed, and serves picture and sound generated at
+  launch.
 - The notice's acceptance stays in memory, so each run starts like a first launch.
 - Release builds contain neither.
 

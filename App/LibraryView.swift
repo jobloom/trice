@@ -43,7 +43,8 @@ struct LibraryView: View {
     private var searchPlacement: SearchFieldPlacement {
         sizeClass == .compact ? .navigationBarDrawer(displayMode: .always) : .automatic
     }
-    private var canImport: Bool { canChange && model.importing == nil }
+    /// A second import waits for the one running, so importing is always possible.
+    private var canImport: Bool { canChange }
     /// What the Files picker offers: subtitles for Add Subtitles…, a film or song for Re-import, and
     /// otherwise films and songs with any subtitles that go with them.
     private var importerTypes: [UTType] {
@@ -53,7 +54,7 @@ struct LibraryView: View {
     }
 
     var body: some View {
-        withDialogs(splitView)
+        withDuplicateImportDialog(withConfirmations(withDialogs(splitView)))
             .onChange(of: scope) { _, _ in
                 selection = []
                 editMode = .inactive
@@ -66,6 +67,9 @@ struct LibraryView: View {
                 // Playing, also from Picture in Picture, shows the player on an iPhone.
                 if id != nil, sizeClass == .compact { compactColumn = .detail }
             }
+            // A download's notification, or Show, asks to show an item: when it asks, and when the
+            // window appears for it.
+            .task(id: model.revealRequest) { revealIfAsked() }
 
     }
 
@@ -139,8 +143,30 @@ struct LibraryView: View {
                 }
             }
             .sheet(isPresented: $showDownload) {
-                if let downloads = model.downloads { DownloadSheet(downloads: downloads, folders: model.folders) }
+                if let downloads = model.downloads {
+                    DownloadSheet(downloads: downloads, folders: model.folders, show: showInList)
+                }
             }
+    }
+
+    /// The question asked before importing files the library has already: on its own, as each of
+    /// these chains must be short enough for the compiler to type-check in reasonable time.
+    private func withDuplicateImportDialog(_ content: some View) -> some View {
+        content
+            .confirmationDialog(model.duplicateImport?.title ?? "",
+                                isPresented: Binding(get: { model.duplicateImport != nil },
+                                                     set: { if !$0 { model.duplicateImport = nil } }),
+                                titleVisibility: .visible, presenting: model.duplicateImport) { duplicate in
+                duplicateImportButtons(duplicate, model: model, show: showInList)
+            } message: { duplicate in
+                Text(duplicate.message)
+            }
+    }
+
+    /// The questions asked before a removal or a folder's deletion, and the alert: apart from the
+    /// sheets, so that each chain is short enough for the compiler to type-check in reasonable time.
+    private func withConfirmations(_ content: some View) -> some View {
+        content
             .confirmationDialog(removing.map { $0.ids.count == 1 ? "Remove this video?" : "Remove \($0.ids.count) items?" } ?? "",
                                 isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
                                 titleVisibility: .visible, presenting: removing) { request in
@@ -281,10 +307,20 @@ struct LibraryView: View {
                 }
                 .environment(\.editMode, $editMode)
             }
+            if let problem = model.backgroundProblem {
+                BackgroundProblemBanner(problem: problem) { model.backgroundProblem = nil }
+            }
             if let status = model.importing {
                 ImportProgressBar(status: status) { model.cancelImport() }
             }
             if let downloads = model.downloads { DownloadsBar(downloads: downloads) }
+        }
+        // On iPad, a link dragged from Safari opens the download sheet filled in, and files dragged
+        // from Files are imported into the list on screen.
+        .dropDestination(for: URL.self) { urls, _ in
+            guard canImport else { return false }
+            let folderID = currentScope.folderID
+            return model.add(Intake(urls: urls), into: folderID) { links in openDownload(into: folderID, links: links) }
         }
         .navigationTitle(model.title(of: currentScope))
         .searchable(text: $search, placement: searchPlacement, prompt: "Find in \(model.title(of: currentScope))")
@@ -511,10 +547,27 @@ struct LibraryView: View {
         showImporter = true
     }
 
-    /// Opens the YouTube sheet, set to download into the folder on screen.
-    private func openDownload() {
-        model.downloads?.prepare(destination: currentScope.folderID, kind: model.folder(currentScope.folderID)?.kind)
+    /// Opens the YouTube sheet, set to download into the folder on screen; with `links`, from a drop,
+    /// into `folderID`, with the links filled in.
+    private func openDownload(into folderID: UUID? = nil, links: [YouTubeLink] = []) {
+        let folderID = links.isEmpty ? currentScope.folderID : folderID
+        model.downloads?.prepare(destination: folderID, kind: model.folder(folderID)?.kind, links: links)
         showDownload = true
+    }
+
+    /// Show, for an item the library has already: its list, with the item selected.
+    private func showInList(_ video: Video) { model.reveal(video.id) }
+
+    /// Shows the item a notification or Show asked for: its list, with the item selected.
+    private func revealIfAsked() {
+        guard let id = model.revealRequest, model.isAvailable else { return }
+        model.revealRequest = nil
+        guard let list = model.scope(showing: id) else { return }
+        scope = list
+        search = ""
+        if sizeClass == .compact { compactColumn = .content }
+        // After the list has changed to that scope, which clears the selection.
+        Task { @MainActor in selection = [id] }
     }
 
     private func deletionMessage(_ folder: Folder) -> String {

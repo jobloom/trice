@@ -25,15 +25,16 @@ let package = Package(
                 // The iPhone and iPad app's own files.
                 "App/TriceApp.swift", "App/LibraryView.swift", "App/PlayerScreen.swift", "App/Info.plist",
                 // Scripts/package-app.sh puts these in the app: the icon from the asset catalog, which
-                // only Xcode compiles, the privacy manifest and the entitlements.
-                "App/Assets.xcassets", "App/PrivacyInfo.xcprivacy", "Mac/Trice.entitlements",
+                // only Xcode compiles, the privacy manifest, the entitlements and the document types.
+                "App/Assets.xcassets", "App/PrivacyInfo.xcprivacy", "Mac/Trice.entitlements", "Mac/Info.plist",
             ],
             sources: [
                 "Mac/TriceMacApp.swift", "Mac/MacLibraryView.swift", "Mac/MacPlayerView.swift",
                 "Mac/LibraryCommands.swift", "Mac/TextEditingKeys.swift", "Mac/ImportPanel.swift",
                 "Mac/MiniPlayer.swift",
                 "App/LibraryModel.swift", "App/Playback.swift", "App/LibraryParts.swift",
-                "App/DownloadsModel.swift", "App/DownloadViews.swift", "App/UITestYouTube.swift",
+                "App/DownloadsModel.swift", "App/DownloadViews.swift", "App/DownloadNotices.swift",
+                "App/LibraryIntake.swift", "App/UITestYouTube.swift",
                 "App/TestMovie.swift", "App/SampleVideos.swift", "App/FolderViews.swift",
                 "App/NowPlaying.swift", "App/PlayerViews.swift", "App/LibraryUndo.swift", "App/InfoSheet.swift",
             ],
@@ -48,6 +49,7 @@ let package = Package(
                 "TriceMacTests/SandboxTests.swift", "TriceMacTests/MenuBarTests.swift",
                 "TriceMacTests/PlaybackFlowTests.swift", "TriceMacTests/DownloadsBarTests.swift",
                 "TriceMacTests/LibraryChangesTests.swift", "TriceMacTests/PlaybackTurnsTests.swift",
+                "TriceMacTests/DownloadQueueFlowTests.swift", "TriceMacTests/ImportQueueTests.swift",
                 "TriceAppTests/MediaImportTests.swift", "TriceAppTests/BackupExclusion.swift",
                 "TriceAppTests/SubtitlePlaybackTests.swift",
                 "Host/HostedTests.swift",

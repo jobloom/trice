@@ -109,15 +109,20 @@ Tests:
   check that music and video take turns (a film sets the song aside with its queue and place, and
   Resume Music plays it on), the sleep timer and Stop After Current Item, Even Loudness's measured
   volume, a film's own subtitles in the player and their Undo, and the keys ⌥⌘←, ⌥⌘→, ↑ and ↓ on
-  the video and a double-click on it.
+  the video and a double-click on it. Through the stand-in YouTube they download a queue of links,
+  reorder, cancel and resume it, open it again as after a relaunch, see a download that can't start
+  wait for Retry while the next one goes on, and save a music video with its cleaned title; and they
+  check that a second import waits for the first, that a file imported before is asked about, that
+  failed imports go to the banner with Retry, and what a drop or a paste adds.
   UI tests open and cancel the Open panel from the toolbar, the File menu and ⌘O; download a video
   with the stand-in YouTube, as on the iPhone; make a folder with ⇧⌘N, import into it, move the item
   out with Move to and back by dragging it, and delete the folder keeping its item; and press the
   keys: Return plays, Space pauses, → skips, ⌘. closes the player, ⌘⌫ asks first, ⌘W closes the
   window and ⌘0 brings it back; and edit an item with ⌘I, undo it with ⌘Z, mark it as watched,
   remove it and bring it back with ⌘Z, and sort the list by title both ways. Others play a song,
-  then a film, and resume the song from the player, the mini player and the Controls menu; and add
-  subtitles to a clip, find them in Get Info and set the sleep timer.
+  then a film, and resume the song from the player, the mini player and the Controls menu; add
+  subtitles to a clip, find them in Get Info and set the sleep timer; and paste three links with ⌘V,
+  which open the download sheet and download one after another.
 - An iPhone and iPad UI test makes a folder, imports into it, moves the item out and back with the
   move sheet and deletes the folder keeping its item; another removes an item and brings it back
   with the banner's Undo, and marks it as watched with a swipe; another adds subtitles from an
@@ -166,9 +171,11 @@ Folders are one flat list, and an item is in one folder or in none.
 - **Deleting a folder** asks first. Its items move to Unfiled, unless you choose to delete them
   too, which removes Trice's copies and their progress; your original files stay where they are.
 - **Imports and downloads** go into the folder on screen, or into Unfiled from All, Unfiled or a
-  smart view. On the Mac the Open panel has "Import into" to choose another folder; on
-  iPhone and iPad a long press on Import offers the folders. The YouTube sheet has "Save to", and
-  a download keeps its folder if Trice is relaunched before it finishes.
+  smart view. On the Mac the Open panel has "Import into" to choose another folder; on iPhone and
+  iPad a long press on Import offers the folders. The YouTube sheet has "Save to", and a download
+  keeps its folder if Trice is relaunched before it finishes. A second import waits for the one
+  running instead of being refused: the bar below the list says how many files wait, and its
+  Cancel stops the import and those waiting.
 - **Order:** a Video folder is sorted by title, numbers in numeric order, so a series is listed
   1, 2, 3; a Music folder in the order its items were added; All, Unfiled, Recently Added and
   Unwatched newest first; Continue Watching and Recently Played by what was played last. Sort By
@@ -179,6 +186,10 @@ Folders are one flat list, and an item is in one folder or in none.
   beginning next time. Mark as Watched or Unwatched is in the item's menu (on the Mac also the Item
   menu) and, on iPhone and iPad, a swipe from the leading edge; either way the video starts from
   the beginning. Watched videos leave Continue Watching and Unwatched. Music is never watched.
+- **Already there.** A file imported before, by its name and size or, renamed in Trice since, its
+  content, is asked about first: Skip it and import the others, Import All (or Import Again) for a
+  second copy, or Show in Library. Only a few small parts of a file are read for that, and a file
+  in iCloud Drive that isn't downloaded is matched by its name and size alone.
 - **Get Info** (⌘I on the Mac, Info on iPhone and iPad) edits the title, the artist or channel and
   the folder, and shows the kind, length, size, the dates the item was added, last played and
   watched, and where a download came from. Rename… (⇧⌘R) opens it too.
@@ -208,6 +219,14 @@ Folders are one flat list, and an item is in one folder or in none.
 - **Music and videos are kept apart.** Songs never resume where they stopped and never appear in
   Continue Watching. An item's kind is its folder's; in no folder, a sound file is music and a video
   file is a video.
+
+For music named the way YouTube names videos, such as "Artist - Song (Official Video) [4K]", Get
+Info suggests the song and the artist ("Song" by "Artist"), and Clean Up fills them in for Save.
+
+**Problems that happen while you watch** never come as an alert over what plays. A file that
+couldn't be imported, the repairs made when the library opened, or progress that couldn't be saved
+show in a banner below the list, with Details and, when trying again can help, Retry. An alert is
+only for something you just did, such as a move that failed.
 
 Search finds titles, and artists or channels, in the list on screen. On iPhone its field is at the
 top of the list, clear of the mini player at the bottom.
@@ -252,7 +271,12 @@ or remove it.
 - **Window:** the sidebar with All, the smart views, Unfiled and the folders; the chosen list in
   the middle, with search at the top of the sidebar, Sort By in the toolbar and the status line
   below; the player on the right. With nothing playing, the selected item shows with Play.
-- **Import:** File > Import… (⌘O), the toolbar button, or drop files on the window or on a folder.
+- **Import:** File > Import… (⌘O), the toolbar button, drop files on the window or on a folder,
+  paste files copied in Finder (⌘V), or open them with Trice from Finder's Open With or by dropping
+  them on its Dock icon (Trice never becomes the app that opens them by default).
+- **Links:** a YouTube link dragged from a browser onto the window or a folder, or pasted with ⌘V
+  outside a text field, opens the download sheet with the link filled in and looked up; several
+  links are queued together.
   Import works as on iPhone: progress and Cancel below the list.
 - **Player:** AVKit's player with its inline controls: play or pause, skips of 15 seconds, the
   position, the speed, Picture in Picture, AirPlay and the volume. Full Screen and Close are in the
@@ -296,6 +320,7 @@ you type in the search field, a folder name, Rename or the YouTube link, Space, 
 | ⌘F | Find in the list on screen | Edit |
 | ⌘O | Import into the folder on screen | File |
 | ⇧⌘D | Download from YouTube into the folder on screen | File |
+| ⌘V | Paste: YouTube links open the download sheet, files copied in Finder are imported | Edit |
 | ⇧⌘N | New folder | File |
 | ⌘I | Get Info: edit the title, artist and folder | Item |
 | ⇧⌘R | Rename the selected item (Get Info, with the title) | Item |
@@ -390,9 +415,30 @@ video is your responsibility. Trice shows this notice before the first download.
 
 Choose **Download from YouTube** in the toolbar (on the Mac also File > Download from YouTube…,
 ⇧⌘D). Accept the notice once, paste a link and choose Find Video, pick a quality and choose
-Download. The download's progress shows below the list with Cancel. A cancelled or failed download
-stays there with Resume and Remove until it finishes or is removed. On iPhone and iPad,
-**Download over cellular** in the same sheet is off at first, so downloads wait for Wi-Fi.
+Download. On the Mac a link dropped on the window or pasted with ⌘V opens the sheet ready; on iPad
+a link dragged from Safari does. On iPhone and iPad, **Download over cellular** in the same sheet is
+off at first, so downloads wait for Wi-Fi.
+
+- **Saved as.** The sheet shows the title and artist the item is saved with, to change before
+  downloading. For music, the sound alone or a Music folder, Trice suggests them cleaned:
+  "Artist - Song (Official Video) [4K]" becomes "Song" by "Artist", and a "Topic" or VEVO channel
+  names the artist. Use YouTube's puts YouTube's own back.
+- **Already there.** A video downloaded before says "Already in ⟨folder⟩" with Show, and Download
+  becomes Download Again; one that is downloading or waits to says so too.
+- **One at a time, the rest wait.** Download stays available while a download runs: the next one
+  waits its turn below the list, with Move Up, Move Down and Remove, and Download Next in its menu.
+  Cancel stops the running one, keeps what it downloaded for Resume, and the next one starts.
+  Resume puts a stopped download next in line. The queue, with the download that was running, goes
+  on after Trice is opened again.
+- **Several links at once.** Links pasted together, or dropped from a browser, are listed in the
+  sheet and queued with one Download, each in the quality chosen last, or the best, or as audio only
+  with a cleaned title; those the library or the downloads have already are left out.
+- **Problems stay in their row.** A download that can't start, such as a video YouTube refuses,
+  says why and waits for Retry while the others go on; one that stops says why next to Resume and
+  Remove. Nothing interrupts what plays.
+- **When one finishes** while Trice's library isn't in front, a notification says so, and opening it
+  shows the item; one that stops says so too. The Dock icon (the app icon on iPhone and iPad) counts
+  the downloads still to do. Trice asks for permission at the first download.
 
 - Trice never signs in to YouTube and sends no cookies. Like a browser, it uses the anonymous
   visitor ID YouTube issues with its first answer, and keeps it in memory for that run only.
@@ -410,9 +456,9 @@ stays there with Resume and Remove until it finishes or is removed. On iPhone an
     re-encoding or a picture.
 - Downloads resume after a failure or a cancel; on iPhone and iPad they continue in the
   background.
-- A finished download enters the library like an import, with its title, YouTube link, channel
-  and thumbnail, which shows as its artwork and in Now Playing, and the loudness YouTube states for
-  its sound, for Even Loudness.
+- A finished download enters the library like an import, with the title and artist chosen in the
+  sheet (the channel, unless changed), its YouTube link, its thumbnail, which shows as its artwork
+  and in Now Playing, and the loudness YouTube states for its sound, for Even Loudness.
 
 The engine is in `Sources/TriceCore/Download`; the [design note](docs/downloader.md) explains it.
 `swift run trice-youtube-check <link>` tries one real video by hand and deletes it afterwards.
@@ -475,6 +521,9 @@ Simulators and the core tests do not cover these. Run them from Xcode on an iPho
     with Resume Music; close the video and tap Resume Music: the song plays on from where it was.
 19. Set the sleep timer to 5 minutes and lock the device with music playing: the sound fades out and
     playback pauses.
+20. On iPad, drag a YouTube link from Safari onto the library: the download sheet opens filled in.
+    Queue several downloads and lock the device: they download one after another, a notification
+    says when each finished, and the app icon counts those still to do.
 
 ## Mac checklist before release
 
@@ -534,6 +583,16 @@ Intel.
     Item: the song ends and the next one is offered, not played.
 22. Type in the search field and press ⌥⌘→: the video skips 10 seconds. Click the video and press ↑
     and ↓: the volume changes. Double-click the video: full screen, and again: back.
+23. Paste a YouTube link with ⌘V in the list, and drag one from Safari onto a folder: the download
+    sheet opens filled in, into that folder. Paste three links at once: they download one after
+    another; reorder the waiting ones and cancel the running one, then quit and reopen Trice: the
+    queue goes on. Download a video twice: the sheet says "Already in ⟨folder⟩" with Show.
+24. Open a video with Trice from Finder's Open With, and drop a song on the Dock icon: each is
+    imported into the list on screen. Import a file a second time: Trice asks first. Import a text
+    file while a film plays: the banner below the list says so, and nothing interrupts the film.
+25. Allow notifications at the first download, then switch to another app: when the download
+    finishes a notification says so, and opening it shows the item; the Dock icon counts the
+    downloads still to do.
 
 This milestone covers the local-video workflow selected for #1. Transfer and sync need separate
 design and device validation.

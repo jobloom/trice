@@ -15,6 +15,8 @@ struct ImportStatus: Equatable {
     var fraction: Double
     /// The folder the files go into, or nil for Unfiled.
     var folderName: String? = nil
+    /// Files of later imports, waiting for this one to finish.
+    var waiting = 0
 }
 
 /// What a finished video offers: its queue's next item, counting down until it plays on its own, or
@@ -100,13 +102,21 @@ final class LibraryModel: ObservableObject {
     /// folder is dismissed.
     @Published private(set) var sortingHintFolder: UUID?
     @Published var isLoading = true
-    @Published private(set) var importing: ImportStatus?
+    @Published var importing: ImportStatus?
+    /// A problem with what the person just did, shown in an alert.
     @Published var problem: String?
+    /// A problem with work that went on in the background, such as an import or saving progress:
+    /// a banner below the list says it, never an alert over what plays (LibraryIntake.swift).
+    @Published var backgroundProblem: BackgroundProblem?
+    /// Files about to be imported that are in the library already, for the person to decide on.
+    @Published var duplicateImport: DuplicateImport?
+    /// An item to show in its list, asked for from outside it, such as a download's notification.
+    @Published var revealRequest: UUID?
     @Published var isAvailable = false
     /// The library was saved by a newer version of Trice: watch only, nothing is written.
     @Published private(set) var isReadOnly = false
     /// YouTube downloads, available once the library is open and can be written.
-    @Published private(set) var downloads: DownloadsModel?
+    @Published var downloads: DownloadsModel?
     /// While something plays, the lists place each item playback changed as it was when playback
     /// started, so rows neither reorder nor come and go under the pointer: the item playing doesn't
     /// jump to the top of Last Played, join Continue Watching or leave Unwatched until it stops.
@@ -144,7 +154,9 @@ final class LibraryModel: ObservableObject {
     private var nowPlayingCenter: NowPlaying?
     /// Items whose frame Now Playing is waiting for, so each is asked for once.
     private var framesAsked: Set<UUID> = []
-    private var importTask: Task<Void, Never>?
+    /// Imports one request after another; a second import waits in `importQueue` (LibraryIntake.swift).
+    var importTask: Task<Void, Never>?
+    var importQueue: [ImportRequest] = []
     /// The newest position save. Each save waits for the one before it.
     private var lastSave: Task<Void, Never>?
     private let suppliedDirectory: URL?
@@ -232,7 +244,9 @@ final class LibraryModel: ObservableObject {
             await refresh(checkingFiles: true)
             isAvailable = true
             let recovered = await adoptUnlistedMedia(of: library)
-            if let summary = Self.summary(of: library.health, recovered: recovered) { problem = summary }
+            if let summary = Self.summary(of: library.health, recovered: recovered) {
+                backgroundProblem = BackgroundProblem(message: summary)
+            }
             await openDownloads(for: library)
             #if DEBUG
             // The README screenshots start from a few generated videos (SampleVideos.swift).
@@ -247,16 +261,20 @@ final class LibraryModel: ObservableObject {
     private func openDownloads(for library: VideoLibrary) async {
         guard downloads == nil, !library.health.isReadOnly, !Self.isHostingUnitTests else { return }
         do {
-            let downloads = try await DownloadsModel.make(
-                library: library,
-                folderName: { [weak self] id in self?.folder(id)?.name },
-                finished: { [weak self] _ in await self?.refresh(checkingFiles: true) },
-                report: { [weak self] message in self?.problem = message })
+            let downloads = try await DownloadsModel.make(library: library, using: downloadsLibrary,
+                                                          finished: { [weak self] _ in await self?.refresh(checkingFiles: true) })
             self.downloads = downloads
-            await downloads.refreshInterrupted()
+            await downloads.start()
         } catch {
-            problem = "YouTube downloads are unavailable. \(error.localizedDescription)"
+            backgroundProblem = BackgroundProblem(message: "YouTube downloads are unavailable. \(error.localizedDescription)")
         }
+    }
+
+    /// What the downloads need of the library: its folders, and what was downloaded before.
+    var downloadsLibrary: DownloadsLibrary {
+        DownloadsLibrary(folderName: { [weak self] id in self?.folder(id)?.name },
+                         folderKind: { [weak self] id in self?.folder(id)?.kind },
+                         downloads: { [weak self] videoID in LibraryDuplicates.downloads(of: videoID, in: self?.videos ?? []) })
     }
 
     /// iOS wakes or launches Trice when transfers it handed to the system have finished. The
@@ -951,27 +969,18 @@ final class LibraryModel: ObservableObject {
         return support.appendingPathComponent("Trice", isDirectory: true)
     }
 
-    /// Starts importing in the background of the app, into a folder or with nil into Unfiled;
-    /// `cancelImport()` stops it. With `target`, the first file becomes that video's new copy and
-    /// keeps its name, progress and folder. Subtitle files among `urls` go with the video they are
-    /// named for, or the one video imported with them, else with `subtitlesFor`.
-    func startImport(_ urls: [URL], into folderID: UUID? = nil, replacing target: Video? = nil,
-                     subtitlesFor fallback: UUID? = nil) {
-        guard importTask == nil, !urls.isEmpty else { return }
-        importTask = Task { [weak self] in
-            await self?.importFiles(target == nil ? urls : Array(urls.prefix(1)), into: folderID, replacing: target,
-                                    subtitlesFor: fallback)
-            self?.importTask = nil
-        }
-    }
-
-    func cancelImport() { importTask?.cancel() }
-
-    func importFiles(_ urls: [URL], into folderID: UUID? = nil, replacing target: Video? = nil,
-                     subtitlesFor fallback: UUID? = nil) async {
-        guard let library, importing == nil else { return }
-        let subtitleFiles = target == nil ? urls.filter(SubtitleFile.isSubtitle) : []
-        let urls = urls.filter { !SubtitleFile.isSubtitle($0) }
+    /// Imports one request of the import queue (LibraryIntake.swift), into a folder or with nil into
+    /// Unfiled. With a target, the first file becomes that video's new copy and keeps its name,
+    /// progress and folder. Subtitle files among the files go with the video they are named for, or
+    /// the one video imported with them, else with the request's `subtitlesFor`. Files that fail are
+    /// listed in the problem banner, with Retry for those that might import another time.
+    func runImport(_ request: ImportRequest) async {
+        guard let library else { return }
+        let target = request.target
+        let folderID = request.folderID
+        let files = target == nil ? request.urls : Array(request.urls.prefix(1))
+        let subtitleFiles = target == nil ? files.filter(SubtitleFile.isSubtitle) : []
+        let urls = files.filter { !SubtitleFile.isSubtitle($0) }
         var importedFrom: [(file: URL, video: Video)] = []
         let folderName = target == nil ? folder(folderID)?.name : nil
         // iOS gives a backgrounded import a little more time; if that runs out the import is
@@ -979,14 +988,14 @@ final class LibraryModel: ObservableObject {
         // keeps App Nap from slowing the copy down.
         let activity = BackgroundActivity(name: "Import videos") { [weak self] in self?.cancelImport() }
         defer { activity.end() }
-        var failures: [String] = []
+        var failures: [ImportFailure] = []
         var imported = 0
         var cancelled = false
         for (offset, url) in urls.enumerated() {
             if Task.isCancelled { cancelled = true; break }
             let index = offset + 1
             importing = ImportStatus(name: url.lastPathComponent, index: index, count: urls.count, fraction: 0,
-                                     folderName: folderName)
+                                     folderName: folderName, waiting: waitingImportFiles)
             let access = url.startAccessingSecurityScopedResource()
             defer { if access { url.stopAccessingSecurityScopedResource() } }
             do {
@@ -1013,15 +1022,18 @@ final class LibraryModel: ObservableObject {
                 cancelled = true
                 break
             } catch {
-                failures.append("\(url.lastPathComponent): \(error.localizedDescription)")
+                failures.append(ImportFailure(file: url, error: error))
             }
         }
         importing = nil
         if !urls.isEmpty { announce(imported: imported, of: urls.count, cancelled: cancelled) }
+        var subtitleProblems: [String] = []
         if !subtitleFiles.isEmpty, !cancelled {
-            failures += await addSubtitles(subtitleFiles, importedWith: importedFrom, fallback: fallback)
+            subtitleProblems = await addSubtitles(subtitleFiles, importedWith: importedFrom, fallback: request.subtitlesFor)
         }
-        if !failures.isEmpty { problem = failures.joined(separator: "\n\n") }
+        if !failures.isEmpty || !subtitleProblems.isEmpty {
+            reportImportFailures(failures, of: urls.count, request: request, subtitleProblems: subtitleProblems)
+        }
     }
 
     /// Adds subtitle files that came with an import to the video each is named for ("Film.en.srt"
@@ -1176,7 +1188,7 @@ final class LibraryModel: ObservableObject {
             }
         }
         catch LibraryError.missingVideo { /* The user may have just removed the playing item. */ }
-        catch { problem = "Playback progress could not be saved. \(error.localizedDescription)" }
+        catch { reportProgressNotSaved(error) }
     }
 
     /// Writes the progress kept in memory once the saves asked for so far are done.
@@ -1192,7 +1204,7 @@ final class LibraryModel: ObservableObject {
         progressWrite?.cancel()
         progressWrite = nil
         do { try await library?.saveProgress() }
-        catch { problem = "Playback progress could not be saved. \(error.localizedDescription)" }
+        catch { reportProgressNotSaved(error) }
     }
 
     /// Puts the item as a save left it in its place in `videos`. While the lists are held, they
@@ -1306,8 +1318,12 @@ final class LibraryModel: ObservableObject {
         let asset = AVURLAsset(url: url)
         do {
             guard try await asset.load(.isPlayable) else { throw LibraryError.invalidVideo }
-            if try await asset.loadTracks(withMediaType: .video).isEmpty,
-               try await asset.loadTracks(withMediaType: .audio).isEmpty { throw LibraryError.invalidVideo }
+            // AVFoundation's own `load(.tracks)`, not the imported `loadTracks(withMediaType:)`, whose
+            // continuation crashed the Mac test host on macOS 15 (see Loudness.measureHere).
+            let tracks = try await asset.load(.tracks)
+            guard tracks.contains(where: { $0.mediaType == .video || $0.mediaType == .audio }) else {
+                throw LibraryError.invalidVideo
+            }
             let seconds = try await asset.load(.duration).seconds
             guard seconds.isFinite, seconds > 0 else { throw LibraryError.invalidVideo }
             return seconds

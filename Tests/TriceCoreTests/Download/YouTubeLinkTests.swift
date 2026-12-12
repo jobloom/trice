@@ -34,4 +34,38 @@ import Testing
     func rejectsEverythingElse(_ text: String) {
         #expect(YouTubeLink(text) == nil)
     }
+
+    /// Several links pasted or dropped at once (#9, P1-7), in their order and each video once.
+    @Test func findsEveryLinkInText() {
+        let text = """
+        Watch these: https://youtu.be/SkVqJ1SGeL0?si=abc, <https://www.youtube.com/watch?v=Fx7_q2Lr9aZ>
+        and "music.youtube.com/watch?v=dQw4w9WgXcQ" (again https://www.youtube.com/watch?v=SkVqJ1SGeL0).
+        Not https://vimeo.com/76979871 or https://www.youtube.com/playlist?list=PL0000000000.
+        """
+        #expect(YouTubeLink.all(in: text).map(\.videoID) == ["SkVqJ1SGeL0", "Fx7_q2Lr9aZ", "dQw4w9WgXcQ"])
+        #expect(YouTubeLink.all(in: "https://youtu.be/SkVqJ1SGeL0\nhttps://youtu.be/Fx7_q2Lr9aZ\n").count == 2)
+    }
+
+    @Test func aBareVideoIDCountsOnlyAlone() {
+        #expect(YouTubeLink.all(in: "  SkVqJ1SGeL0 ").map(\.videoID) == ["SkVqJ1SGeL0"])
+        // "Interesting" has eleven letters, as a video ID does; in a sentence it is a word.
+        #expect(YouTubeLink.all(in: "Interesting video at https://youtu.be/SkVqJ1SGeL0").map(\.videoID) == ["SkVqJ1SGeL0"])
+        #expect(YouTubeLink.all(in: "Interesting things").isEmpty)
+        #expect(YouTubeLink.all(in: "").isEmpty)
+    }
+
+    /// A drop or a paste: links to download, files to import, and what Trice can't add.
+    @Test func sortsWhatADropOrAPasteBrings() throws {
+        let link = try #require(URL(string: "https://www.youtube.com/watch?v=SkVqJ1SGeL0"))
+        let file = URL(fileURLWithPath: "/tmp/Holiday.mp4")
+        let other = try #require(URL(string: "https://vimeo.com/76979871"))
+        // A browser's drag brings the address and its text: the video counts once.
+        let dropped = Intake(urls: [link, file, other], texts: [link.absoluteString, "youtu.be/Fx7_q2Lr9aZ", "hello"])
+        #expect(dropped.links.map(\.videoID) == ["SkVqJ1SGeL0", "Fx7_q2Lr9aZ"])
+        #expect(dropped.files == [file])
+        #expect(dropped.unusable == 2)
+        #expect(!dropped.isEmpty)
+        #expect(Intake(urls: [other], texts: ["no link here"]).isEmpty)
+        #expect(YouTubeLink("SkVqJ1SGeL0")?.shortText == "youtu.be/SkVqJ1SGeL0")
+    }
 }

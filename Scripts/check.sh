@@ -4,7 +4,7 @@
 #   - MacPackage builds the files Xcode builds for the Mac app and its tests, and the Mac app's files
 #     use no SwiftUI macro the Command Line Tools can't expand (check_sources.py);
 #   - the local build uses the macOS SDK of CI's Xcode (sdk_major in common.sh);
-#   - the entitlements and the privacy manifest are valid.
+#   - the entitlements, the Mac app's document types and the privacy manifest are valid.
 set -euo pipefail
 . "$(dirname "$0")/common.sh"
 
@@ -17,5 +17,5 @@ ci_xcode="$(sed -n 's|.*DEVELOPER_DIR: /Applications/Xcode_\([0-9]*\)[.0-9]*\.ap
 [[ "$ci_xcode" == "$sdk_major" ]] \
     || fail "CI builds with Xcode $ci_xcode, but Scripts/common.sh builds with the macOS $sdk_major SDK."
 
-plutil -lint -s "$root/Mac/Trice.entitlements" "$root/App/PrivacyInfo.xcprivacy"
+plutil -lint -s "$root/Mac/Trice.entitlements" "$root/Mac/Info.plist" "$root/App/PrivacyInfo.xcprivacy"
 echo "All checks passed."
