@@ -59,6 +59,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>LSMinimumSystemVersion</key><string>14.0</string>
 </dict></plist>
 PLIST
+# The files Trice opens from Finder's Open With and its Dock icon, as Xcode adds them (Mac/Info.plist).
+/usr/libexec/PlistBuddy -c "Merge $root/Mac/Info.plist" "$app/Contents/Info.plist" >/dev/null
 printf 'APPL????' > "$app/Contents/PkgInfo"
 
 # Signed ad hoc, to run on this Mac, with the hardened runtime and the sandbox entitlements. No

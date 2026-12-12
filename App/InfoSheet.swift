@@ -3,7 +3,8 @@ import TriceCore
 
 /// Get Info (⌘I on the Mac, Info on iPhone and iPad): edits an item's title, its artist or channel
 /// and its folder, and takes off subtitles of its own, in one change that Undo takes back, and
-/// shows what Trice knows of it.
+/// shows what Trice knows of it. For music named the way YouTube names videos, Clean Up fills in the
+/// song and the artist (#9, P2-6), for the person to save.
 struct InfoSheet: View {
     let video: Video
     @ObservedObject var model: LibraryModel
@@ -85,6 +86,18 @@ struct InfoSheet: View {
             .accessibilityIdentifier("info-title")
         TextField("Artist", text: $artist, prompt: Text("Artist or channel"))
             .accessibilityIdentifier("info-artist")
+        if let suggestion {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Suggested: “\(suggestion.title)”" + (suggestion.artist.map { " by \($0)" } ?? ""))
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                Spacer(minLength: 8)
+                Button("Clean Up") {
+                    title = suggestion.title
+                    artist = suggestion.artist ?? ""
+                }
+                .accessibilityIdentifier("clean-up-title")
+            }
+        }
         FolderPicker(title: "Folder", folders: model.folders, selection: $folderID)
     }
 
@@ -112,6 +125,15 @@ struct InfoSheet: View {
         if subtitles.isEmpty {
             Text("All of them are removed when you save.").font(.callout).foregroundStyle(.secondary)
         }
+    }
+
+    /// For music, the song and artist cleaned from a title such as "Artist - Song (Official
+    /// Video)", when they differ from what the fields hold.
+    private var suggestion: MusicTitle? {
+        let kind = model.folder(folderID)?.kind ?? (video.isAudio ? .music : .video)
+        guard kind == .music else { return nil }
+        let cleaned = MusicTitle(cleaning: title, channel: artist.isEmpty ? nil : artist)
+        return cleaned.differs(fromTitle: title, artist: artist.isEmpty ? nil : artist) ? cleaned : nil
     }
 
     @ViewBuilder private var details: some View {

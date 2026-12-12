@@ -56,6 +56,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !isOpen, let (menu, index) = Self.showLibraryItem(in: NSApp.mainMenu) { menu.performActionForItem(at: index) }
     }
 
+    /// Files opened with Trice from Finder (Open With) or dropped on its Dock icon are imported into
+    /// the list on screen, as a drop on the window is, once the library is open.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        let files = urls.filter(\.isFileURL)
+        guard !files.isEmpty, !LibraryModel.isHostingUnitTests else { return }
+        NSApp.activate()
+        let library = library
+        let folderID = window.scope?.folderID
+        Task {
+            await library.load()
+            guard library.isAvailable, !library.isReadOnly else { return }
+            library.startImport(files, into: folderID)
+        }
+    }
+
     /// Window > Trice, the menu item that brings the library window back.
     private static func showLibraryItem(in menu: NSMenu?) -> (NSMenu, Int)? {
         guard let menu else { return nil }

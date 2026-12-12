@@ -25,8 +25,8 @@ let package = Package(
                 // The iPhone and iPad app's own files.
                 "App/TriceApp.swift", "App/LibraryView.swift", "App/PlayerScreen.swift", "App/Info.plist",
                 // Scripts/package-app.sh puts these in the app: the icon from the asset catalog, which
-                // only Xcode compiles, the privacy manifest and the entitlements.
-                "App/Assets.xcassets", "App/PrivacyInfo.xcprivacy", "Mac/Trice.entitlements",
+                // only Xcode compiles, the privacy manifest, the entitlements and the document types.
+                "App/Assets.xcassets", "App/PrivacyInfo.xcprivacy", "Mac/Trice.entitlements", "Mac/Info.plist",
             ],
             sources: [
                 "Mac/TriceMacApp.swift", "Mac/MacLibraryView.swift", "Mac/MacPlayerView.swift",
