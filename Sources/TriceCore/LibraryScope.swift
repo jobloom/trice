@@ -1,14 +1,26 @@
 import Foundation
 
-/// What the library's list shows: every item, the items in progress, the items in no folder, or
-/// one folder. The sidebar lists them in that order.
+/// What the library's list shows: every item, a smart view, the items in no folder, or one folder.
+/// The sidebar lists them in the order of `lists`, then the folders.
 public enum LibraryScope: Hashable, Sendable {
     case all
-    /// Videos started but not finished. Music never shows here: it keeps no position.
+    /// Videos started and not watched to the end. Music never shows here: it keeps no position.
     case continueWatching
+    /// Items added in the last 30 days.
+    case recentlyAdded
+    /// Items played in the last 30 days, music and video.
+    case recentlyPlayed
+    /// Videos not watched yet, started or not. Music never shows here: it is never watched.
+    case unwatched
     /// Items in no folder.
     case unfiled
     case folder(UUID)
+
+    /// The lists above the folders in the sidebar, in its order.
+    public static let lists: [LibraryScope] = [.all, .continueWatching, .recentlyAdded, .recentlyPlayed, .unwatched, .unfiled]
+
+    /// How far back Recently Added and Recently Played look.
+    public static let recentDays = 30
 
     /// The folder this scope shows, if it is one.
     public var folderID: UUID? {
@@ -16,33 +28,45 @@ public enum LibraryScope: Hashable, Sendable {
         return nil
     }
 
+    /// Whether the list is chosen by what items are or what happened to them, rather than by where
+    /// they are filed: Continue Watching, Recently Added, Recently Played and Unwatched.
+    public var isSmart: Bool {
+        switch self {
+        case .continueWatching, .recentlyAdded, .recentlyPlayed, .unwatched: true
+        case .all, .unfiled, .folder: false
+        }
+    }
+
     /// Whether `video` belongs in this scope. `folders` are the library's folders, for the kind of
-    /// the folder an item is in.
-    public func contains(_ video: Video, folders: [Folder]) -> Bool {
+    /// the folder an item is in; `now` is when Recently Added and Recently Played look back from.
+    public func contains(_ video: Video, folders: [Folder], now: Date = Date()) -> Bool {
         switch self {
         case .all: true
         case .continueWatching:
-            video.position > 0 && video.playbackKind(among: folders) == .video
+            video.position > 0 && !video.isWatched && video.playbackKind(among: folders) == .video
+        case .recentlyAdded: video.importedAt > Self.recentStart(before: now)
+        case .recentlyPlayed: video.lastPlayedAt.map { $0 > Self.recentStart(before: now) } ?? false
+        case .unwatched: !video.isWatched && video.playbackKind(among: folders) == .video
         case .unfiled: video.folderID == nil
         case let .folder(id): video.folderID == id
         }
     }
 
-    /// The items of this scope that match `search`, in `order`.
-    public func items(_ videos: [Video], folders: [Folder], search: String = "", order: ItemOrder) -> [Video] {
+    /// The items of this scope that match `search`, in `order`. The search finds titles and
+    /// artists or channels.
+    public func items(_ videos: [Video], folders: [Folder], search: String = "", order: ItemOrder,
+                      now: Date = Date()) -> [Video] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        return order.sorted(videos.filter {
-            contains($0, folders: folders) && (query.isEmpty || $0.title.localizedStandardContains(query))
-        })
+        return order.sorted(videos.filter { contains($0, folders: folders, now: now) && $0.matches(query) })
     }
 
     /// How a list is sorted until its order is changed. A Video folder goes by title, so a series
-    /// plays 1, 2, 3; a Music folder keeps the order its items were added; Continue Watching starts
-    /// with what was played last; All and Unfiled show the newest first.
+    /// plays 1, 2, 3; a Music folder keeps the order its items were added; Continue Watching and
+    /// Recently Played start with what was played last; the other lists show the newest first.
     public func defaultOrder(among folders: [Folder]) -> ItemOrder {
         switch self {
-        case .all, .unfiled: .newestFirst
-        case .continueWatching: .lastPlayed
+        case .all, .unfiled, .recentlyAdded, .unwatched: .newestFirst
+        case .continueWatching, .recentlyPlayed: .lastPlayed
         case let .folder(id): folders.first { $0.id == id }?.kind == .music ? .oldestFirst : .title
         }
     }
@@ -52,6 +76,9 @@ public enum LibraryScope: Hashable, Sendable {
         switch self {
         case .all: "all"
         case .continueWatching: "continue"
+        case .recentlyAdded: "recentlyAdded"
+        case .recentlyPlayed: "recentlyPlayed"
+        case .unwatched: "unwatched"
         case .unfiled: "unfiled"
         case let .folder(id): "folder:" + id.uuidString.lowercased()
         }
@@ -61,42 +88,115 @@ public enum LibraryScope: Hashable, Sendable {
         switch key {
         case "all": self = .all
         case "continue": self = .continueWatching
+        case "recentlyAdded": self = .recentlyAdded
+        case "recentlyPlayed": self = .recentlyPlayed
+        case "unwatched": self = .unwatched
         case "unfiled": self = .unfiled
         default:
             guard key.hasPrefix("folder:"), let id = UUID(uuidString: String(key.dropFirst(7))) else { return nil }
             self = .folder(id)
         }
     }
+
+    static func recentStart(before now: Date) -> Date {
+        now.addingTimeInterval(-Double(recentDays) * 24 * 60 * 60)
+    }
 }
 
-/// How a list is sorted. Ties keep a fixed order, so a list never shuffles between refreshes.
-public enum ItemOrder: String, CaseIterable, Sendable {
-    /// A to Z, with numbers in numeric order ("Part 2" before "Part 10"), as Finder sorts names.
-    case title
+extension Video {
+    /// Whether a search for `query` finds the item: in its title, or its artist or channel. An empty
+    /// query finds everything.
+    public func matches(_ query: String) -> Bool {
+        query.isEmpty || title.localizedStandardContains(query) || channel?.localizedStandardContains(query) == true
+    }
+}
+
+/// How a list is sorted: by title, date added, length or last played, ascending or descending.
+/// Ties keep a fixed order, newest first, so a list never shuffles between refreshes.
+public struct ItemOrder: Hashable, Sendable, CaseIterable {
+    public enum Key: String, CaseIterable, Sendable {
+        /// A to Z, with numbers in numeric order ("Part 2" before "Part 10"), as Finder sorts names.
+        case title
+        /// When the item was added.
+        case dateAdded
+        /// How long the item plays.
+        case length
+        /// When the item was last played; an item never played counts as played before all others.
+        case lastPlayed
+
+        /// The direction a list takes when sorted by this key: titles A to Z and lengths shortest
+        /// first, dates the newest first.
+        public var ascendingFirst: Bool { self == .title || self == .length }
+    }
+
+    public var key: Key
+    public var ascending: Bool
+
+    public init(_ key: Key, ascending: Bool) {
+        self.key = key
+        self.ascending = ascending
+    }
+
+    /// A list sorted by `key` in that key's own first direction.
+    public init(_ key: Key) { self.init(key, ascending: key.ascendingFirst) }
+
+    /// Title, A to Z.
+    public static let title = ItemOrder(.title, ascending: true)
     /// The order the items were added, oldest first.
-    case oldestFirst
+    public static let oldestFirst = ItemOrder(.dateAdded, ascending: true)
     /// The newest first.
-    case newestFirst
+    public static let newestFirst = ItemOrder(.dateAdded, ascending: false)
     /// Most recently played first; items never played follow, newest first.
-    case lastPlayed
+    public static let lastPlayed = ItemOrder(.lastPlayed, ascending: false)
+
+    public static let allCases: [ItemOrder] = Key.allCases.flatMap { [ItemOrder($0, ascending: true), ItemOrder($0, ascending: false)] }
 
     public func sorted(_ videos: [Video]) -> [Video] {
         videos.sorted { lhs, rhs in
-            switch self {
-            case .title:
-                let order = lhs.title.localizedStandardCompare(rhs.title)
-                if order != .orderedSame { return order == .orderedAscending }
-            case .oldestFirst:
-                if lhs.importedAt != rhs.importedAt { return lhs.importedAt < rhs.importedAt }
-            case .newestFirst:
-                break
-            case .lastPlayed:
-                if lhs.lastPlayedAt != rhs.lastPlayedAt {
-                    return (lhs.lastPlayedAt ?? .distantPast) > (rhs.lastPlayedAt ?? .distantPast)
-                }
-            }
+            let order = compare(lhs, rhs)
+            if order != .orderedSame { return order == (ascending ? .orderedAscending : .orderedDescending) }
             if lhs.importedAt != rhs.importedAt { return lhs.importedAt > rhs.importedAt }
             return lhs.id.uuidString < rhs.id.uuidString
+        }
+    }
+
+    private func compare(_ lhs: Video, _ rhs: Video) -> ComparisonResult {
+        switch key {
+        case .title: lhs.title.localizedStandardCompare(rhs.title)
+        case .dateAdded: Self.compare(lhs.importedAt, rhs.importedAt)
+        case .length: Self.compare(lhs.duration, rhs.duration)
+        case .lastPlayed: Self.compare(lhs.lastPlayedAt ?? .distantPast, rhs.lastPlayedAt ?? .distantPast)
+        }
+    }
+
+    private static func compare<Value: Comparable>(_ lhs: Value, _ rhs: Value) -> ComparisonResult {
+        lhs < rhs ? .orderedAscending : lhs > rhs ? .orderedDescending : .orderedSame
+    }
+
+    /// The text kept in `UserDefaults`. The four orders earlier versions offered keep their names,
+    /// so a choice made then still reads, and they still read a default chosen now.
+    public var rawValue: String {
+        switch (key, ascending) {
+        case (.title, true): "title"
+        case (.dateAdded, true): "oldestFirst"
+        case (.dateAdded, false): "newestFirst"
+        case (.lastPlayed, false): "lastPlayed"
+        default: key.rawValue + (ascending ? "-ascending" : "-descending")
+        }
+    }
+
+    public init?(rawValue: String) {
+        switch rawValue {
+        case "title": self = .title
+        case "oldestFirst": self = .oldestFirst
+        case "newestFirst": self = .newestFirst
+        case "lastPlayed": self = .lastPlayed
+        default:
+            let parts = rawValue.split(separator: "-", maxSplits: 1).map(String.init)
+            guard parts.count == 2, let key = Key(rawValue: parts[0]), ["ascending", "descending"].contains(parts[1]) else {
+                return nil
+            }
+            self.init(key, ascending: parts[1] == "ascending")
         }
     }
 
@@ -111,4 +211,40 @@ public enum ItemOrder: String, CaseIterable, Sendable {
     }
 
     static func defaultsKey(_ scope: LibraryScope) -> String { "listOrder." + scope.key }
+}
+
+/// What a list holds, for its status line and the sidebar: how many items, how much space their
+/// copies take on this device, and the videos among them watched and not.
+public struct ListSummary: Equatable, Sendable {
+    public var count = 0
+    /// The size of the copies on this device; items whose copy is missing take none.
+    public var bytes: Int64 = 0
+    /// The watched videos, which Remove Watched Videos removes.
+    public var watched: Set<UUID> = []
+    /// The space removing the watched videos frees.
+    public var watchedBytes: Int64 = 0
+    /// Videos not watched yet; music doesn't count.
+    public var unwatched = 0
+
+    public init() {}
+}
+
+extension LibraryScope {
+    /// The summary of this scope's items: `missing` are those whose copy is not on this device.
+    public func summary(_ videos: [Video], folders: [Folder], missing: Set<UUID> = [], now: Date = Date()) -> ListSummary {
+        var summary = ListSummary()
+        for video in videos where contains(video, folders: folders, now: now) {
+            let size = missing.contains(video.id) ? 0 : video.byteCount
+            summary.count += 1
+            summary.bytes += size
+            guard video.playbackKind(among: folders) == .video else { continue }
+            if video.isWatched {
+                summary.watched.insert(video.id)
+                summary.watchedBytes += size
+            } else {
+                summary.unwatched += 1
+            }
+        }
+        return summary
+    }
 }

@@ -2,9 +2,10 @@ import SwiftUI
 import TriceCore
 import UniformTypeIdentifiers
 
-/// The iPhone and iPad library: All, Continue Watching, Unfiled and the folders, then the chosen
+/// The iPhone and iPad library: All, the smart views, Unfiled and the folders, then the chosen
 /// list, then the player. A tap plays an item; Select picks several to move or remove. An iPhone
-/// opens on All, with the folders one step back.
+/// opens on All, with the folders one step back. A change shows a banner with Undo for a few
+/// seconds.
 struct LibraryView: View {
     @ObservedObject var model: LibraryModel
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -20,8 +21,10 @@ struct LibraryView: View {
     @State private var relinking: Video?
     /// The folder the file picker's files go into.
     @State private var importDestination: UUID?
-    @State private var renaming: Video?
+    /// The item Info shows.
+    @State private var info: Video?
     @State private var removing: ItemSet?
+    @State private var removingWatched: WatchedRemoval?
     @State private var moving: ItemSet?
     /// Items Move to's New Folder… makes a folder for, once the move sheet has closed.
     @State private var newFolderItems: Set<UUID>?
@@ -66,11 +69,19 @@ struct LibraryView: View {
             detail
         }
         // On an iPhone, what plays stays at the bottom of the lists: music plays on, a video waits.
+        // A change's Undo banner shows above it.
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if sizeClass == .compact, compactColumn != .detail, let video = nowPlayingVideo,
-               model.playback.videoID == video.id {
-                MiniPlayerBar(model: model, playback: model.playback, video: video) { compactColumn = .detail }
+            VStack(spacing: 0) {
+                if let change = model.undoBanner {
+                    UndoBanner(message: change.message) { model.undoFromBanner() }
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+                if sizeClass == .compact, compactColumn != .detail, let video = nowPlayingVideo,
+                   model.playback.videoID == video.id {
+                    MiniPlayerBar(model: model, playback: model.playback, video: video) { compactColumn = .detail }
+                }
             }
+            .animation(.default, value: model.undoBanner?.message)
         }
     }
 
@@ -86,7 +97,7 @@ struct LibraryView: View {
                     if (error as NSError).code != NSUserCancelledError { model.problem = error.localizedDescription }
                 }
             }
-            .sheet(item: $renaming) { video in RenameVideo(video: video, model: model) }
+            .sheet(item: $info) { video in InfoSheet(video: video, model: model) }
             .sheet(item: $folderDraft) { draft in
                 FolderEditor(draft: draft, model: model) { folder in
                     // A folder made with New Folder opens; one made to move items into stays put.
@@ -120,8 +131,19 @@ struct LibraryView: View {
                 Button("Cancel", role: .cancel) {}
             } message: { request in
                 Text(request.ids.count == 1
-                     ? "This removes Trice’s copy and its playback progress. Your original file stays in Files."
-                     : "This removes Trice’s copies and their playback progress. Your original files stay in Files.")
+                     ? "This removes Trice’s copy and its playback progress. Your original file stays in Files. \(Self.undoHint)"
+                     : "This removes Trice’s copies and their playback progress. Your original files stay in Files. \(Self.undoHint)")
+            }
+            .confirmationDialog(removingWatched?.title ?? "",
+                                isPresented: Binding(get: { removingWatched != nil }, set: { if !$0 { removingWatched = nil } }),
+                                titleVisibility: .visible, presenting: removingWatched) { removal in
+                Button(removal.button, role: .destructive) {
+                    selection.subtract(removal.summary.watched)
+                    Task { await model.removeWatched(in: removal.scope) }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { removal in
+                Text(removal.message(undo: Self.undoHint))
             }
             .confirmationDialog(deletingFolder.map { "Delete the folder “\($0.name)”?" } ?? "",
                                 isPresented: Binding(get: { deletingFolder != nil }, set: { if !$0 { deletingFolder = nil } }),
@@ -150,9 +172,7 @@ struct LibraryView: View {
     private var sidebar: some View {
         List(selection: $scope) {
             Section {
-                scopeRow(.all)
-                scopeRow(.continueWatching)
-                scopeRow(.unfiled)
+                ForEach(LibraryScope.lists, id: \.self) { list in scopeRow(list) }
             }
             Section("Folders") {
                 ForEach(model.folders) { folder in
@@ -188,7 +208,8 @@ struct LibraryView: View {
     }
 
     private func scopeRow(_ scope: LibraryScope) -> some View {
-        ScopeLabel(title: model.title(of: scope), systemImage: model.systemImage(of: scope), count: model.count(in: scope))
+        ScopeLabel(title: model.title(of: scope), systemImage: model.systemImage(of: scope), count: model.count(in: scope),
+                   unwatched: model.unwatchedBadge(of: scope))
             .accessibilityIdentifier(model.identifier(of: scope))
             .tag(scope)
     }
@@ -225,21 +246,10 @@ struct LibraryView: View {
                     .frame(maxHeight: .infinity)
             } else {
                 List(selection: $selection) {
-                    ForEach(items) { video in
-                        VideoRow(video: video, url: model.localURL(for: video), artwork: model.artworkURL(for: video),
-                                 isMissing: model.missing.contains(video.id), isPlaying: model.nowPlaying == video.id,
-                                 folderName: folderName(of: video))
-                            .swipeActions {
-                                if canChange {
-                                    // Not .destructive: that role animates the row away before Remove is confirmed.
-                                    Button("Remove", systemImage: "trash") { removing = ItemSet([video.id]) }.tint(.red)
-                                    Button("Move", systemImage: "folder") { moving = ItemSet([video.id]) }.tint(.indigo)
-                                }
-                            }
-                            .accessibilityIdentifier("item-" + video.title)
-                            .accessibilityHint(model.missing.contains(video.id)
-                                               ? "Not on this device. Open it to re-import or remove it."
-                                               : "Plays the video. More actions include move, rename and remove.")
+                    Section {
+                        ForEach(items) { video in row(video) }
+                    } footer: {
+                        ListStatus(summary: model.summary(of: currentScope), removeWatched: nil)
                     }
                 }
                 .listStyle(.plain)
@@ -268,6 +278,12 @@ struct LibraryView: View {
             }
             ToolbarItemGroup(placement: .secondaryAction) {
                 SortMenu(model: model, scope: currentScope)
+                if canChange, !model.summary(of: currentScope).watched.isEmpty {
+                    Button("Remove Watched Videos…", systemImage: "eye.slash") {
+                        removingWatched = WatchedRemoval(scope: currentScope, summary: model.summary(of: currentScope))
+                    }
+                    .accessibilityIdentifier("remove-watched")
+                }
                 if !visible.isEmpty, canChange {
                     Button(editMode.isEditing ? "Done" : "Select", systemImage: "checkmark.circle") {
                         withAnimation {
@@ -309,17 +325,54 @@ struct LibraryView: View {
         .accessibilityIdentifier("import-video")
     }
 
+    /// A row of the list, with its swipe actions: Watched or Unwatched from the leading edge, Remove
+    /// and Move from the trailing one.
+    private func row(_ video: Video) -> some View {
+        VideoRow(video: video, url: model.localURL(for: video), artwork: model.artworkURL(for: video),
+                 isMissing: model.missing.contains(video.id), isPlaying: model.nowPlaying == video.id,
+                 isWatched: model.showsWatched(video), folderName: folderName(of: video))
+            .swipeActions(edge: .leading) {
+                if canChange, !model.videosToMark([video.id]).isEmpty {
+                    if video.isWatched {
+                        Button("Unwatched", systemImage: "eye.slash") { Task { await model.setWatched([video.id], false) } }
+                            .tint(.gray)
+                    } else {
+                        Button("Watched", systemImage: "checkmark.circle") { Task { await model.setWatched([video.id], true) } }
+                            .tint(.green)
+                    }
+                }
+            }
+            .swipeActions(edge: .trailing) {
+                if canChange {
+                    // Not .destructive: that role animates the row away before Remove is confirmed.
+                    Button("Remove", systemImage: "trash") { removing = ItemSet([video.id]) }.tint(.red)
+                    Button("Move", systemImage: "folder") { moving = ItemSet([video.id]) }.tint(.indigo)
+                }
+            }
+            .accessibilityIdentifier("item-" + video.title)
+            .accessibilityHint(model.missing.contains(video.id)
+                               ? "Not on this device. Open it to re-import or remove it."
+                               : "Plays the video. More actions include info, watched, move and remove.")
+    }
+
     @ViewBuilder private func itemMenu(_ ids: Set<UUID>) -> some View {
         let videos = visible.filter { ids.contains($0.id) }
         if let first = videos.first {
             Button("Play", systemImage: "play.fill") { play(ids) }
             if canChange {
-                Button("Move to…", systemImage: "folder") { moving = ItemSet(ids) }
                 if videos.count == 1 {
-                    Button("Rename", systemImage: "pencil") { renaming = first }
+                    Button("Info", systemImage: "info.circle") { info = first }
                     if model.missing.contains(first.id) {
                         Button("Re-import…", systemImage: "square.and.arrow.down") { reimport(first) }
                     }
+                }
+                Button("Move to…", systemImage: "folder") { moving = ItemSet(ids) }
+                let marking = model.videosToMark(ids)
+                if marking.contains(where: { !$0.isWatched }) {
+                    Button("Mark as Watched", systemImage: "checkmark.circle") { Task { await model.setWatched(ids, true) } }
+                }
+                if marking.contains(where: \.isWatched) {
+                    Button("Mark as Unwatched", systemImage: "eye.slash") { Task { await model.setWatched(ids, false) } }
                 }
                 Button(videos.count == 1 ? "Remove from library" : "Remove \(videos.count) items",
                        systemImage: "trash", role: .destructive) { removing = ItemSet(ids) }
@@ -330,10 +383,13 @@ struct LibraryView: View {
     /// The folder of each item, in the lists that show several folders.
     private func folderName(of video: Video) -> String? {
         switch currentScope {
-        case .all, .continueWatching: model.folder(video.folderID)?.name ?? "Unfiled"
+        case .all, .continueWatching, .recentlyAdded, .recentlyPlayed, .unwatched: model.folder(video.folderID)?.name ?? "Unfiled"
         case .unfiled, .folder: nil
         }
     }
+
+    /// How the confirmations say the change can be taken back.
+    static let undoHint = "You can undo it for a few seconds."
 
     // MARK: Detail
 
@@ -351,8 +407,8 @@ struct LibraryView: View {
             .toolbar {
                 if canChange {
                     Menu("Video actions", systemImage: "ellipsis.circle") {
+                        Button("Info", systemImage: "info.circle") { info = video }
                         Button("Move to…", systemImage: "folder") { moving = ItemSet([video.id]) }
-                        Button("Rename", systemImage: "pencil") { renaming = video }
                         Button("Remove from library", systemImage: "trash", role: .destructive) {
                             removing = ItemSet([video.id])
                         }
@@ -456,40 +512,23 @@ private struct MoveSheet: View {
     }
 }
 
-private struct RenameVideo: View {
-    let video: Video
-    @ObservedObject var model: LibraryModel
-    @Environment(\.dismiss) private var dismiss
-    @State private var title: String
-    /// Shown in the sheet: an alert from the library screen cannot appear over it.
-    @State private var error: String?
-
-    init(video: Video, model: LibraryModel) {
-        self.video = video
-        self.model = model
-        _title = State(initialValue: video.title)
-    }
+/// The change just made, with Undo, for a few seconds at the bottom of the lists.
+private struct UndoBanner: View {
+    let message: String
+    let undo: () -> Void
 
     var body: some View {
-        NavigationStack {
-            Form {
-                TextField("Video name", text: $title)
-                if let error { Text(error).font(.footnote).foregroundStyle(.red) }
-            }
-                .navigationTitle("Rename video")
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Save") {
-                            Task {
-                                error = await model.rename(video, to: title)
-                                if error == nil { dismiss() }
-                            }
-                        }
-                            .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || title.count > 200)
-                    }
-                }
+        HStack(spacing: 12) {
+            Text(message).font(.subheadline).lineLimit(2)
+            Spacer(minLength: 8)
+            Button("Undo", action: undo)
+                .font(.subheadline.bold())
+                .accessibilityIdentifier("undo-change")
         }
-        .presentationDetents([.medium])
+        .padding(.horizontal, 16).padding(.vertical, 12)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+        .padding(.horizontal, 12).padding(.bottom, 8)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("undo-banner")
     }
 }

@@ -3,10 +3,10 @@ import SwiftUI
 import TriceCore
 import UniformTypeIdentifiers
 
-/// The Mac window: All, Continue Watching, Unfiled and the folders in the sidebar, the chosen
-/// list in the middle and the player on the right. A click selects, ⌘-click and ⇧-click select
-/// several; Play, a double-click, Return or Space plays, and what plays stays in the player while
-/// the lists are browsed.
+/// The Mac window: All, the smart views, Unfiled and the folders in the sidebar, the chosen list in
+/// the middle and the player on the right. A click selects, ⌘-click and ⇧-click select several;
+/// Play, a double-click, Return or Space plays, and what plays stays in the player while the lists
+/// are browsed. The library's changes go into the window's Edit > Undo.
 struct MacLibraryView: View {
     @ObservedObject var model: LibraryModel
     @Bindable var state: LibraryWindowState
@@ -24,8 +24,8 @@ struct MacLibraryView: View {
     private var canDownload: Bool { model.downloads != nil && !model.isReadOnly }
     private var canChange: Bool { model.isAvailable && !model.isReadOnly }
     private var isPresenting: Bool {
-        state.showDownload || state.renaming != nil || state.removing != nil || state.folderSheet != nil || state.deletingFolder != nil
-            || model.problem != nil
+        state.showDownload || state.info != nil || state.removing != nil || state.folderSheet != nil
+            || state.deletingFolder != nil || state.removingWatched != nil || model.problem != nil
     }
 
     var body: some View {
@@ -54,7 +54,8 @@ struct MacLibraryView: View {
                 splitView
             }
         }
-        .background(LibraryWindowMarker())
+        // The window's undo manager is Edit > Undo's: the library's changes go there.
+        .background(LibraryWindowMarker { window in model.undoManager = window?.undoManager })
         .toolbar(state.isFullScreen && model.nowPlaying != nil ? .hidden : .automatic, for: .windowToolbar)
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willEnterFullScreenNotification)) { note in
             guard (note.object as? NSWindow)?.identifier == LibraryWindowState.windowIdentifier else { return }
@@ -101,7 +102,7 @@ struct MacLibraryView: View {
 
     private func withDialogs(_ content: some View) -> some View {
         content
-        .sheet(item: $state.renaming) { video in RenameSheet(video: video, model: model) }
+        .sheet(item: $state.info) { video in InfoSheet(video: video, model: model) }
         .sheet(item: $state.folderSheet) { sheet in
             FolderEditor(draft: sheet, model: model) { folder in
                 // A folder made with New Folder opens; one made to move items into stays put.
@@ -123,6 +124,17 @@ struct MacLibraryView: View {
             Button("Cancel", role: .cancel) {}
         } message: { removal in
             Text(removalMessage(removal))
+        }
+        .confirmationDialog(state.removingWatched?.title ?? "", isPresented: Binding(
+            get: { state.removingWatched != nil }, set: { if !$0 { state.removingWatched = nil } }
+        ), titleVisibility: .visible, presenting: state.removingWatched) { removal in
+            Button(removal.button, role: .destructive) {
+                state.selection.subtract(removal.summary.watched)
+                Task { await model.removeWatched(in: removal.scope) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { removal in
+            Text(removal.message(undo: Self.undoHint))
         }
         .confirmationDialog(state.deletingFolder.map { "Delete the folder “\($0.name)”?" } ?? "", isPresented: Binding(
             get: { state.deletingFolder != nil }, set: { if !$0 { state.deletingFolder = nil } }
@@ -150,9 +162,7 @@ struct MacLibraryView: View {
     private var sidebar: some View {
         List(selection: $state.scope) {
             Section {
-                scopeRow(.all)
-                scopeRow(.continueWatching)
-                scopeRow(.unfiled)
+                ForEach(LibraryScope.lists, id: \.self) { scope in scopeRow(scope) }
             }
             Section("Folders") {
                 ForEach(model.folders) { folder in
@@ -160,6 +170,9 @@ struct MacLibraryView: View {
                         .contextMenu {
                             if canChange {
                                 Button("Edit Folder…") { state.folderSheet = FolderDraft(.edit(folder)) }
+                                if folder.kind == .video, !model.summary(of: .folder(folder.id)).watched.isEmpty {
+                                    Button("Remove Watched Videos…") { askToRemoveWatched(in: .folder(folder.id)) }
+                                }
                                 Divider()
                                 Button("Delete Folder…", role: .destructive) { state.deletingFolder = folder }
                             }
@@ -187,7 +200,9 @@ struct MacLibraryView: View {
     /// A list in the sidebar. Items dragged onto Unfiled or a folder move there; files dropped on
     /// it are imported into it.
     private func scopeRow(_ scope: LibraryScope) -> some View {
-        ScopeLabel(title: model.title(of: scope), systemImage: model.systemImage(of: scope), count: model.count(in: scope))
+        ScopeLabel(title: model.title(of: scope), systemImage: model.systemImage(of: scope), count: model.count(in: scope),
+                   unwatched: model.unwatchedBadge(of: scope))
+            .help(model.help(of: scope))
             .overlay {
                 if state.dropTarget == scope {
                     RoundedRectangle(cornerRadius: 6).strokeBorder(.tint, lineWidth: 2).padding(-3)
@@ -233,7 +248,7 @@ struct MacLibraryView: View {
                         ForEach(items) { video in
                             VideoRow(video: video, url: model.localURL(for: video), artwork: model.artworkURL(for: video),
                                      isMissing: model.missing.contains(video.id), isPlaying: model.nowPlaying == video.id,
-                                     folderName: folderName(of: video))
+                                     isWatched: model.showsWatched(video), folderName: folderName(of: video))
                                 // The list's own dragging, which keeps clicks selecting; a drag of a selected row carries
                                 // the whole selection.
                                 .itemProvider { NSItemProvider(object: ItemDrag.url(for: dragged(video.id, among: items)) as NSURL) }
@@ -257,6 +272,13 @@ struct MacLibraryView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
+                if model.isAvailable, !items.isEmpty {
+                    ListStatus(summary: model.summary(of: currentScope),
+                               removeWatched: canChange ? { askToRemoveWatched(in: currentScope) } : nil)
+                        .buttonStyle(.link)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(.bar)
+                }
                 if let status = model.importing {
                     ImportProgressBar(status: status) { model.cancelImport() }
                 }
@@ -272,7 +294,7 @@ struct MacLibraryView: View {
     /// The folder of each item, in the lists that show several folders.
     private func folderName(of video: Video) -> String? {
         switch currentScope {
-        case .all, .continueWatching: model.folder(video.folderID)?.name ?? "Unfiled"
+        case .all, .continueWatching, .recentlyAdded, .recentlyPlayed, .unwatched: model.folder(video.folderID)?.name ?? "Unfiled"
         case .unfiled, .folder: nil
         }
     }
@@ -287,12 +309,19 @@ struct MacLibraryView: View {
         if let first = videos.first {
             Button("Play") { play(ids) }
             if canChange {
-                Menu("Move to") { moveItems(ids) }
                 if videos.count == 1 {
-                    Button("Rename…") { state.renaming = first }
+                    Button("Get Info") { state.info = first }
                     if model.missing.contains(first.id) {
                         Button("Re-import…") { reimport(first) }.disabled(!canImport)
                     }
+                }
+                Menu("Move to") { moveItems(ids) }
+                let marking = model.videosToMark(ids)
+                if marking.contains(where: { !$0.isWatched }) {
+                    Button("Mark as Watched") { Task { await model.setWatched(ids, true) } }
+                }
+                if marking.contains(where: \.isWatched) {
+                    Button("Mark as Unwatched") { Task { await model.setWatched(ids, false) } }
                 }
                 Divider()
                 Button(videos.count == 1 ? "Remove from Library…" : "Remove \(videos.count) Items from Library…",
@@ -334,7 +363,8 @@ struct MacLibraryView: View {
                                  reimport: { reimport(video) }, remove: { state.removing = ItemSet([video.id]) })
             } else {
                 ItemPreview(video: video, url: model.localURL(for: video), artwork: model.artworkURL(for: video),
-                            folderName: model.folder(video.folderID)?.name ?? "Unfiled") { play([video.id]) }
+                            folderName: model.folder(video.folderID)?.name ?? "Unfiled",
+                            isWatched: model.showsWatched(video)) { play([video.id]) }
                     .id(video.id)
             }
         } else if state.selection.count > 1 {
@@ -366,6 +396,8 @@ struct MacLibraryView: View {
         actions.folders = model.folders
         actions.order = Binding(get: { model.order(for: currentScope) }, set: { model.setOrder($0, for: currentScope) })
         if canChange { actions.newFolder = { state.folderSheet = FolderDraft(.create(moving: [])) } }
+        let scope = currentScope
+        if canChange, !model.summary(of: scope).watched.isEmpty { actions.removeWatched = { askToRemoveWatched(in: scope) } }
         let ids = state.selection
         // Return plays Up Next's item at once while it shows.
         if model.upNext != nil { actions.playSelected = { model.playUpNext() } }
@@ -377,12 +409,26 @@ struct MacLibraryView: View {
             actions.moveSelectedToNewFolder = { state.folderSheet = FolderDraft(.create(moving: ids)) }
             actions.selectionFolder = model.sharedFolder(of: ids)
             if ids.count == 1, let video = selectedVideos.first {
-                actions.renameSelected = { state.renaming = video }
+                actions.infoSelected = { state.info = video }
+                actions.renameSelected = { state.info = video }
                 if canImport, model.missing.contains(video.id) { actions.reimportSelected = { reimport(video) } }
             }
+            let marking = model.videosToMark(ids)
+            if marking.contains(where: { !$0.isWatched }) { actions.markSelectedWatched = { Task { await model.setWatched(ids, true) } } }
+            if marking.contains(where: \.isWatched) { actions.markSelectedUnwatched = { Task { await model.setWatched(ids, false) } } }
         }
         return actions
     }
+
+    /// Asks before removing the watched videos `scope` shows.
+    private func askToRemoveWatched(in scope: LibraryScope) {
+        let summary = model.summary(of: scope)
+        guard !summary.watched.isEmpty else { return }
+        state.removingWatched = WatchedRemoval(scope: scope, summary: summary)
+    }
+
+    /// How the confirmations say the change can be taken back.
+    static let undoHint = "Edit > Undo (⌘Z) can take it back for ten minutes."
 
     /// Plays the first of `ids` in the list's order, with the list on screen as the queue. One
     /// that is not on this Mac opens with Re-import and Remove.
@@ -417,7 +463,7 @@ struct MacLibraryView: View {
     }
 
     /// Items dragged from a list move to `target`'s folder; files dropped from Finder are imported
-    /// into it (All and Continue Watching import into Unfiled and take no items).
+    /// into it (All and the smart views import into Unfiled and take no items).
     private func drop(_ urls: [URL], on target: LibraryScope) -> Bool {
         state.dropTarget = nil
         let ids = urls.compactMap(ItemDrag.ids(in:)).flatMap { $0 }
@@ -426,7 +472,7 @@ struct MacLibraryView: View {
             switch target {
             case .unfiled: Task { await model.move(Set(ids), to: nil) }
             case let .folder(id): Task { await model.move(Set(ids), to: id) }
-            case .all, .continueWatching: return false
+            case .all, .continueWatching, .recentlyAdded, .recentlyPlayed, .unwatched: return false
             }
             return true
         }
@@ -462,9 +508,10 @@ struct MacLibraryView: View {
     }
 
     private func removalMessage(_ removal: ItemSet) -> String {
-        removal.ids.count == 1
-            ? "This removes Trice’s copy and its playback progress. Your original file stays where it is."
-            : "This removes Trice’s copies and their playback progress. Your original files stay where they are."
+        (removal.ids.count == 1
+            ? "This removes Trice’s copy and its playback progress. Your original file stays where it is. "
+            : "This removes Trice’s copies and their playback progress. Your original files stay where they are. ")
+            + Self.undoHint
     }
 
     private func deletionMessage(_ folder: Folder) -> String {
@@ -507,8 +554,10 @@ final class LibraryWindowState {
     var reveal: UUID?
     var selection = Set<UUID>()
     var search = ""
-    var renaming: Video?
+    /// The item Get Info (⌘I) or Rename… (⇧⌘R) shows.
+    var info: Video?
     var removing: ItemSet?
+    var removingWatched: WatchedRemoval?
     var folderSheet: FolderDraft?
     var deletingFolder: Folder?
     var showDownload = false
@@ -527,16 +576,29 @@ private final class URLCollector: @unchecked Sendable {
     func add(_ url: URL) { lock.withLock { collected.append(url) } }
 }
 
-/// Names the library's window, so that full screen and Esc know it from the mini player.
+/// Names the library's window, so that full screen and Esc know it from the mini player, and hands
+/// the window to `found` as it comes and goes, for its undo manager.
 private struct LibraryWindowMarker: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView { Marker() }
+    let found: (NSWindow?) -> Void
+
+    func makeNSView(context: Context) -> NSView { Marker(found: found) }
 
     func updateNSView(_ view: NSView, context: Context) {}
 
     private final class Marker: NSView {
+        let found: (NSWindow?) -> Void
+
+        init(found: @escaping (NSWindow?) -> Void) {
+            self.found = found
+            super.init(frame: .zero)
+        }
+
+        required init?(coder: NSCoder) { nil }
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             window?.identifier = LibraryWindowState.windowIdentifier
+            found(window)
         }
     }
 }
@@ -567,6 +629,7 @@ private struct ItemPreview: View {
     let url: URL?
     let artwork: URL?
     let folderName: String
+    var isWatched = false
     let play: () -> Void
     @ViewState private var thumbnail: CGImage?
 
@@ -590,8 +653,8 @@ private struct ItemPreview: View {
             .frame(maxWidth: 420).aspectRatio(video.isAudio ? 1 : 16 / 9, contentMode: .fit)
             .accessibilityHidden(true)
             Text(video.title).font(.title2.bold()).multilineTextAlignment(.center).lineLimit(3)
-            Text(([video.channel, folderName, Duration.seconds(video.duration).formatted(.time(pattern: .hourMinuteSecond))]
-                    as [String?]).compactMap { $0 }.joined(separator: " · "))
+            Text(([video.channel, folderName, Duration.seconds(video.duration).formatted(.time(pattern: .hourMinuteSecond)),
+                   isWatched ? "Watched" : nil] as [String?]).compactMap { $0 }.joined(separator: " · "))
                 .foregroundStyle(.secondary)
             Button(action: play) {
                 Label(video.position > 0
@@ -630,52 +693,5 @@ private struct DropHighlight: View {
             }
             .padding(6)
             .allowsHitTesting(false)
-    }
-}
-
-private struct RenameSheet: View {
-    let video: Video
-    @ObservedObject var model: LibraryModel
-    @Environment(\.dismiss) private var dismiss
-    @ViewState private var title: String
-    /// Shown in the sheet: an alert from the window cannot appear over it.
-    @ViewState private var error: String?
-
-    init(video: Video, model: LibraryModel) {
-        self.video = video
-        self.model = model
-        _title = State(initialValue: video.title)
-    }
-
-    private var canSave: Bool {
-        !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && title.count <= 200
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Rename Video").font(.headline)
-            TextField("Video name", text: $title)
-                .textFieldStyle(.roundedBorder)
-                .accessibilityIdentifier("rename-field")
-            if let error { Text(error).font(.callout).foregroundStyle(.red) }
-            HStack {
-                Spacer()
-                Button("Cancel", role: .cancel) { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                Button("Rename") { save() }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(!canSave)
-            }
-        }
-        .padding(20)
-        .frame(width: 380)
-    }
-
-    private func save() {
-        guard canSave else { return }
-        Task {
-            error = await model.rename(video, to: title)
-            if error == nil { dismiss() }
-        }
     }
 }

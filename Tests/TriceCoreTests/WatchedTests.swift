@@ -182,6 +182,25 @@ import Testing
         await #expect(throws: LibraryError.missingVideo) { try await library.setWatched([UUID()], true) }
     }
 
+    @Test func continueWatchingAndUnwatchedLeaveOutWatchedVideosAndMusic() async throws {
+        let library = try VideoLibrary(directory: directory)
+        let music = try await library.createFolder(named: "Songs", kind: .music)
+        let started = try await library.importVideo(from: source("Started.mp4"), duration: 100)
+        let watched = try await library.importVideo(from: source("Watched.mp4"), duration: 100)
+        let fresh = try await library.importVideo(from: source("Fresh.mp4"), duration: 100)
+        let song = try await library.importVideo(from: source("Song.mp4"), duration: 100, into: music.id)
+        try await library.recordPlayback(started.id, at: 30)
+        try await library.recordPlayback(watched.id, at: 30)
+        try await library.setWatched([watched.id], true)
+        try await library.recordPlayback(watched.id, at: 20)
+        let videos = await library.allVideos()
+        let folders = await library.allFolders()
+        #expect(LibraryScope.continueWatching.items(videos, folders: folders, order: .lastPlayed).map(\.id) == [started.id])
+        #expect(Set(LibraryScope.unwatched.items(videos, folders: folders, order: .newestFirst).map(\.id))
+                == [started.id, fresh.id])
+        #expect(!LibraryScope.unwatched.contains(try #require(videos.first { $0.id == song.id }), folders: folders))
+    }
+
     // MARK: Progress kept in memory
 
     /// Saves every few seconds of playback stay in memory; a pause, a switch or quitting writes them,

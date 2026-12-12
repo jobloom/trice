@@ -36,8 +36,9 @@ final class Playback: NSObject, ObservableObject {
     var onPictureInPictureEnded: (() -> Void)?
     /// Called when the volume or mute changes in the player's own controls.
     var onVolumeChange: ((Float, Bool) -> Void)?
-    /// Called with the item and the position to keep. It must not wait for the write.
-    var onSave: ((UUID, Double) -> Void)?
+    /// Called with the item, the position to keep and whether it is a checkpoint, to be written at
+    /// once (see `persist(checkpoint:)`). It must not wait for the write.
+    var onSave: ((UUID, Double, Bool) -> Void)?
     /// Called when the item plays to its end.
     var onFinished: ((UUID) -> Void)?
     /// Called when playing starts or stops, or the position jumps, for Now Playing.
@@ -76,9 +77,11 @@ final class Playback: NSObject, ObservableObject {
             let volume = player.volume, muted = player.isMuted
             Task { @MainActor in self?.onVolumeChange?(volume, muted) }
         })
+        // Every five seconds of playback the position is kept, in memory: the library writes it at
+        // the next checkpoint or within 30 seconds.
         timeObservers.append(player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 5, preferredTimescale: 600),
                                                             queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.persist() }
+            MainActor.assumeIsolated { self?.persist(checkpoint: false) }
         })
         timeObservers.append(player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600),
                                                             queue: .main) { [weak self] time in
@@ -221,12 +224,14 @@ final class Playback: NSObject, ObservableObject {
         onStateChange?()
     }
 
-    /// Saves the current position. Does nothing before the start position is restored.
-    func persist() {
+    /// Saves the current position. Does nothing before the start position is restored. A
+    /// checkpoint (a pause, a switch to another item, its end, the app leaving the screen) is
+    /// written at once; the saves during playback are not.
+    func persist(checkpoint: Bool = true) {
         guard isReady, let id = videoID else { return }
         let time = player.currentTime().seconds
         guard time.isFinite else { return }
-        onSave?(id, time)
+        onSave?(id, time, checkpoint)
     }
 
     /// Starts playing, at once or as soon as the start position is restored. An item that is at its

@@ -10,9 +10,17 @@ struct LibraryActions {
     var find: (() -> Void)?
     /// Plays the first selected item.
     var playSelected: (() -> Void)?
+    /// Get Info on the selected item.
+    var infoSelected: (() -> Void)?
     var renameSelected: (() -> Void)?
     var reimportSelected: (() -> Void)?
     var removeSelected: (() -> Void)?
+    /// Mark as Watched and Mark as Unwatched on the selected videos; each nil while no selected
+    /// video can be marked so.
+    var markSelectedWatched: (() -> Void)?
+    var markSelectedUnwatched: (() -> Void)?
+    /// Asks to remove the watched videos of the list on screen.
+    var removeWatched: (() -> Void)?
     /// Moves the selected items into a folder, or with nil to Unfiled.
     var moveSelected: ((UUID?) -> Void)?
     var moveSelectedToNewFolder: (() -> Void)?
@@ -47,8 +55,9 @@ extension Shortcut {
 }
 
 /// The menu bar next to the standard App, Edit, View, Window and Help menus: File has New Folder,
-/// Import… and Download from YouTube…, Edit has Find…, View has Sort By, an Item menu acts on the
-/// selected items and a Controls menu, like Music's, on the one that is playing; Window has Trice
+/// Import… and Download from YouTube…, Edit has Undo and Redo (the library's changes are in them)
+/// and Find…, View has Sort By, an Item menu acts on the selected items and a Controls menu, like
+/// Music's, on the one that is playing; Window has Trice
 /// (⌘0), which brings the library window back, and Mini Player (⇧⌘M), which opens or closes the
 /// mini player. Every shortcut is in `Shortcuts`; `TextEditingKeys`
 /// keeps those that are also text-editing keys with a text field that is being edited, and gives the
@@ -72,14 +81,15 @@ struct LibraryCommands: Commands {
         }
         SidebarCommands()
         CommandGroup(after: .sidebar) {
-            Picker("Sort By", selection: actions?.order ?? .constant(.newestFirst)) {
-                ForEach(ItemOrder.allCases, id: \.self) { order in Text(order.title).tag(order) }
+            Menu("Sort By") {
+                SortChoices(order: actions?.order ?? .constant(.newestFirst))
             }
             .disabled(actions?.order == nil)
         }
         CommandMenu("Item") {
             item(Shortcuts.play, actions?.playSelected)
             Divider()
+            item(Shortcuts.info, actions?.infoSelected)
             item(Shortcuts.rename, actions?.renameSelected)
             Button("Re-import…") { actions?.reimportSelected?() }
                 .disabled(actions?.reimportSelected == nil)
@@ -89,7 +99,14 @@ struct LibraryCommands: Commands {
             }
             .disabled(actions?.moveSelected == nil)
             Divider()
+            Button("Mark as Watched") { actions?.markSelectedWatched?() }
+                .disabled(actions?.markSelectedWatched == nil)
+            Button("Mark as Unwatched") { actions?.markSelectedUnwatched?() }
+                .disabled(actions?.markSelectedUnwatched == nil)
+            Divider()
             item(Shortcuts.remove, actions?.removeSelected)
+            Button("Remove Watched Videos…") { actions?.removeWatched?() }
+                .disabled(actions?.removeWatched == nil)
         }
         CommandMenu("Controls") {
             PlaybackControls(model: model, playback: model.playback, state: state, playSelected: actions?.playSelected,
