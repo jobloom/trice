@@ -183,6 +183,8 @@ struct TransportBar: View {
             .help("What plays next (⌥⌘U)")
             .accessibilityIdentifier("playing-next")
             .popover(isPresented: $model.showsQueue, arrowEdge: .top) { QueueView(model: model) }
+            // Closed with the player, so it doesn't open again by itself when something plays next.
+            .onDisappear { model.showsQueue = false }
     }
 }
 
