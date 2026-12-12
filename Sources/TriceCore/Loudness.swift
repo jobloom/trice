@@ -56,11 +56,13 @@ public enum Loudness {
         while let buffer = output.copyNextSampleBuffer() {
             try Task.checkCancellation()
             guard let block = CMSampleBufferGetDataBuffer(buffer) else { continue }
-            let length = CMBlockBufferGetDataLength(block)
+            let count = CMBlockBufferGetDataLength(block) / MemoryLayout<Float>.size
+            guard count > 0 else { continue }
             samples.removeAll(keepingCapacity: true)
-            samples.append(contentsOf: repeatElement(0, count: length / MemoryLayout<Float>.size))
+            samples.append(contentsOf: repeatElement(0, count: count))
             let status = samples.withUnsafeMutableBytes { bytes in
-                CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: bytes.count, destination: bytes.baseAddress!)
+                guard let base = bytes.baseAddress else { return kCMBlockBufferBadCustomBlockSourceErr }
+                return CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: bytes.count, destination: base)
             }
             guard status == kCMBlockBufferNoErr else { continue }
             samples.withUnsafeBufferPointer { meter.add(interleaved: $0) }
