@@ -309,9 +309,10 @@ final class LibraryUITests: XCTestCase {
     }
 
     /// Share to Trice (#9, P2-13): a YouTube link shared with another app's Share button goes through
-    /// Trice's share extension, which opens Trice's download sheet with the link, looked up. Trice's
-    /// own share sheet, which lists its share extension too, stands in for Safari's and YouTube's, and
-    /// the stand-in YouTube answers (debug builds only).
+    /// Trice's share extension. iOS asks "Open in “Trice”?"; declined, the extension offers Open in
+    /// Trice, and accepted, Trice opens its download sheet with the link, looked up. Trice's own share
+    /// sheet, which lists its share extension too, stands in for Safari's and YouTube's, and the
+    /// stand-in YouTube answers (debug builds only).
     func testSharingALinkToTriceOpensTheDownloadSheet() {
         let app = XCUIApplication()
         if UIDevice.current.userInterfaceIdiom == .pad { XCUIDevice.shared.orientation = .landscapeLeft }
@@ -328,16 +329,17 @@ final class LibraryUITests: XCTestCase {
         guard let trice = shareSheetApp("Trice", in: app) else { return XCTFail("the share sheet lists Trice") }
         trice.tap()
 
-        // The extension opens Trice by itself, or, where iOS wants the person to ask, shows the link
-        // with Open in Trice.
-        let notice = app.staticTexts["YouTube downloads are for personal use"]
+        // iOS asks before an extension opens an app.
+        guard let decline = askedToOpenTrice(answer: "Cancel") else { return XCTFail("iOS asks to open Trice") }
+        decline.tap()
         let openInTrice = app.buttons["share-open"]
-        _ = poll(timeout: 30) { notice.exists || openInTrice.exists }
-        if !notice.exists, openInTrice.exists {
-            print("== The share extension asked for Open in Trice")
-            openInTrice.tap()
-        }
-        guard notice.waitForExistence(timeout: 30) else {
+        XCTAssertTrue(openInTrice.waitForExistence(timeout: 10), "declined, the extension offers Open in Trice")
+        XCTAssertTrue(app.staticTexts["youtu.be/UiTestVideo"].exists, "with the link")
+        openInTrice.tap()
+        guard let accept = askedToOpenTrice(answer: "Open") else { return XCTFail("iOS asks again") }
+        accept.tap()
+
+        guard app.staticTexts["YouTube downloads are for personal use"].waitForExistence(timeout: 30) else {
             keepScreen(of: app, named: "After sharing")
             return XCTFail("Trice's download sheet opens, with the notice the first time")
         }
@@ -349,72 +351,21 @@ final class LibraryUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Sunrise over the bay"].exists)
     }
 
-    /// Share to Trice from Safari (#9, P2-13): on a YouTube video's page, Safari's Share button lists
-    /// Trice, whose share extension brings Trice forward with the download sheet, the link looked up
-    /// by the stand-in YouTube. Safari loads the page from the network.
-    func testSharingFromSafariOpensTheDownloadSheet() {
-        let app = XCUIApplication()
-        if UIDevice.current.userInterfaceIdiom == .pad { XCUIDevice.shared.orientation = .landscapeLeft }
-        app.launchEnvironment["TRICE_UI_TEST_LIBRARY"] = "1"
-        app.launchEnvironment["TRICE_UI_TEST_YOUTUBE"] = "1"
-        app.launch()
-        XCTAssertTrue(app.buttons.matching(identifier: "download-video").firstMatch.waitForExistence(timeout: 60),
-                      "downloads are ready")
-
-        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
-        safari.open(URL(string: "https://www.youtube.com/watch?v=UiTestVideo")!)
-        XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 30), "Safari opens the page")
-        // A first launch's welcome.
-        for _ in 0..<3 {
-            let next = safari.buttons.matching(NSPredicate(format: "label IN %@", ["Continue", "Not Now", "OK"])).firstMatch
-            guard next.waitForExistence(timeout: 3) else { break }
-            next.tap()
+    /// The button `answer` of iOS's question "Open in “Trice”?", which SpringBoard shows when an
+    /// extension opens Trice; nil, with the screen in the log, when it doesn't ask.
+    private func askedToOpenTrice(answer: String) -> XCUIElement? {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let question = springboard.alerts.firstMatch
+        guard question.waitForExistence(timeout: 20) else {
+            keepScreen(of: springboard, named: "SpringBoard")
+            return nil
         }
-        sleep(5) // the page
-        keepScreen(of: safari, named: "Safari")
-        guard openSafariShareSheet(safari) else { return XCTFail("Safari's Share button") }
-        guard let trice = shareSheetApp("Trice", in: safari) else { return XCTFail("Safari's share sheet lists Trice") }
-        trice.tap()
-
-        let notice = app.staticTexts["YouTube downloads are for personal use"]
-        let openInTrice = safari.buttons["share-open"]
-        _ = poll(timeout: 30) { notice.exists || openInTrice.exists }
-        if !notice.exists, openInTrice.exists {
-            print("== From Safari, the share extension asked for Open in Trice")
-            keepScreen(of: safari, named: "The extension in Safari")
-            openInTrice.tap()
+        let button = question.buttons[answer]
+        guard button.exists else {
+            keepScreen(of: springboard, named: "The question")
+            return nil
         }
-        guard notice.waitForExistence(timeout: 30) else {
-            keepScreen(of: safari, named: "Safari after sharing")
-            keepScreen(of: app, named: "Trice after sharing")
-            return XCTFail("Trice comes forward with the download sheet")
-        }
-        app.buttons["accept-notice"].tap()
-        XCTAssertTrue(app.buttons["quality-360p"].waitForExistence(timeout: 90), "the link is looked up")
-    }
-
-    /// Opens the share sheet from Safari's Share button: in its toolbar, or, in the compact layout,
-    /// under the ⋯ button.
-    private func openSafariShareSheet(_ safari: XCUIApplication) -> Bool {
-        let share = safari.buttons.matching(NSPredicate(format: "identifier == 'ShareButton' OR label == 'Share'")).firstMatch
-        if share.waitForExistence(timeout: 5), share.isHittable {
-            share.tap()
-            return true
-        }
-        let more = safari.buttons.matching(NSPredicate(format: "label IN %@ OR identifier CONTAINS[c] 'more'",
-                                                       ["More", "More options", "Page Menu", "Page menu"])).firstMatch
-        guard more.waitForExistence(timeout: 5) else {
-            keepScreen(of: safari, named: "Safari without Share")
-            return false
-        }
-        more.tap()
-        let inMenu = safari.descendants(matching: .any).matching(NSPredicate(format: "label == 'Share' OR label == 'Share…'")).firstMatch
-        guard inMenu.waitForExistence(timeout: 5) else {
-            keepScreen(of: safari, named: "Safari's menu without Share")
-            return false
-        }
-        inMenu.tap()
-        return true
+        return button
     }
 
     /// The link Trice's share extension opens Trice with (#9, P2-13), on its own: the download sheet

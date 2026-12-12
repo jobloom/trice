@@ -152,9 +152,11 @@ Tests:
   gear above the folders, turns Play next video automatically off, finds it off again, and finds
   Send to Another Device… in an item's menu; another plays a clip with a tap, at once, and on iPhone
   turns to landscape, where the video fills the screen without the navigation bar or the transport
-  bar, which portrait brings back; and another shares a YouTube link from Trice's own share sheet, a
-  stand-in for Safari's and YouTube's, to Trice's share extension, which opens the download sheet
-  with the link looked up. Imports in UI tests take a generated clip instead of the Files
+  bar, which portrait brings back; another shares a YouTube link from Trice's own share sheet, a
+  stand-in for Safari's and YouTube's, to Trice's share extension, declines iOS's "Open in “Trice”?"
+  once, finds Open in Trice, accepts, and sees the download sheet with the link looked up; and
+  another opens the extension's link with Settings open, which gives way to the download sheet.
+  Imports in UI tests take a generated clip instead of the Files
   picker or the Open panel, and Add Subtitles… generated English subtitles
   (`TRICE_UI_TEST_IMPORTS=1`, debug builds only). A test on the simulators and the Mac imports a
   film with its SRT file, plays it and reads the subtitle's cue from the player.
@@ -565,14 +567,15 @@ a link dragged from Safari does. On iPhone and iPad, **Download over cellular**,
 and in Settings, is off at first, so downloads wait for Wi-Fi.
 
 **Share to Trice** (iPhone and iPad). In Safari, on a YouTube video's page, or in the YouTube app,
-tap Share and choose Trice: Trice opens with the download sheet, the link filled in and looked up,
-to save into the folder on screen. Any app that shares a link or text with links works the same way,
-several links at once too; a page that isn't a YouTube video says so and leaves you where you were.
-Trice's share extension (`Share/`) hands the links to the app in a link of Trice's own,
-`com.jobloom.trice://download?v=<video ID>`, so it needs no App Group or other paid capability, and
-it keeps nothing. The sheet downloads nothing until you choose Download, so a web page that opens
-such a link can only fill it in. Should iOS not let the extension open Trice, it says so and copies
-the link, to paste in the sheet.
+tap Share and choose Trice. iOS asks "Open in “Trice”?", as it does whenever an extension opens an
+app; choose Open, and Trice opens with the download sheet, the link filled in and looked up, to save
+into the folder on screen. Choose Cancel, and the extension shows the link with Open in Trice, to
+ask again, and Copy Link, to paste in the sheet yourself. Any app that shares a link or text with
+links works the same way, several links at once too; a page that isn't a YouTube video says so and
+leaves you where you were. Trice's share extension (`Share/`) hands the links to the app in a link
+of Trice's own, `com.jobloom.trice://download?v=<video ID>`, so it needs no App Group or other paid
+capability, and it keeps nothing. The sheet downloads nothing until you choose Download, so a web
+page that opens such a link can only fill it in.
 
 - **Saved as.** The sheet shows the title and artist the item is saved with, to change before
   downloading. For music, the sound alone or a Music folder, Trice suggests them cleaned:
@@ -699,9 +702,11 @@ Simulators and the core tests do not cover these. Run them from Xcode on an iPho
     songs it has, and Skip adds none. From the iPhone, Send to Another Device… a film with subtitles
     to the Mac: Trice there imports it into its folder, with its subtitles and where it was.
 25. In Safari, on a YouTube video's page, tap Share (in Safari's compact layout it is under ⋯) and
-    choose Trice: Trice opens with the download sheet, the link filled in and looked up. Do the same
-    from the YouTube app's Share button, with Trice not running, and from a note with two links:
-    both are queued. Share a page that isn't a YouTube video: Trice says so, and you stay in Safari.
+    choose Trice, then Open when iOS asks "Open in “Trice”?": Trice opens with the download sheet,
+    the link filled in and looked up. Do the same from the YouTube app's Share button, with Trice not
+    running, and from a note with two links: both are queued. Choose Cancel once: the extension
+    offers Open in Trice and Copy Link. Share a page that isn't a YouTube video: Trice says so, and
+    you stay in Safari.
 26. Tap a film in a Video folder: it plays at once. Turn the iPhone to landscape: the video fills the
     screen with the player's controls, and at its end Up Next counts down over it; turn back to
     portrait: the transport bar and the navigation bar are back. Play a song in landscape: its
