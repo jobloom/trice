@@ -104,9 +104,9 @@ import Testing
         #expect(videos.allSatisfy { $0.channel == nil })
         #expect(await library.missingVideoIDs().isEmpty)
 
-        // Written as version 4, which a Trice that knows only version 2 or 3 opens read-only.
+        // Written as the current version, which a Trice that knows only version 2 or 3 opens read-only.
         let catalog = try catalogObject()
-        #expect(catalog["version"] as? Int == 4)
+        #expect(catalog["version"] as? Int == VideoLibrary.catalogVersion)
         #expect((catalog["folders"] as? [Any])?.count == 2 && (catalog["videos"] as? [Any])?.count == 3)
         let reopened = try VideoLibrary(directory: directory)
         #expect(reopened.health == LibraryHealth())

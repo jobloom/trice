@@ -52,6 +52,19 @@ struct MiniPlayerBar: View {
     let open: () -> Void
 
     var body: some View {
+        VStack(spacing: 8) {
+            // Music set aside while a video plays, or a video while music plays.
+            if model.setAside != nil {
+                SetAsideRow(model: model, compact: true)
+                Divider()
+            }
+            row
+        }
+        .padding(.horizontal).padding(.vertical, 10)
+        .background(.bar)
+    }
+
+    private var row: some View {
         HStack(spacing: 12) {
             Button(action: open) {
                 HStack(spacing: 12) {
@@ -74,12 +87,11 @@ struct MiniPlayerBar: View {
             }
             Button("Next", systemImage: "forward.end.fill") { model.next() }
                 .disabled(!model.canGoNext)
+            SleepTimerMenu(model: model)
             Button("Close", systemImage: "xmark") { model.stop() }
         }
         .labelStyle(.iconOnly)
         .font(.title3)
-        .padding(.horizontal).padding(.vertical, 10)
-        .background(.bar)
     }
 }
 

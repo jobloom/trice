@@ -1,9 +1,11 @@
 import AppKit
 import SwiftUI
 import TriceCore
+import UniformTypeIdentifiers
 
 /// The Open panel for imports, as a sheet on the window. Below the files it shows "Import into"
-/// with Unfiled and the library's folders, starting at the folder on screen.
+/// with Unfiled and the library's folders, starting at the folder on screen. Subtitle files can be
+/// chosen with a film, and go with it.
 @MainActor
 enum ImportPanel {
     /// Calls `completion` with the chosen files, none when cancelled, and the chosen folder.
@@ -11,7 +13,7 @@ enum ImportPanel {
     static func run(folders: [Folder], destination: UUID?, allowsMultipleSelection: Bool, showsDestination: Bool,
                     completion: @escaping ([URL], UUID?) -> Void) {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.movie, .audio]
+        panel.allowedContentTypes = [.movie, .audio] + (showsDestination ? UTType.subtitleFiles : [])
         panel.allowsMultipleSelection = allowsMultipleSelection
         panel.canChooseDirectories = false
         panel.canChooseFiles = true
@@ -26,6 +28,22 @@ enum ImportPanel {
         let finish: (NSApplication.ModalResponse) -> Void = { response in
             completion(response == .OK ? panel.urls : [], choice.folderID)
         }
+        present(panel, then: finish)
+    }
+
+    /// Add Subtitles…: the Open panel for SRT and WebVTT files to add to `video`.
+    static func runForSubtitles(of video: Video, completion: @escaping ([URL]) -> Void) {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = UTType.subtitleFiles
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.prompt = "Add"
+        panel.message = "Choose SRT or WebVTT subtitles for “\(video.title)”."
+        present(panel) { response in completion(response == .OK ? panel.urls : []) }
+    }
+
+    private static func present(_ panel: NSOpenPanel, then finish: @escaping (NSApplication.ModalResponse) -> Void) {
         if let window = NSApp.keyWindow ?? NSApp.mainWindow {
             panel.beginSheetModal(for: window, completionHandler: finish)
         } else {

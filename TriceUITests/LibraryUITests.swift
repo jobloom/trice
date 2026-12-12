@@ -138,6 +138,36 @@ final class LibraryUITests: XCTestCase {
                        .completed, "the row says it is watched")
     }
 
+    /// A film's own subtitles: Add Subtitles… in an item's menu adds them (generated, as the Files
+    /// picker can't be used here), its row says so, and Info lists them by their language.
+    func testAddSubtitlesFromTheItemsMenu() {
+        let app = XCUIApplication()
+        if UIDevice.current.userInterfaceIdiom == .pad { XCUIDevice.shared.orientation = .landscapeLeft }
+        app.launchEnvironment["TRICE_UI_TEST_LIBRARY"] = "1"
+        app.launchEnvironment["TRICE_UI_TEST_IMPORTS"] = "1"
+        app.launch()
+
+        let add = app.buttons.matching(identifier: "import-video").firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 20))
+        add.tap()
+        let clip = row("Test clip", in: app)
+        XCTAssertTrue(clip.waitForExistence(timeout: 60))
+
+        clip.press(forDuration: 1.2)
+        let addSubtitles = app.buttons["Add Subtitles…"].firstMatch
+        XCTAssertTrue(addSubtitles.waitForExistence(timeout: 10), "the item's menu offers Add Subtitles…")
+        addSubtitles.tap()
+        let found = NSPredicate(format: "label CONTAINS %@", "with subtitles")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: found, object: clip)], timeout: 15),
+                       .completed, "the row says it has subtitles")
+
+        clip.press(forDuration: 1.2)
+        let info = app.buttons["Info"].firstMatch
+        XCTAssertTrue(info.waitForExistence(timeout: 10))
+        info.tap()
+        XCTAssertTrue(app.staticTexts["English"].waitForExistence(timeout: 10), "Info lists them by their language")
+    }
+
     /// The folders: one step back on iPhone, beside the list on iPad.
     private func showFolders(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         let newFolder = app.buttons["new-folder"]
@@ -147,8 +177,8 @@ final class LibraryUITests: XCTestCase {
     }
 
     /// A list row: one element, identified by its title, whose label reads the title, length and
-    /// progress, such as "Midnight Hills, Unfiled · 0:05:12 · 222 KB, Playback progress, Resume at
-    /// 0:03:13".
+    /// progress, such as "Midnight Hills, Unfiled, 5 minutes, 12 seconds, 222 KB, 62 percent
+    /// watched, resume at 3 minutes, 13 seconds".
     private func row(_ title: String, in app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any).matching(identifier: "item-" + title).firstMatch
     }

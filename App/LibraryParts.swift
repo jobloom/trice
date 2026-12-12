@@ -1,12 +1,18 @@
 import AVFoundation
 import SwiftUI
 import TriceCore
+import UniformTypeIdentifiers
 
 /// SwiftUI's `State`, under a name that only the property wrapper has. In the macOS 27 SDK,
 /// `@State` is also a macro, and its plugin comes only with Xcode, so the Command Line Tools
 /// (`make app`) can't build a view that writes `@State`. The files the Mac app compiles write
 /// `@ViewState`, the same `State` that earlier SDKs have; `make check` keeps it that way.
 typealias ViewState<Value> = SwiftUI.State<Value>
+
+extension UTType {
+    /// SRT and WebVTT files, by their extensions, for the Open panel and the Files picker.
+    static let subtitleFiles: [UTType] = SubtitleFile.extensions.sorted().compactMap { UTType(filenameExtension: $0) }
+}
 
 /// Views the iPhone, iPad and Mac libraries share.
 enum ThisDevice {
@@ -93,14 +99,14 @@ struct VideoRow: View {
                 if isMissing {
                     Text("Not on \(ThisDevice.name). Re-import or remove it.").font(.caption).foregroundStyle(.orange)
                 } else {
-                    Text(([video.channel, folderName, Duration.seconds(video.duration).formatted(.time(pattern: .hourMinuteSecond)),
+                    Text(([video.channel, folderName, TimeSlider.time(video.duration),
                            ByteCountFormatter.string(fromByteCount: video.byteCount, countStyle: .file)] as [String?])
                         .compactMap { $0 }.joined(separator: " · "))
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 if video.position > 0 {
                     ProgressView(value: video.progress).accessibilityLabel("Playback progress")
-                    Text("Resume at \(Duration.seconds(video.position).formatted(.time(pattern: .hourMinuteSecond)))")
+                    Text("Resume at \(TimeSlider.time(video.position))")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -124,23 +130,22 @@ struct VideoRow: View {
 }
 
 extension VideoRow {
-    /// For example "Midnight Hills, now playing, Unfiled, 5 minutes 12 seconds, 222 KB, 62 percent
-    /// watched, resume at 3:13", or "Ocean Hours, watched, …".
+    /// Read as a sentence, with times in words: "Midnight Hills, now playing, Unfiled, 5 minutes,
+    /// 12 seconds, 222 KB, 62 percent watched, resume at 3 minutes, 13 seconds", or "Ocean Hours,
+    /// watched, with subtitles, …".
     var spokenDescription: String {
-        let length = Duration.seconds(video.duration).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide))
         var parts = [video.title]
         if isPlaying { parts.append("now playing") }
         if isWatched { parts.append("watched") }
+        if !video.subtitles.isEmpty { parts.append("with subtitles") }
         if isMissing {
             parts.append("not on \(ThisDevice.name)")
         } else {
-            parts += [video.channel, folderName, length,
+            parts += [video.channel, folderName, TimeSlider.spoken(video.duration),
                       ByteCountFormatter.string(fromByteCount: video.byteCount, countStyle: .file)].compactMap { $0 }
         }
         if video.position > 0 {
-            let pattern: Duration.TimeFormatStyle.Pattern = video.position >= 3600 ? .hourMinuteSecond : .minuteSecond
-            parts.append("\(Int((video.progress * 100).rounded())) percent watched, resume at "
-                         + Duration.seconds(video.position).formatted(.time(pattern: pattern)))
+            parts.append("\(Int((video.progress * 100).rounded())) percent watched, resume at " + TimeSlider.spoken(video.position))
         }
         return parts.joined(separator: ", ")
     }

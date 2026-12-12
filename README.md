@@ -105,17 +105,26 @@ Tests:
   out of Time Machine. Others take back and put back with Undo and Redo a removal (its copy waits
   until Undo is over), a move, Get Info's changes, Mark as Watched and a deleted folder; check that
   progress saved while playing stays in memory until a checkpoint, that rows keep their place while
-  something plays, Remove Watched Videos, and each list's order.
+  something plays, Remove Watched Videos, and each list's order. With generated songs and films they
+  check that music and video take turns (a film sets the song aside with its queue and place, and
+  Resume Music plays it on), the sleep timer and Stop After Current Item, Even Loudness's measured
+  volume, a film's own subtitles in the player and their Undo, and the keys ⌥⌘←, ⌥⌘→, ↑ and ↓ on
+  the video and a double-click on it.
   UI tests open and cancel the Open panel from the toolbar, the File menu and ⌘O; download a video
   with the stand-in YouTube, as on the iPhone; make a folder with ⇧⌘N, import into it, move the item
   out with Move to and back by dragging it, and delete the folder keeping its item; and press the
   keys: Return plays, Space pauses, → skips, ⌘. closes the player, ⌘⌫ asks first, ⌘W closes the
   window and ⌘0 brings it back; and edit an item with ⌘I, undo it with ⌘Z, mark it as watched,
-  remove it and bring it back with ⌘Z, and sort the list by title both ways.
+  remove it and bring it back with ⌘Z, and sort the list by title both ways. Others play a song,
+  then a film, and resume the song from the player, the mini player and the Controls menu; and add
+  subtitles to a clip, find them in Get Info and set the sleep timer.
 - An iPhone and iPad UI test makes a folder, imports into it, moves the item out and back with the
   move sheet and deletes the folder keeping its item; another removes an item and brings it back
-  with the banner's Undo, and marks it as watched with a swipe. Imports in UI tests take a generated clip
-  instead of the Files picker or the Open panel (`TRICE_UI_TEST_IMPORTS=1`, debug builds only).
+  with the banner's Undo, and marks it as watched with a swipe; another adds subtitles from an
+  item's menu and finds them in Info. Imports in UI tests take a generated clip instead of the Files
+  picker or the Open panel, and Add Subtitles… generated English subtitles
+  (`TRICE_UI_TEST_IMPORTS=1`, debug builds only). A test on the simulators and the Mac imports a
+  film with its SRT file, plays it and reads the subtitle's cue from the player.
 - Test runs never open the real library, and never reach YouTube: the UI tests start the app with
   `TRICE_UI_TEST_YOUTUBE=1`, which in debug builds sends every request to a stand-in that serves
   generated media (`App/UITestYouTube.swift`). Release builds do not contain it.
@@ -173,15 +182,25 @@ Folders are one flat list, and an item is in one folder or in none.
 - **Get Info** (⌘I on the Mac, Info on iPhone and iPad) edits the title, the artist or channel and
   the folder, and shows the kind, length, size, the dates the item was added, last played and
   watched, and where a download came from. Rename… (⇧⌘R) opens it too.
+- **Subtitles.** A film's own SRT and WebVTT files go with it. Add Subtitles… (the Item menu or an
+  item's menu on the Mac; an item's menu or the player's ⋯ menu on iPhone and iPad) adds them, and a
+  subtitle file imported or dropped with its film goes with the film it is named for ("Film.en.srt"
+  with "Film.mp4"), or the one film it came with; dropped on its own, it goes to the film playing or
+  selected. Any encoding is read (UTF-8, UTF-16, Windows-1251 Cyrillic, Windows-1252), and the
+  language comes from the file's name ("Film.en.srt", "Film.English.srt", "Film.pt-BR.srt") or else
+  from the text. The player's own subtitle menu lists them next to any the film has itself; the one
+  added last is shown, and a choice in that menu is kept for the next time. Get Info lists them,
+  with Remove. They are kept as small subtitle movies in `Subtitles/`, backed up with the catalog,
+  go with their film when it is removed, come back with Undo and stay when it is re-imported.
 - **Storage.** Below each list a line says how many items it holds, the space their copies take,
   and its watched videos with the space they take. Remove Watched… there, in the Item menu or a
   folder's menu on the Mac, and in the list's menu on iPhone and iPad removes them in one step,
   after asking.
-- **Undo.** Removing, moving, Get Info, Mark as Watched or Unwatched, Remove Watched and editing or
-  deleting a folder can be taken back: on the Mac with Edit > Undo (⌘Z), which names the change,
-  and Redo (⇧⌘Z), for ten minutes for a removal; on iPhone and iPad with the banner's Undo, for a
-  few seconds. A removed item's copy is deleted only when it can no longer come back, and at the
-  latest when Trice quits.
+- **Undo.** Removing, moving, Get Info, Mark as Watched or Unwatched, Remove Watched, adding
+  subtitles and editing or deleting a folder can be taken back: on the Mac with Edit > Undo (⌘Z),
+  which names the change, and Redo (⇧⌘Z), for ten minutes for a removal; on iPhone and iPad with the
+  banner's Undo, for a few seconds. A removed item's copy is deleted only when it can no longer come
+  back, and at the latest when Trice quits.
 - **Choosing is not playing.** On the Mac a click selects, and ⌘-click, ⇧-click and ⌘A select
   several; Play, a double-click, Return or Space plays. What plays stays in the player while you
   browse, select or move other items. On iPhone and iPad a tap plays, and Select picks several to
@@ -206,10 +225,12 @@ folders, Videos with every existing item and an empty Music folder, and shows on
 date is kept. The catalog is then version 2 of its format; an older Trice opens it read-only, and
 the catalog as the older version left it is kept next to it as `library-v1-<time>.json`.
 
-Each later format works the same way. Version 3 added sound files and channels; version 4 adds the
-date each video was watched. A version 3 library is upgraded at the first launch with nothing lost
-and nothing marked watched (Trice can't tell a finished video from one only opened), and the
-catalog as it was stays next to it as `library-v3-<time>.json`.
+Each later format works the same way. Version 3 added sound files and channels; version 4 the date
+each video was watched; version 5 adds each item's loudness, for Even Loudness, and a video's own
+subtitles. A version 3 library is upgraded at the first launch with nothing lost and nothing marked
+watched (Trice can't tell a finished video from one only opened), and the catalog as it was stays
+next to it as `library-v3-<time>.json`; a version 4 library the same way, kept as
+`library-v4-<time>.json`.
 
 Copies are kept out of iCloud and computer backups because they duplicate files you already have.
 The list of videos and folders, with titles and progress, is backed up. After a restore, videos
@@ -261,7 +282,9 @@ you type in the search field, a folder name, Rename or the YouTube link, Space, 
 | Return | Play the selected item (a video resumes where it stopped); during Up Next, play it now | Item |
 | ⌘← ⌘→ | Previous or next item in the queue; Previous starts the item again after 3 seconds | Controls |
 | ← → | Skip back or forward 10 seconds | Controls |
+| ⌥⌘← ⌥⌘→ | The same skips, also while you type in a text field | Controls, as ← → |
 | ↑ ↓ | Move through the list; playback goes on | |
+| ↑ ↓ on the video | Volume up or down, when the video has the focus or fills the screen | Controls, as ⌘↑ ⌘↓ |
 | ⌘R | Repeat: off, all, one | Controls |
 | ⌘] ⌘[ | Faster or slower, by a quarter, from half to double speed | Controls |
 | ⌘↑ ⌘↓ | Volume up or down by a tenth; Trice keeps the volume | Controls |
@@ -269,14 +292,14 @@ you type in the search field, a folder name, Rename or the YouTube link, Space, 
 | ⌘L | Go to the item playing in its list | Controls |
 | Esc | Cancel Up Next's countdown, or leave full screen | Controls |
 | ⌘. | Stop: close the player | Controls |
-| ⌃⌘F | Full screen with the player alone | View |
+| ⌃⌘F, double-click the video | Full screen with the player alone, or back | View |
 | ⌘F | Find in the list on screen | Edit |
 | ⌘O | Import into the folder on screen | File |
 | ⇧⌘D | Download from YouTube into the folder on screen | File |
 | ⇧⌘N | New folder | File |
 | ⌘I | Get Info: edit the title, artist and folder | Item |
 | ⇧⌘R | Rename the selected item (Get Info, with the title) | Item |
-| ⌘Z, ⇧⌘Z | Undo or redo a removal, a move, Get Info, Mark as Watched or a folder's change | Edit |
+| ⌘Z, ⇧⌘Z | Undo or redo a removal, a move, Get Info, Mark as Watched, subtitles or a folder's change | Edit |
 | ⌘⌫, ⌫ | Remove the selected items, after one confirmation | Item |
 | ⌘A, ⌘-click, ⇧-click | Select several items | Edit |
 | ⌘W | Close the window; Trice keeps running, and music keeps playing | File |
@@ -284,8 +307,10 @@ you type in the search field, a folder name, Rename or the YouTube link, Space, 
 | ⇧⌘M | Open or close the mini player | Window |
 | ⌃⌘S | Show or hide the sidebar | View |
 
-Shuffle and Play Next Automatically are in the Controls menu too. The media keys (F7, F8, F9),
-Control Center and headphones play, pause and go to the previous or next item.
+Shuffle, Play Next Automatically, Even Loudness, the Sleep Timer, Stop After Current Item and
+Resume Music (or Resume Video) are in the Controls menu too, and Add Subtitles… in the Item menu. The
+media keys (F7, F8, F9), Control Center and headphones play, pause and go to the previous or next
+item.
 
 ## Playing
 
@@ -312,6 +337,25 @@ Playing an item makes the list it was started from its queue, fixed as it was sh
   Music keeps playing while you browse, when the Mac window is closed (Trice keeps running) and on
   iPhone and iPad in the background, music videos included. Window > Mini Player (⇧⌘M) on the Mac,
   and a bar at the bottom of the lists on iPhone, keep the controls at hand.
+- **Music and video take turns.** A video started while music plays, or is paused in the player,
+  pauses the music and keeps it, with its queue, its list's Shuffle and Repeat, the song and where
+  it was: the mini player (on the Mac its window, on iPhone the bar) shows it below what plays, with
+  **Resume Music** and Close. Resume Music is also in the player's transport bar, at the end of the
+  video's list, in the Controls menu and, once the player is closed, where it was; it plays the song
+  on from where it stopped and sets the video aside in turn, as Resume Video. Music started while a
+  video plays keeps the video's place the same way. What waits goes only when another item of its
+  kind is played, it is closed, or its item leaves the library.
+- **Sleep timer:** from 5 minutes to 2 hours, in the Controls menu, the transport bar and the mini
+  players: when the time comes the sound fades out over five seconds and playback pauses. **Stop
+  After Current Item**, there too, lets the item playing end and stops, offering the next one. Both
+  carry on from one item to the next until they act or are turned off.
+- **Even Loudness**, on at first (the Controls menu on the Mac, the player's ⋯ menu on iPhone and
+  iPad), plays everything at about the loudness YouTube plays it at: an item louder than YouTube's
+  -14 LUFS is turned down by as much, through the item's own sound, so the volume you set stays as
+  it is; a quieter one, as most films are, plays as it is, since nothing is made louder. A YouTube
+  download keeps the loudness YouTube states for it. Any other item is measured once in the
+  background from Trice's copy, which is only read, as ITU-R BS.1770 measures loudness, shortest
+  first, and the measure is kept in the catalog.
 - **Now Playing:** Control Center, the lock screen, the Mac's Now Playing and the media keys and
   headphones show the title, channel and artwork, and play, pause, go to the previous or next item
   and seek.
@@ -326,7 +370,8 @@ The native AVKit player provides seeking, playback speed, full screen, AirPlay, 
 subtitles and alternate audio, and Picture in Picture on supported devices. Picture in Picture keeps
 playing after you leave the player and brings you back to it when restored. Below it, the transport
 bar has Previous, Play or Pause and Next, the queue's Shuffle, Repeat and Play Next Automatically,
-and where the item is in the queue. The only controls that look like Previous and Next are the
+the sleep timer, where the item is in the queue, and Resume Music or Resume Video while something
+waits. A double-click on the video goes full screen and back. The only controls that look like Previous and Next are the
 transport bar's, and they change the item; the player's own skip buttons show their seconds. On the
 Mac the player uses AVKit's inline controls, whose skips are 15 seconds (← and → skip 10), as its
 floating controls' ◀◀ and ▶▶ only scan. The toolbar's Full Screen, or View > Enter Full Screen
@@ -334,7 +379,7 @@ floating controls' ◀◀ and ▶▶ only scan. The toolbar's Full Screen, or Vi
 when playback starts, and can resume when it ends. The volume, set with the player's slider or ⌘↑
 and ⌘↓, is kept for the next item and launch. Progress saves every five seconds, when the app leaves
 the foreground and when playback ends. Codec and track availability depend on the file and device;
-external subtitle files are a later step.
+a film's own subtitle files are listed in the player's subtitle menu (see Subtitles under Library).
 
 ## YouTube downloads (personal use only)
 
@@ -366,7 +411,8 @@ stays there with Resume and Remove until it finishes or is removed. On iPhone an
 - Downloads resume after a failure or a cancel; on iPhone and iPad they continue in the
   background.
 - A finished download enters the library like an import, with its title, YouTube link, channel
-  and thumbnail, which shows as its artwork and in Now Playing.
+  and thumbnail, which shows as its artwork and in Now Playing, and the loudness YouTube states for
+  its sound, for Even Loudness.
 
 The engine is in `Sources/TriceCore/Download`; the [design note](docs/downloader.md) explains it.
 `swift run trice-youtube-check <link>` tries one real video by hand and deletes it afterwards.
@@ -422,6 +468,13 @@ Simulators and the core tests do not cover these. Run them from Xcode on an iPho
 16. Remove a video: a banner offers Undo for a few seconds, and Undo brings it back with its
     progress. Swipe a video from the leading edge to mark it watched; Info changes its title,
     artist and folder.
+17. Add Subtitles… to a film with an SRT file from Files: the player's subtitle menu lists it by its
+    language and shows it; choose Off, leave and play the film again: they stay off. Info lists the
+    subtitles with Remove.
+18. Play a song, then tap a video: the song stops and the bar at the bottom of the lists keeps it
+    with Resume Music; close the video and tap Resume Music: the song plays on from where it was.
+19. Set the sleep timer to 5 minutes and lock the device with music playing: the sound fades out and
+    playback pauses.
 
 ## Mac checklist before release
 
@@ -467,9 +520,23 @@ Intel.
 16. Play a video from Continue Watching sorted by Last Played and browse the list: no row moves
     while it plays; pause, and it goes to the top. Launch with `log stream --predicate 'process ==
     "Trice"'` running: there is no "notification post rate" warning.
+17. Install over a build with catalog version 4: nothing is lost, and `library-v4-<time>.json` is
+    next to `library.json`.
+18. Play a song in a Music folder with the mini player open, then double-click a film: the song stops,
+    and the mini player keeps it below the film with Resume Music; Resume Music plays it on from where
+    it was, and the film waits with Resume Video.
+19. Drop a film and its SRT file ("Film.mp4", "Film.en.srt") on a folder: the film comes with its
+    subtitles, which the player's subtitle menu lists as English. Add Subtitles… a Windows-1251
+    Russian SRT: it reads as Russian. Choose Off there and play the film again: they stay off.
+20. Play a loud music video and a quiet song one after the other: about as loud; turn Even Loudness
+    off in Controls and the loud one is louder.
+21. Controls > Sleep Timer > 5 Minutes: the sound fades and playback pauses. Stop After Current
+    Item: the song ends and the next one is offered, not played.
+22. Type in the search field and press ⌥⌘→: the video skips 10 seconds. Click the video and press ↑
+    and ↓: the volume changes. Double-click the video: full screen, and again: back.
 
-This milestone covers the local-video workflow selected for #1. Transfer/sync and external
-subtitle import need separate design and device validation.
+This milestone covers the local-video workflow selected for #1. Transfer and sync need separate
+design and device validation.
 
 Platform references: [AVPlayerViewController](https://developer.apple.com/documentation/avkit/avplayerviewcontroller),
 [Files import and security-scoped access](https://developer.apple.com/documentation/swiftui/view/fileimporter(ispresented:allowedcontenttypes:allowsmultipleselection:oncompletion:)),

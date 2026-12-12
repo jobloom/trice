@@ -79,6 +79,8 @@ import Testing
         let saved = try await engine.download(video, quality: best) { progress in reports.update { $0.append(progress) } }
         #expect(saved.title == "Llamas at dawn (fixture)")
         #expect(saved.sourceURL == video.sourceURL)
+        // YouTube states the sound 3.2 dB under its reference of -14 LUFS.
+        #expect(saved.loudness.map { abs($0 - -17.2) < 1e-9 } == true, "\(String(describing: saved.loudness))")
         #expect(abs(saved.duration - 2) < 0.1)
         #expect(await library.allVideos() == [saved])
         #expect(try contents(library, "Media") == [saved.fileName])
@@ -545,6 +547,7 @@ import Testing
         #expect(saved.fileName.hasSuffix(".m4a") && saved.isAudio)
         #expect(saved.title == "Llamas at dawn (fixture)" && saved.sourceURL == video.sourceURL)
         #expect(saved.channel == "Trice fixtures" && saved.folderID == music.id)
+        #expect(saved.loudness.map { abs($0 - -17.2) < 1e-9 } == true, "the loudness YouTube states")
         // Without the repair of the stated length it would last four seconds and not be added.
         #expect(abs(saved.duration - 2) < 0.1, "\(saved.duration) s")
         #expect(try Data(contentsOf: #require(library.artworkURL(for: saved))) == FakeYouTube.thumbnail)
@@ -593,6 +596,7 @@ import Testing
         #expect(record["version"] as? Int == 2 && record["kind"] as? String == "audio")
         #expect(record["channel"] as? String == "Trice fixtures")
         #expect(record["thumbnailURL"] as? String == "https://i.ytimg.com/vi/Fx7_q2Lr9aZ/maxresdefault.jpg")
+        #expect((record["loudness"] as? Double).map { abs($0 - -17.2) < 1e-9 } == true)
         #expect(try Data(contentsOf: folder.appendingPathComponent("thumbnail.jpg")) == FakeYouTube.thumbnail)
 
         // A relaunch: a new library and engine on the same folders. The thumbnail fetched before
@@ -606,6 +610,7 @@ import Testing
         fake.rule.value = nil
         let saved = try await engine.resume(stopped)
         #expect(saved.fileName.hasSuffix(".m4a") && saved.folderID == music.id && saved.channel == "Trice fixtures")
+        #expect(saved.loudness.map { abs($0 - -17.2) < 1e-9 } == true, "kept through the relaunch")
         #expect(library.artworkURL(for: saved) != nil)
         #expect(await library.allVideos() == [saved])
         #expect(try contents(library, "Downloads").isEmpty)

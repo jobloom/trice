@@ -22,6 +22,8 @@ import Testing
         #expect(uhd.url.host == "rr3---sn-fixture.googlevideo.com")
         let aac = try #require(answer.formats.first { $0.itag == 140 })
         #expect(aac.kind == .audio && aac.audioCodec == .aac && aac.videoCodec == nil && aac.audioTrack == nil)
+        // The loudness YouTube states for the sound, which Even Loudness plays by; a picture has none.
+        #expect(aac.loudnessDb == -3.2 && muxed.loudnessDb == -3.2 && uhd.loudnessDb == nil)
         #expect(answer.formats.first { $0.itag == 313 }?.mimeType == "video/webm")
         #expect(answer.formats.first { $0.itag == 251 }?.audioCodec == .opus)
     }

@@ -25,6 +25,32 @@ struct UpNext: Equatable {
     var startsAt: Date?
 }
 
+/// Playback of one kind set aside while the other kind plays: a song paused when a video started,
+/// or a video paused when a song started. It keeps its queue, with its list's Shuffle and Repeat,
+/// the item and where it was, until it is resumed or closed.
+struct SetAsidePlayback: Equatable {
+    var queue: PlaybackQueue
+    var settings: PlaybackSettings
+    /// Where the item was, in seconds.
+    var position: Double
+
+    var item: UUID { queue.current }
+    var kind: Folder.Kind { queue.kind }
+}
+
+/// When the sleep timer stops playback.
+enum SleepTimer: Equatable {
+    /// Playback fades out and pauses at this time.
+    case at(Date)
+    /// Playback stops when the item playing ends.
+    case endOfItem
+
+    /// The timer's choices in the menus, in minutes.
+    static let minutes = [5, 10, 15, 30, 45, 60, 90, 120]
+    /// How long the sound fades out before the timer pauses it.
+    static let fade: Double = 5
+}
+
 /// What playback changes of an item, as it was when playback started: while something plays, the
 /// lists place the item by these.
 struct HeldPlayState: Equatable {
@@ -59,6 +85,14 @@ final class LibraryModel: ObservableObject {
     @Published private(set) var upNext: UpNext?
     /// The queue played to its end with Repeat off.
     @Published private(set) var reachedEnd = false
+    /// Music set aside while a video plays, or a video while music plays: Resume Music or Resume
+    /// Video plays it on where it stopped.
+    @Published private(set) var setAside: SetAsidePlayback?
+    /// The sleep timer, while it is set.
+    @Published private(set) var sleepTimer: SleepTimer?
+    /// Even Loudness: songs and videos play at about one loudness, YouTube's: loud ones are turned
+    /// down. On at first; kept between launches.
+    @Published private(set) var evenLoudness: Bool
     /// The volume and mute of every item played, kept between launches.
     @Published private(set) var volume: Float
     @Published private(set) var isMuted: Bool
@@ -98,6 +132,15 @@ final class LibraryModel: ObservableObject {
     private var library: VideoLibrary?
     private var opening: Task<Void, Never>?
     private var countdown: Task<Void, Never>?
+    private var sleepTask: Task<Void, Never>?
+    /// Measures the loudness of songs that have none yet, one at a time.
+    private var loudnessTask: Task<Void, Never>?
+    /// Items whose loudness was measured, or tried, this run.
+    private var loudnessAsked: Set<UUID> = []
+    /// The song to measure next, as it is about to play.
+    private var loudnessPriority: UUID?
+    /// Loudness measured and not written yet, which the lists show all the same.
+    private var unsavedLoudness: [UUID: Double] = [:]
     private var nowPlayingCenter: NowPlaying?
     /// Items whose frame Now Playing is waiting for, so each is asked for once.
     private var framesAsked: Set<UUID> = []
@@ -126,6 +169,7 @@ final class LibraryModel: ObservableObject {
         let saved = preferences.object(forKey: Self.volumeKey) as? Float
         volume = saved.map { min(1, max(0, $0)) } ?? 1
         isMuted = preferences.bool(forKey: Self.mutedKey)
+        evenLoudness = preferences.object(forKey: Self.evenLoudnessKey) as? Bool ?? true
         sortingHintFolder = preferences.string(forKey: Self.sortingHintKey).flatMap(UUID.init(uuidString:))
         playback.setVolume(volume, muted: isMuted)
         playback.onSave = { [weak self] id, seconds, checkpoint in self?.queueSave(id: id, seconds: seconds, checkpoint: checkpoint) }
@@ -146,6 +190,7 @@ final class LibraryModel: ObservableObject {
             guard let self, self.nowPlaying == nil else { return }
             self.playback.unload()
         }
+        playback.onSubtitleChoice = { [weak self] id, subtitle in self?.subtitleChosen(subtitle, for: id) }
         #if os(iOS)
         backgroundObserver = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification,
                                                                     object: nil, queue: .main) { [weak self] _ in
@@ -156,6 +201,7 @@ final class LibraryModel: ObservableObject {
 
     static let volumeKey = "volume"
     static let mutedKey = "muted"
+    static let evenLoudnessKey = "evenLoudness"
     static let sortingHintKey = "sortingHintFolder"
 
     /// Opens the library once, also when iOS launches Trice in the background for finished
@@ -310,11 +356,16 @@ final class LibraryModel: ObservableObject {
     /// The queue is that folder, or in All, Unfiled and Continue Watching that list's items of the
     /// same kind, in that order (`PlaybackQueue` has the rules). A video starts where it stopped,
     /// music from the top.
+    ///
+    /// Music playing, or paused in the player, when a video starts is set aside with its queue and
+    /// where it was, and a video when music starts: Resume Music or Resume Video plays it on.
     func play(_ id: UUID, in scope: LibraryScope, visible: [Video]) {
         let settings = PlaybackSettings.saved(for: scope, in: preferences)
+        let next = PlaybackQueue(starting: id, in: scope, visible: visible, library: videos, folders: folders,
+                                 missing: missing, shuffled: settings.shuffle)
+        setAsideWhatPlays(for: next?.kind ?? kind(of: id))
         playbackSettings = settings
-        queue = PlaybackQueue(starting: id, in: scope, visible: visible, library: videos, folders: folders,
-                              missing: missing, shuffled: settings.shuffle)
+        queue = next
         start(id, autoplay: true)
     }
 
@@ -322,10 +373,59 @@ final class LibraryModel: ObservableObject {
     /// Shuffle on for the list, the queue is shuffled again after `id`, so the toggle and the order
     /// agree.
     func open(_ id: UUID, in scope: LibraryScope = .all) {
-        playbackSettings = PlaybackSettings.saved(for: scope, in: preferences)
-        queue = PlaybackQueue(starting: id, in: scope, visible: items(in: scope), library: videos, folders: folders,
-                              missing: missing, shuffled: playbackSettings.shuffle)
+        let settings = PlaybackSettings.saved(for: scope, in: preferences)
+        let next = PlaybackQueue(starting: id, in: scope, visible: items(in: scope), library: videos, folders: folders,
+                                 missing: missing, shuffled: settings.shuffle)
+        if nowPlaying != id { setAsideWhatPlays(for: next?.kind ?? kind(of: id)) }
+        playbackSettings = settings
+        queue = next
         start(id, autoplay: false)
+    }
+
+    // MARK: Music and video take turns
+
+    /// Music or video, as `id` plays.
+    private func kind(of id: UUID) -> Folder.Kind {
+        videos.first { $0.id == id }?.playbackKind(among: folders) ?? .video
+    }
+
+    /// Before something of `kind` plays: what plays now, if it is of the other kind, is set aside
+    /// with its queue, its list's Shuffle and Repeat, its item and where it is, and a video's place
+    /// is saved as at a pause. A finished video waiting on Up Next is set aside at the next item; a
+    /// queue played to its end is not kept. Starting something of the kind already set aside
+    /// replaces it: the person chose another item of that kind.
+    private func setAsideWhatPlays(for kind: Folder.Kind) {
+        if setAside?.kind == kind { setAside = nil }
+        guard var kept = queue, let id = nowPlaying, kept.kind != kind, !reachedEnd else { return }
+        let position: Double
+        var advanced = kept
+        if let upNext, advanced.advance(repeat: playbackSettings.repeatMode, missing: missing) == upNext.video.id {
+            kept = advanced
+            position = upNext.video.startPosition(among: folders)
+        } else if playback.videoID == id, playback.isReady {
+            position = playback.currentTime
+        } else {
+            guard let video = videos.first(where: { $0.id == id }) else { return }
+            position = video.startPosition(among: folders)
+        }
+        setAside = SetAsidePlayback(queue: kept, settings: playbackSettings, position: position)
+        playback.pause()
+    }
+
+    /// Resume Music or Resume Video: plays what was set aside on from where it stopped, in its
+    /// queue with its Shuffle and Repeat. What plays now is set aside in turn.
+    func resumeSetAside() {
+        guard let aside = setAside else { return }
+        setAside = nil
+        setAsideWhatPlays(for: aside.kind)
+        playbackSettings = aside.settings
+        queue = aside.queue
+        start(aside.item, autoplay: true, at: aside.position)
+    }
+
+    /// Closes what was set aside, without playing it.
+    func closeSetAside() {
+        setAside = nil
     }
 
     /// Plays or pauses the item in the player; with none, `orPlay` plays something.
@@ -433,6 +533,7 @@ final class LibraryModel: ObservableObject {
     func stop() {
         clearUpNext()
         settleLists()
+        if sleepTimer == .endOfItem { setSleepTimer(nil) }
         nowPlaying = nil
         guard !playback.isInPictureInPicture else { return }
         queue = nil
@@ -469,9 +570,9 @@ final class LibraryModel: ObservableObject {
         playbackChanged()
     }
 
-    /// Loads the queue's item `id` into the player. One whose copy is missing shows Re-import and
-    /// Remove instead.
-    private func start(_ id: UUID, autoplay: Bool) {
+    /// Loads the queue's item `id` into the player, at `position` or where it starts. One whose
+    /// copy is missing shows Re-import and Remove instead.
+    private func start(_ id: UUID, autoplay: Bool, at position: Double? = nil) {
         clearUpNext()
         // Held from the start, before the first save can move the item.
         if autoplay { listsHeld = true }
@@ -481,14 +582,49 @@ final class LibraryModel: ObservableObject {
             return
         }
         playback.keepsPlayingOffScreen = video.playbackKind(among: folders) == .music
-        playback.load(video, url: library.mediaURL(for: video), at: video.startPosition(among: folders),
-                      autoplay: autoplay)
+        let start = position.map { min(max(0, $0), video.duration) } ?? video.startPosition(among: folders)
+        playback.load(video, url: library.mediaURL(for: video), subtitles: subtitleTracks(of: video),
+                      shownSubtitle: video.shownSubtitle, gain: gain(for: video), at: start, autoplay: autoplay)
+        // A song or a music video not measured yet is measured first: it takes a moment.
+        if video.loudness == nil { measureLoudness(first: video.duration <= Self.promptMeasuringLength ? id : nil) }
+    }
+
+    /// Items up to this long are measured before the others when they start to play.
+    static let promptMeasuringLength: Double = 15 * 60
+
+    /// The video's own subtitles, as the player lays them over it.
+    private func subtitleTracks(of video: Video) -> [SubtitleMovie.Track] {
+        guard let library, !video.isAudio else { return [] }
+        return video.subtitles.map {
+            SubtitleMovie.Track(id: $0.id, url: library.subtitleURL(for: $0), language: $0.language, name: $0.name)
+        }
+    }
+
+    /// Plays the item in the player again from where it is, as it was, so a change to its
+    /// subtitles shows.
+    private func reloadPlaying() {
+        guard let id = nowPlaying, playback.videoID == id, playback.isReady else { return }
+        let wasPlaying = playback.isPlaying
+        start(id, autoplay: wasPlaying, at: playback.currentTime)
     }
 
     /// The item playing ended: Repeat One plays it again, music goes on, a video counts down to
     /// the next item, or playback stops where "Play next automatically" is off or the queue ends.
     private func itemFinished(_ id: UUID) {
         guard id == nowPlaying, let queue else { return }
+        if sleepTimer == .endOfItem {
+            // Stop After Current Item: playback stops here, and offers the next item.
+            setSleepTimer(nil)
+            if let next = queue.nextItem(repeat: playbackSettings.repeatMode, missing: missing),
+               let video = videos.first(where: { $0.id == next }), next != id {
+                upNext = UpNext(video: video, startsAt: nil)
+            } else {
+                reachedEnd = true
+            }
+            settleLists()
+            announce("Stopped after “\(videos.first { $0.id == id }?.title ?? "the item")”")
+            return
+        }
         switch queue.whenFinished(settings: playbackSettings, missing: missing) {
         case .restart:
             playback.restart()
@@ -579,6 +715,173 @@ final class LibraryModel: ObservableObject {
         preferences.set(muted, forKey: Self.mutedKey)
     }
 
+    // MARK: Sleep timer
+
+    /// Sets the sleep timer to pause playback after `duration`, or turns it off with nil. It is a
+    /// time on the clock: it carries on from one item to the next, and over a pause.
+    func setSleepTimer(after duration: Duration?) {
+        guard let duration else { return setSleepTimer(nil) }
+        let fires = Date().addingTimeInterval(Double(duration.components.seconds)
+                                              + Double(duration.components.attoseconds) / 1e18)
+        setSleepTimer(.at(fires))
+    }
+
+    /// Stop After Current Item: playback stops when the item playing ends, and offers the next.
+    func setStopsAfterCurrentItem(_ on: Bool) {
+        setSleepTimer(on ? .endOfItem : nil)
+    }
+
+    private func setSleepTimer(_ timer: SleepTimer?) {
+        sleepTask?.cancel()
+        sleepTask = nil
+        playback.endFade()
+        sleepTimer = timer
+        guard case let .at(date) = timer else { return }
+        sleepTask = Task { [weak self] in
+            let fadeStart = date.addingTimeInterval(-SleepTimer.fade)
+            try? await Task.sleep(for: .seconds(max(0, fadeStart.timeIntervalSinceNow)))
+            guard !Task.isCancelled, let self else { return }
+            if self.playback.isPlaying { self.playback.fadeOut(over: SleepTimer.fade) }
+            try? await Task.sleep(for: .seconds(max(0, date.timeIntervalSinceNow)))
+            guard !Task.isCancelled else { return }
+            self.sleepTimerEnded()
+        }
+    }
+
+    /// The sleep timer's time came: playback pauses where it is, and Up Next's countdown stops.
+    private func sleepTimerEnded() {
+        sleepTask = nil
+        sleepTimer = nil
+        cancelUpNext()
+        if playback.player.timeControlStatus != .paused { pause() }
+        playback.endFade()
+        announce("Sleep timer: playback paused")
+    }
+
+    // MARK: Even Loudness
+
+    /// Turns Even Loudness on or off, for the item playing too.
+    func setEvenLoudness(_ on: Bool) {
+        evenLoudness = on
+        preferences.set(on, forKey: Self.evenLoudnessKey)
+        if let video = videos.first(where: { $0.id == playback.videoID }) { playback.setGain(gain(for: video)) }
+    }
+
+    /// Even Loudness's volume for `video`: one louder than YouTube's loudness is turned down to it,
+    /// as YouTube does; a quieter one, as most films are, and one not measured yet play as they are.
+    func gain(for video: Video) -> Float {
+        guard evenLoudness else { return 1 }
+        return Loudness.gain(for: video.loudness)
+    }
+
+    /// Measures, in the background and one at a time, shortest first, the loudness of the items
+    /// that have none: imports and downloads from before Trice kept it. `first` is measured before
+    /// the others, as it is about to play. Each loudness is measured once, from Trice's copy, which
+    /// is only read, and saved in the catalog. An item playing gets its volume when its loudness
+    /// comes in its first seconds; later, from its next start, so a film never drops in volume
+    /// halfway.
+    func measureLoudness(first: UUID? = nil) {
+        guard let library, !library.health.isReadOnly else { return }
+        if let first { loudnessAsked.remove(first) }
+        guard loudnessTask == nil else {
+            if let first { loudnessPriority = first }
+            return
+        }
+        loudnessPriority = first
+        loudnessTask = Task { [weak self] in
+            // Written together, every ten items or seconds and at the end, not once per item.
+            var lastWrite = Date()
+            while let self, let video = self.nextToMeasure() {
+                self.loudnessAsked.insert(video.id)
+                if let value = try? await Loudness.measure(library.mediaURL(for: video)).flatMap(Loudness.validated),
+                   let index = self.videos.firstIndex(where: { $0.id == video.id }) {
+                    self.unsavedLoudness[video.id] = value
+                    self.videos[index].loudness = value
+                    if self.playback.videoID == video.id, self.playback.currentTime < 15 {
+                        self.playback.setGain(self.gain(for: self.videos[index]))
+                    }
+                }
+                if !self.unsavedLoudness.isEmpty,
+                   self.unsavedLoudness.count >= 10 || Date().timeIntervalSince(lastWrite) >= 10 || !self.hasWaitingToMeasure {
+                    await self.writeLoudness(to: library)
+                    lastWrite = Date()
+                }
+            }
+            await self?.writeLoudness(to: library)
+            self?.loudnessTask = nil
+        }
+    }
+
+    /// Writes the loudness measured since the last write.
+    private func writeLoudness(to library: VideoLibrary) async {
+        let values = unsavedLoudness
+        guard !values.isEmpty, (try? await library.setLoudness(values)) != nil else { return }
+        for id in values.keys where unsavedLoudness[id] == values[id] { unsavedLoudness[id] = nil }
+    }
+
+    /// Waits until the items waiting are measured and their loudness is written.
+    func loudnessSettled() async { await loudnessTask?.value }
+
+    /// Whether `video` still waits to be measured.
+    private func waitsToBeMeasured(_ video: Video) -> Bool {
+        video.loudness == nil && !loudnessAsked.contains(video.id) && !missing.contains(video.id)
+    }
+
+    private var hasWaitingToMeasure: Bool { videos.contains(where: waitsToBeMeasured) }
+
+    /// The item measured next: one about to play, else the shortest without a loudness.
+    private func nextToMeasure() -> Video? {
+        if let id = loudnessPriority {
+            loudnessPriority = nil
+            if let video = videos.first(where: { $0.id == id }), waitsToBeMeasured(video) { return video }
+        }
+        return videos.filter(waitsToBeMeasured).min { ($0.duration, $0.id.uuidString) < ($1.duration, $1.id.uuidString) }
+    }
+
+    // MARK: Own subtitles
+
+    /// Adds subtitle files, SRT or WebVTT, to the video `id`, which shows the last of them from now
+    /// on; one change that Undo takes back. Returns why any could not be added, or nil.
+    @discardableResult
+    func addSubtitles(_ urls: [URL], to id: UUID, reporting: Bool = true) async -> String? {
+        guard let library, let before = videos.first(where: { $0.id == id }) else { return nil }
+        var failures: [String] = []
+        var after = before
+        for url in urls {
+            let access = url.startAccessingSecurityScopedResource()
+            defer { if access { url.stopAccessingSecurityScopedResource() } }
+            do { after = try await library.addSubtitles(from: url, to: id) }
+            catch { failures.append("\(url.lastPathComponent): \(error.localizedDescription)") }
+        }
+        if after != before {
+            await refresh()
+            record(.subtitles(before: before, after: after))
+            announce("Subtitles added to “\(after.title)”.")
+            if nowPlaying == id { reloadPlaying() }
+        }
+        guard !failures.isEmpty else { return nil }
+        let message = failures.joined(separator: "\n\n")
+        if reporting { problem = message }
+        return message
+    }
+
+    /// Puts the video's subtitles as `subtitles` and `shown` say, for Undo and Redo.
+    func placeSubtitles(_ subtitles: [Subtitle], shown: UUID?, for id: UUID) async throws {
+        guard let library else { return }
+        try await library.setSubtitles(subtitles, shown: shown, for: id)
+        await refresh()
+        if nowPlaying == id { reloadPlaying() }
+    }
+
+    /// The person chose a subtitle in the player's menu: the video shows it the next time too.
+    private func subtitleChosen(_ subtitle: UUID?, for id: UUID) {
+        Task {
+            guard let saved = try? await library?.showSubtitle(subtitle, for: id),
+                  let index = videos.firstIndex(where: { $0.id == id }) else { return }
+            videos[index].shownSubtitle = saved.shownSubtitle
+        }
+    }
+
     // MARK: Folders
 
     /// Makes a folder and moves `items` into it. Returns the folder, or why it could not be made.
@@ -650,19 +953,26 @@ final class LibraryModel: ObservableObject {
 
     /// Starts importing in the background of the app, into a folder or with nil into Unfiled;
     /// `cancelImport()` stops it. With `target`, the first file becomes that video's new copy and
-    /// keeps its name, progress and folder.
-    func startImport(_ urls: [URL], into folderID: UUID? = nil, replacing target: Video? = nil) {
+    /// keeps its name, progress and folder. Subtitle files among `urls` go with the video they are
+    /// named for, or the one video imported with them, else with `subtitlesFor`.
+    func startImport(_ urls: [URL], into folderID: UUID? = nil, replacing target: Video? = nil,
+                     subtitlesFor fallback: UUID? = nil) {
         guard importTask == nil, !urls.isEmpty else { return }
         importTask = Task { [weak self] in
-            await self?.importFiles(target == nil ? urls : Array(urls.prefix(1)), into: folderID, replacing: target)
+            await self?.importFiles(target == nil ? urls : Array(urls.prefix(1)), into: folderID, replacing: target,
+                                    subtitlesFor: fallback)
             self?.importTask = nil
         }
     }
 
     func cancelImport() { importTask?.cancel() }
 
-    func importFiles(_ urls: [URL], into folderID: UUID? = nil, replacing target: Video? = nil) async {
+    func importFiles(_ urls: [URL], into folderID: UUID? = nil, replacing target: Video? = nil,
+                     subtitlesFor fallback: UUID? = nil) async {
         guard let library, importing == nil else { return }
+        let subtitleFiles = target == nil ? urls.filter(SubtitleFile.isSubtitle) : []
+        let urls = urls.filter { !SubtitleFile.isSubtitle($0) }
+        var importedFrom: [(file: URL, video: Video)] = []
         let folderName = target == nil ? folder(folderID)?.name : nil
         // iOS gives a backgrounded import a little more time; if that runs out the import is
         // cancelled and its partial copy removed (or swept at the next launch). On the Mac this
@@ -691,6 +1001,7 @@ final class LibraryModel: ObservableObject {
                     let duration = try await Self.playableDuration(of: staged.url)
                     try Task.checkCancellation()
                     let video = try await library.commitImport(staged, duration: duration, replacing: target?.id)
+                    importedFrom.append((url, video))
                     if let target, nowPlaying == target.id { open(video.id) }
                 } catch {
                     library.discard(staged)
@@ -706,8 +1017,34 @@ final class LibraryModel: ObservableObject {
             }
         }
         importing = nil
-        announce(imported: imported, of: urls.count, cancelled: cancelled)
+        if !urls.isEmpty { announce(imported: imported, of: urls.count, cancelled: cancelled) }
+        if !subtitleFiles.isEmpty, !cancelled {
+            failures += await addSubtitles(subtitleFiles, importedWith: importedFrom, fallback: fallback)
+        }
         if !failures.isEmpty { problem = failures.joined(separator: "\n\n") }
+    }
+
+    /// Adds subtitle files that came with an import to the video each is named for ("Film.en.srt"
+    /// for "Film.mp4"), else to the one video imported with them, else to `fallback`. Returns what
+    /// went wrong, one line per file.
+    private func addSubtitles(_ files: [URL], importedWith imported: [(file: URL, video: Video)],
+                              fallback: UUID?) async -> [String] {
+        var failures: [String] = []
+        var byVideo: [(UUID, [URL])] = []
+        for file in files {
+            let named = imported.first { SubtitleFile.belongs(file, to: $0.file) }?.video.id
+            let only = imported.count == 1 ? imported.first?.video.id : nil
+            guard let id = named ?? only ?? fallback else {
+                failures.append("\(file.lastPathComponent): Trice couldn’t tell which video these subtitles are for. "
+                                + "Select the video and choose Add Subtitles…")
+                continue
+            }
+            if let index = byVideo.firstIndex(where: { $0.0 == id }) { byVideo[index].1.append(file) } else { byVideo.append((id, [file])) }
+        }
+        for (id, files) in byVideo {
+            if let message = await addSubtitles(files, to: id, reporting: false) { failures.append(message) }
+        }
+        return failures
     }
 
     /// Returns a message to show next to the name field, or nil once the name is saved.
@@ -715,15 +1052,23 @@ final class LibraryModel: ObservableObject {
         await editDetails(of: video, title: title, artist: video.channel ?? "", folderID: video.folderID)
     }
 
-    /// The Info sheet's edits: the title, the artist or channel and the folder, in one change that
-    /// Undo takes back. Returns a message to show in the sheet, or nil once they are saved.
-    func editDetails(of video: Video, title: String, artist: String, folderID: UUID?) async -> String? {
+    /// The Info sheet's edits: the title, the artist or channel, the folder and, when given, the
+    /// video's own subtitles that are left, in one change that Undo takes back. Returns a message to
+    /// show in the sheet, or nil once they are saved.
+    func editDetails(of video: Video, title: String, artist: String, folderID: UUID?,
+                     subtitles: [Subtitle]? = nil) async -> String? {
         guard let library else { return LibraryError.invalidCatalog.localizedDescription }
         let before = videos.first { $0.id == video.id } ?? video
         do {
-            let after = try await library.editDetails(video.id, title: title, channel: artist, folderID: folderID)
+            var after = try await library.editDetails(video.id, title: title, channel: artist, folderID: folderID)
+            let subtitlesChanged = subtitles.map { $0 != before.subtitles } ?? false
+            if subtitlesChanged, let subtitles {
+                after = try await library.setSubtitles(subtitles, shown: before.shownSubtitle, for: video.id)
+            }
             await refresh()
-            if after.title != before.title || after.channel != before.channel || after.folderID != before.folderID {
+            if subtitlesChanged, nowPlaying == video.id { reloadPlaying() }
+            if after.title != before.title || after.channel != before.channel || after.folderID != before.folderID
+                || after.subtitles != before.subtitles {
                 record(.editDetails(before: before, after: after))
             }
             return nil
@@ -862,6 +1207,10 @@ final class LibraryModel: ObservableObject {
     /// with `checkingFiles`: at launch and after imports, removals and restores.
     func refresh(checkingFiles: Bool = false) async {
         videos = await library?.allVideos() ?? []
+        // Loudness measured a moment ago and not written yet.
+        for index in videos.indices where videos[index].loudness == nil {
+            if let value = unsavedLoudness[videos[index].id] { videos[index].loudness = value }
+        }
         folders = await library?.allFolders() ?? []
         if checkingFiles {
             missing = await library?.missingVideoIDs() ?? []
@@ -874,6 +1223,16 @@ final class LibraryModel: ObservableObject {
             queue.update(library: videos, folders: folders)
             self.queue = queue
         }
+        if var aside = setAside {
+            // What was set aside goes when its item leaves the library.
+            if videos.contains(where: { $0.id == aside.item }) {
+                aside.queue.update(library: videos, folders: folders)
+                if aside != setAside { setAside = aside }
+            } else {
+                setAside = nil
+            }
+        }
+        measureLoudness()
         if let id = nowPlaying, !videos.contains(where: { $0.id == id }) {
             stop()
         } else if let id = playback.videoID, missing.contains(id) || !videos.contains(where: { $0.id == id }) {

@@ -1,4 +1,5 @@
 import AppKit
+import AVKit
 import TriceCore
 
 /// Routes each key press before AppKit dispatches it. `KeyRouting` in TriceCore has the rules.
@@ -11,28 +12,66 @@ import TriceCore
 ///   them to the field, and the menus never see them; in a sheet, Return and Escape still press its
 ///   default and Cancel buttons;
 /// - elsewhere in the library window, a key that is a menu shortcut goes to the menus first, so it
-///   does the same with the focus in the sidebar, the list or the video.
+///   does the same with the focus in the sidebar, the list or the video;
+/// - a few keys do what a shortcut does: ⌥⌘← and ⌥⌘→ skip like ← and →, also while typing, and on
+///   the video ↑ and ↓ change the volume like ⌘↑ and ⌘↓ (`Shortcuts.aliases`).
 @MainActor
 enum TextEditingKeys {
     /// Returns true when the event was handled here; otherwise it is dispatched as usual.
     static func handle(_ event: NSEvent) -> Bool {
         guard let window = event.window, let press = KeyPress(event) else { return false }
         let inSheet = window.sheetParent != nil || window.isSheet || window is NSPanel
-        switch KeyRouting.route(press, editingText: isEditingText(window.firstResponder), inSheet: inSheet) {
+        let onPlayer = isOnPlayer(window.firstResponder) || window.styleMask.contains(.fullScreen)
+        switch KeyRouting.route(press, editingText: isEditingText(window.firstResponder), inSheet: inSheet,
+                                onPlayer: onPlayer) {
         case .textField:
             window.sendEvent(event)
             return true
         case .menusFirst:
             return NSApp.mainMenu?.performKeyEquivalent(with: event) == true
+        case let .menus(as: shortcut):
+            guard let translated = event.pressing(shortcut) else { return false }
+            return NSApp.mainMenu?.performKeyEquivalent(with: translated) == true
         case .usual:
             return false
         }
+    }
+
+    /// Whether the video has the focus: the player's view, or a view inside it.
+    static func isOnPlayer(_ responder: NSResponder?) -> Bool {
+        var view = responder as? NSView
+        while let current = view {
+            if current is AVPlayerView { return true }
+            view = current.superview
+        }
+        return false
     }
 
     /// While a text field has focus, its window's field editor, an editable text view, is the
     /// first responder. Text that can only be selected, such as a message, has nothing to edit.
     static func isEditingText(_ responder: NSResponder?) -> Bool {
         (responder as? NSTextView)?.isEditable == true
+    }
+}
+
+extension NSEvent {
+    /// This key event as `press` would send it: the same window, time and key code, with the
+    /// character and modifiers a menu item on `press` answers. Arrow keys keep their numeric-pad
+    /// and function-key flags, as the keyboard sends them.
+    func pressing(_ press: KeyPress) -> NSEvent? {
+        var flags: NSEvent.ModifierFlags = []
+        if press.modifiers.contains(.command) { flags.insert(.command) }
+        if press.modifiers.contains(.option) { flags.insert(.option) }
+        if press.modifiers.contains(.control) { flags.insert(.control) }
+        if press.modifiers.contains(.shift) { flags.insert(.shift) }
+        switch press.key {
+        case .leftArrow, .rightArrow, .upArrow, .downArrow: flags.formUnion([.numericPad, .function])
+        default: break
+        }
+        let character = String(press.menuCharacter)
+        return NSEvent.keyEvent(with: .keyDown, location: locationInWindow, modifierFlags: flags, timestamp: timestamp,
+                                windowNumber: windowNumber, context: nil, characters: character,
+                                charactersIgnoringModifiers: character, isARepeat: isARepeat, keyCode: keyCode)
     }
 }
 

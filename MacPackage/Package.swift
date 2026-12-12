@@ -47,8 +47,9 @@ let package = Package(
                 "TriceMacTests/QuitCheckpointTests.swift", "TriceMacTests/TextEditingKeysTests.swift",
                 "TriceMacTests/SandboxTests.swift", "TriceMacTests/MenuBarTests.swift",
                 "TriceMacTests/PlaybackFlowTests.swift", "TriceMacTests/DownloadsBarTests.swift",
-                "TriceMacTests/LibraryChangesTests.swift",
+                "TriceMacTests/LibraryChangesTests.swift", "TriceMacTests/PlaybackTurnsTests.swift",
                 "TriceAppTests/MediaImportTests.swift", "TriceAppTests/BackupExclusion.swift",
+                "TriceAppTests/SubtitlePlaybackTests.swift",
                 "Host/HostedTests.swift",
             ],
             swiftSettings: [.swiftLanguageMode(.v5)]

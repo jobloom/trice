@@ -46,12 +46,24 @@ final class Playback: NSObject, ObservableObject {
     /// Called after the position jumped: a seek from Trice's controls, Now Playing or the player's
     /// own controls. Playing on does not call it.
     var onTimeJump: (() -> Void)?
+    /// Called with the item and the subtitle of its own chosen in the player's subtitle menu, nil
+    /// for none of them, so the item shows it the next time too.
+    var onSubtitleChoice: ((UUID, UUID?) -> Void)?
 
     private var itemObservation: NSKeyValueObservation?
     private var observations: [NSKeyValueObservation] = []
     private var timeObservers: [Any] = []
     private var notifications: [NSObjectProtocol] = []
     private var playsWhenReady = false
+    /// The volume Even Loudness gives the item, from 0 to 1, applied through its audio mix so the
+    /// person's own volume stays as they set it.
+    private(set) var gain: Float = 1
+    /// The item's own subtitle to show once it is ready; nil for none.
+    private var subtitleToShow: UUID?
+    /// Whether the item has subtitles of its own laid over it, so a choice in the menu is reported.
+    private var hasOwnSubtitles = false
+    /// Set while the sound fades out before the sleep timer pauses.
+    private var fading = false
     /// How many views show the player. The Mac window shows it in a new view when it goes full
     /// screen, and that view appears before the old one goes, so this counts rather than flags.
     private var screens = 0
@@ -94,6 +106,11 @@ final class Playback: NSObject, ObservableObject {
                                                                     object: nil, queue: .main) { [weak self] note in
             let item = note.object as? AVPlayerItem
             MainActor.assumeIsolated { self?.itemDidPlayToEnd(item) }
+        })
+        notifications.append(NotificationCenter.default.addObserver(forName: AVPlayerItem.mediaSelectionDidChangeNotification,
+                                                                    object: nil, queue: .main) { [weak self] note in
+            let item = note.object as? AVPlayerItem
+            MainActor.assumeIsolated { self?.mediaSelectionChanged(item) }
         })
         notifications.append(NotificationCenter.default.addObserver(forName: AVPlayerItem.timeJumpedNotification,
                                                                     object: nil, queue: .main) { [weak self] note in
@@ -175,15 +192,25 @@ final class Playback: NSObject, ObservableObject {
 
     /// Loads `video` from `url`, at `position`, and plays it once that position is restored when
     /// `autoplay`. The position of the item before is saved first.
-    func load(_ video: Video, url: URL, at position: Double, autoplay: Bool) {
+    ///
+    /// A video's own `subtitles` are laid over it, in the group of subtitles the player's menu
+    /// offers, and `shownSubtitle` is chosen there once the item is ready. `gain` is Even
+    /// Loudness's volume for it.
+    func load(_ video: Video, url: URL, subtitles: [SubtitleMovie.Track] = [], shownSubtitle: UUID? = nil,
+              gain: Float = 1, at position: Double, autoplay: Bool) {
         persist()
         isReady = false
         problem = nil
         playsWhenReady = autoplay
+        fading = false
         clock.elapsed = position
         duration = video.duration
         videoID = video.id
-        let item = AVPlayerItem(url: url)
+        self.gain = gain
+        let movie = SubtitleMovie.playable(url, duration: video.duration, subtitles: subtitles)
+        hasOwnSubtitles = movie != nil
+        subtitleToShow = movie != nil ? shownSubtitle : nil
+        let item = movie.map { AVPlayerItem(asset: $0) } ?? AVPlayerItem(url: url)
         itemObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
             let status = item.status
             Task { @MainActor in self?.statusChanged(status, of: item, resumeAt: position) }
@@ -212,6 +239,9 @@ final class Playback: NSObject, ObservableObject {
         isReady = false
         isPlaying = false
         problem = nil
+        hasOwnSubtitles = false
+        subtitleToShow = nil
+        fading = false
         clock.elapsed = 0
         duration = 0
         if let pendingRestore {
@@ -308,12 +338,112 @@ final class Playback: NSObject, ObservableObject {
         }
     }
 
+    // MARK: Even Loudness and the sleep timer's fade
+
+    /// Sets Even Loudness's volume for the item playing, from 0 to 1.
+    func setGain(_ value: Float) {
+        gain = min(1, max(0, value))
+        guard let item = player.currentItem, !fading else { return }
+        Task { await applyGain(gain, to: item) }
+    }
+
+    /// Fades the sound out over `seconds` of the item, before the sleep timer pauses it. The
+    /// person's volume is not touched; `endFade()` brings the sound back.
+    func fadeOut(over seconds: Double) {
+        guard let item = player.currentItem else { return }
+        fading = true
+        let start = player.currentTime()
+        let from = gain
+        Task {
+            guard let tracks = try? await Self.soundTracks(of: item), !tracks.isEmpty,
+                  item === player.currentItem, fading else { return }
+            let mix = AVMutableAudioMix()
+            mix.inputParameters = tracks.map { track in
+                let parameters = AVMutableAudioMixInputParameters(track: track)
+                parameters.setVolume(from, at: .zero)
+                parameters.setVolumeRamp(fromStartVolume: from, toEndVolume: 0,
+                                         timeRange: CMTimeRange(start: start, duration: CMTime(seconds: seconds, preferredTimescale: 600)))
+                return parameters
+            }
+            item.audioMix = mix
+        }
+    }
+
+    /// The sound comes back after a fade, at Even Loudness's volume.
+    func endFade() {
+        guard fading else { return }
+        fading = false
+        guard let item = player.currentItem else { return }
+        Task { await applyGain(gain, to: item) }
+    }
+
+    /// Gives every sound track of `item` the volume `gain` through its audio mix; at full volume
+    /// the item has none. A fade that started meanwhile is left alone.
+    private func applyGain(_ gain: Float, to item: AVPlayerItem) async {
+        guard gain < 1 else {
+            if !fading, item.audioMix != nil { item.audioMix = nil }
+            return
+        }
+        guard let tracks = try? await Self.soundTracks(of: item), !tracks.isEmpty, !fading else { return }
+        let mix = AVMutableAudioMix()
+        mix.inputParameters = tracks.map { track in
+            let parameters = AVMutableAudioMixInputParameters(track: track)
+            parameters.setVolume(gain, at: .zero)
+            return parameters
+        }
+        item.audioMix = mix
+    }
+
+    /// The item's sound tracks, through AVFoundation's own `load(.tracks)` (see Loudness.measureHere).
+    private static func soundTracks(of item: AVPlayerItem) async throws -> [AVAssetTrack] {
+        try await item.asset.load(.tracks).filter { $0.mediaType == .audio }
+    }
+
+    // MARK: Own subtitles
+
+    /// Shows the item's own subtitle `id` in the player, or none of them with nil.
+    private func showOwnSubtitle(_ id: UUID?, in item: AVPlayerItem) async {
+        guard hasOwnSubtitles, let group = try? await item.asset.loadMediaSelectionGroup(for: .legible) else { return }
+        for option in group.options {
+            let marked = await SubtitleMovie.subtitleID(in: option.metadata(forFormat: AVMetadataFormat.quickTimeMetadata.rawValue))
+            if let marked, marked == id {
+                item.select(option, in: group)
+                return
+            }
+        }
+        if id == nil, group.allowsEmptySelection, let selected = item.currentMediaSelection.selectedMediaOption(in: group),
+           await SubtitleMovie.subtitleID(in: selected.metadata(forFormat: AVMetadataFormat.quickTimeMetadata.rawValue)) != nil {
+            item.select(nil, in: group)
+        }
+    }
+
+    /// The person chose in the player's subtitle menu: one of the item's own subtitles, which it
+    /// shows from now on, or any other choice, after which none of its own is shown.
+    private func mediaSelectionChanged(_ item: AVPlayerItem?) {
+        guard let item, item === player.currentItem, hasOwnSubtitles, isReady, let id = videoID else { return }
+        Task {
+            guard let group = try? await item.asset.loadMediaSelectionGroup(for: .legible),
+                  item === player.currentItem else { return }
+            let selected = item.currentMediaSelection.selectedMediaOption(in: group)
+            let chosen = if let selected {
+                await SubtitleMovie.subtitleID(in: selected.metadata(forFormat: AVMetadataFormat.quickTimeMetadata.rawValue))
+            } else {
+                UUID?.none
+            }
+            guard item === player.currentItem else { return }
+            onSubtitleChoice?(id, chosen)
+        }
+    }
+
     private func statusChanged(_ status: AVPlayerItem.Status, of item: AVPlayerItem, resumeAt position: Double) {
         guard item === player.currentItem else { return }
         if status == .failed {
             problem = "This item could not be played. It may use an unsupported codec or be damaged."
         } else if status == .readyToPlay, !isReady {
             Task {
+                // Before the first sound: Even Loudness's volume and the subtitle to show.
+                await applyGain(gain, to: item)
+                await showOwnSubtitle(subtitleToShow, in: item)
                 await player.seek(to: CMTime(seconds: position, preferredTimescale: 600),
                                   toleranceBefore: .zero, toleranceAfter: .zero)
                 guard item === player.currentItem else { return }

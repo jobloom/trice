@@ -124,6 +124,20 @@ public enum Shortcuts {
         playPause, stop, previous, next, skipBack, skipForward, repeatMode, faster, slower,
         volumeUp, volumeDown, mute, goToCurrent, escape, showLibrary, miniPlayer,
     ]
+
+    /// Keys that do what a menu shortcut does, as in Music: ⌥⌘← and ⌥⌘→ skip like ← and →, and they
+    /// work while text is edited too, as no text field uses them.
+    public static let aliases: [KeyPress: Shortcut] = [
+        KeyPress(.leftArrow, [.option, .command]): skipBack,
+        KeyPress(.rightArrow, [.option, .command]): skipForward,
+    ]
+
+    /// Keys that do what a menu shortcut does while the video has the focus, where they move
+    /// through no list: ↑ and ↓ turn the volume up and down like ⌘↑ and ⌘↓.
+    public static let playerAliases: [KeyPress: Shortcut] = [
+        KeyPress(.upArrow): volumeUp,
+        KeyPress(.downArrow): volumeDown,
+    ]
 }
 
 /// Where the Mac app sends a key press before AppKit's usual order, in which a key goes to the
@@ -133,14 +147,20 @@ public enum KeyRoute: Equatable, Sendable {
     case textField
     /// To the menus first, so a shortcut does the same wherever the focus is, also on the video.
     case menusFirst
+    /// To the menus as another key, one of `Shortcuts.aliases` or `Shortcuts.playerAliases`.
+    case menus(as: KeyPress)
     /// AppKit's usual order.
     case usual
 }
 
 public enum KeyRouting {
     /// `editingText`: a text field is being edited. `inSheet`: the key window is a sheet, whose
-    /// default and Cancel buttons own Return and Escape.
-    public static func route(_ press: KeyPress, editingText: Bool, inSheet: Bool) -> KeyRoute {
+    /// default and Cancel buttons own Return and Escape. `onPlayer`: the video has the focus, or
+    /// fills the screen on its own.
+    public static func route(_ press: KeyPress, editingText: Bool, inSheet: Bool, onPlayer: Bool = false) -> KeyRoute {
+        if !inSheet, let shortcut = Shortcuts.aliases[press] ?? (onPlayer && !editingText ? Shortcuts.playerAliases[press] : nil) {
+            return .menus(as: shortcut.press)
+        }
         if editingText {
             if inSheet, press.modifiers.isEmpty, press.key == .returnKey || press.key == .escape { return .usual }
             return isTextEditing(press) ? .textField : .usual

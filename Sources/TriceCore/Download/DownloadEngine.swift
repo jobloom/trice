@@ -224,10 +224,13 @@ public actor DownloadEngine {
                                               audioTrackID: format.audioTrack?.id))
         }
         let stated = ([answer.duration] + parts.compactMap { $0.1.duration }).max() ?? 0
+        // The sound's own loudness, else any stream's: YouTube states the same for each.
+        let loudnessDb = parts.first { $0.0 != .video }?.1.loudnessDb ?? answer.formats.lazy.compactMap(\.loudnessDb).first
         let job = DownloadJob(id: UUID(), videoID: video.videoID, title: video.title, client: answer.client.name,
                               qualityLabel: label, createdAt: options.now(), streams: streams,
                               statedDuration: stated > 0 ? stated : nil, folderID: folderID, kind: kind,
-                              channel: video.author, thumbnailURL: video.thumbnailURL)
+                              channel: video.author, thumbnailURL: video.thumbnailURL,
+                              loudness: loudnessDb.map(Loudness.fromYouTube))
         try checkSpace(for: job)
         try FileManager.default.createDirectory(at: folder(for: job.id), withIntermediateDirectories: false)
         try save(job)
@@ -560,7 +563,8 @@ public actor DownloadEngine {
         let thumbnail = folder(for: job.id).appendingPathComponent(DownloadJob.thumbnailFileName)
         let staged = try await library.stageImport(
             from: output, title: job.title, sourceURL: YouTubeLink.watchURL(job.videoID), channel: job.channel,
-            artwork: FileManager.default.fileExists(atPath: thumbnail.path) ? thumbnail : nil, folderID: job.folderID)
+            artwork: FileManager.default.fileExists(atPath: thumbnail.path) ? thumbnail : nil, folderID: job.folderID,
+            loudness: job.loudness)
         var committing = job
         committing.stagedID = staged.id
         do {

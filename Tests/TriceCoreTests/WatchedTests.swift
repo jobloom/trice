@@ -95,9 +95,9 @@ import Testing
         #expect(download.sourceURL?.absoluteString == "https://www.youtube.com/watch?v=Fx7_q2Lr9aZ")
         #expect(await library.missingVideoIDs().isEmpty)
 
-        // Written as version 4, which a Trice that knows only version 3 opens read-only, so it can't
-        // drop the watched dates.
-        #expect(try catalogObject()["version"] as? Int == 4)
+        // Written as the current version, which a Trice that knows only version 3 opens read-only, so
+        // it can't drop the watched dates.
+        #expect(try catalogObject()["version"] as? Int == VideoLibrary.catalogVersion)
         let reopened = try VideoLibrary(directory: directory)
         #expect(reopened.health == LibraryHealth(), "the next launch has nothing to upgrade")
         #expect(await reopened.allVideos() == videos)
@@ -111,13 +111,13 @@ import Testing
         let video = try await library.importVideo(from: source(), duration: 100)
         try await library.setWatched([video.id], true)
         let watchedAt = try #require(await library.allVideos().first?.watchedAt)
-        #expect(try catalogObject()["version"] as? Int == 4)
+        #expect(try catalogObject()["version"] as? Int == VideoLibrary.catalogVersion)
         let reopened = try VideoLibrary(directory: directory)
         #expect(await reopened.allVideos().first?.watchedAt == watchedAt)
 
-        // Version 3 of Trice knows catalogs up to version 3: it opens this one read-only.
+        // An older Trice knows catalogs up to its own version: it opens a newer one read-only.
         var catalog = try catalogObject()
-        catalog["version"] = 5
+        catalog["version"] = VideoLibrary.catalogVersion + 1
         try JSONSerialization.data(withJSONObject: catalog).write(to: catalogFile)
         let newer = try VideoLibrary(directory: directory)
         #expect(newer.health.isReadOnly)
