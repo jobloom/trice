@@ -4,10 +4,14 @@ import TriceCore
 /// Player views the iPhone, iPad and Mac apps share: the transport bar, Up Next, the end of the
 /// queue, the music panel and artwork.
 extension LibraryModel {
-    /// "3 of 12": where the item playing is in its queue.
+    /// "3 of 12": where the item playing is in its queue, with "· 2 next" for the items put in with
+    /// Play Next and Add to Queue still to play.
     var queuePosition: String? {
-        guard let queue, queue.items.count > 1 else { return nil }
-        return "\(queue.currentIndex + 1) of \(queue.items.count)"
+        guard let queue else { return nil }
+        let added = queue.added.isEmpty ? nil : "\(queue.added.count) next"
+        let place = queue.items.count > 1 ? "\(queue.currentIndex + 1) of \(queue.items.count)" : nil
+        let parts = [place, added].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     /// The item set aside, while there is one.
@@ -87,6 +91,7 @@ struct TransportBar: View {
                 .help("Play the next item when this one ends")
                 .accessibilityIdentifier("play-next-automatically")
                 SleepTimerMenu(model: model)
+                playingNext
             }
         }
         .labelStyle(.iconOnly)
@@ -117,6 +122,8 @@ struct TransportBar: View {
                 Toggle("Play next automatically", isOn: playsNext)
                     .accessibilityIdentifier("play-next-automatically")
                 SleepTimerMenu(model: model)
+                    .labelStyle(.iconOnly)
+                playingNext
                     .labelStyle(.iconOnly)
             }
             .font(.footnote)
@@ -167,6 +174,17 @@ struct TransportBar: View {
 
     private var playsNext: Binding<Bool> {
         Binding(get: { model.playbackSettings.playsNextAutomatically }, set: { model.setPlaysNextAutomatically($0) })
+    }
+
+    /// Playing Next: the items put in with Play Next and Add to Queue, then the rest of the list.
+    private var playingNext: some View {
+        Button("Playing Next", systemImage: "list.bullet") { model.showsQueue.toggle() }
+            .onOff(model.showsQueue)
+            .help("What plays next (⌥⌘U)")
+            .accessibilityIdentifier("playing-next")
+            .popover(isPresented: $model.showsQueue, arrowEdge: .top) { QueueView(model: model) }
+            // Closed with the player, so it doesn't open again by itself when something plays next.
+            .onDisappear { model.showsQueue = false }
     }
 }
 
@@ -398,48 +416,15 @@ struct TimeSlider: View {
 }
 
 /// An item's picture: its artwork, or else a frame from its video, which is made in the background
-/// the first time and kept; a symbol until there is one.
+/// the first time and kept; a symbol until there is one. Read at its size from the library's
+/// thumbnails, like the rows'.
 struct ItemPicture: View {
     @ObservedObject var model: LibraryModel
     let video: Video
     var placeholder = "film"
-    /// The picture found for an item; it is not shown for another one.
-    @ViewState private var found: (id: UUID, url: URL?)?
 
     var body: some View {
-        ArtworkThumbnail(url: found?.id == video.id ? found?.url : model.artworkURL(for: video), placeholder: placeholder)
-            .task(id: video.id) {
-                let url = await model.picture(for: video)
-                found = (video.id, url)
-            }
-    }
-}
-
-/// An item's artwork, or a symbol while there is none.
-struct ArtworkThumbnail: View {
-    let url: URL?
-    var placeholder = "music.note"
-
-    var body: some View {
-        // The shape takes the space offered; the picture fills it and is cut to it, whatever its own
-        // shape, so a wide frame never spills over what is next to a square thumbnail.
-        RoundedRectangle(cornerRadius: 12).fill(.indigo.opacity(0.15))
-            .overlay {
-                if let url {
-                    AsyncImage(url: url) { image in
-                        image.resizable().scaledToFill()
-                    } placeholder: {
-                        symbol
-                    }
-                } else {
-                    symbol
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .accessibilityHidden(true)
-    }
-
-    private var symbol: some View {
-        Image(systemName: placeholder).font(.largeTitle).foregroundStyle(.indigo)
+        ItemThumbnail(video: video, thumbnails: model.thumbnails, maxPixels: ItemThumbnail.largePixels,
+                      placeholder: placeholder, cornerRadius: 12, symbolFont: .largeTitle)
     }
 }

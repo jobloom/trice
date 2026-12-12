@@ -91,10 +91,18 @@ public struct Shortcut: Hashable, Sendable {
 }
 
 public enum Shortcuts {
+    /// A new playlist, as in Music.
+    public static let newPlaylist = Shortcut("New Playlist", in: "File", .character("n"), .command)
     public static let newFolder = Shortcut("New Folder", in: "File", .character("n"), [.shift, .command])
     public static let importFiles = Shortcut("Import…", in: "File", .character("o"), .command)
     public static let download = Shortcut("Download from YouTube…", in: "File", .character("d"), [.shift, .command])
     public static let find = Shortcut("Find…", in: "Edit", .character("f"), .command)
+    /// The list on screen as rows, or as a grid of large pictures, as in Notes.
+    public static let asList = Shortcut("as List", in: "View", .character("1"), .command)
+    public static let asGrid = Shortcut("as Grid", in: "View", .character("2"), .command)
+    /// What plays next: the items added with Play Next and Add to Queue, then the rest of the list,
+    /// as Music shows its queue.
+    public static let playingNext = Shortcut("Show Playing Next", in: "View", .character("u"), [.option, .command])
     public static let play = Shortcut("Play", in: "Item", .returnKey)
     /// The Info sheet: title, artist or channel, folder, and what Trice knows of the item.
     public static let info = Shortcut("Get Info", in: "Item", .character("i"), .command)
@@ -120,7 +128,7 @@ public enum Shortcuts {
 
     /// In the order the menus show them.
     public static let all: [Shortcut] = [
-        newFolder, importFiles, download, find, play, info, rename, remove,
+        newPlaylist, newFolder, importFiles, download, find, asList, asGrid, playingNext, play, info, rename, remove,
         playPause, stop, previous, next, skipBack, skipForward, repeatMode, faster, slower,
         volumeUp, volumeDown, mute, goToCurrent, escape, showLibrary, miniPlayer,
     ]
@@ -145,6 +153,9 @@ public enum Shortcuts {
 public enum KeyRoute: Equatable, Sendable {
     /// Straight to the text field being edited; the menus never see it.
     case textField
+    /// Straight to the view with the focus, the grid, which moves its selection with the arrows; the
+    /// menus never see it.
+    case focusedView
     /// To the menus first, so a shortcut does the same wherever the focus is, also on the video.
     case menusFirst
     /// To the menus as another key, one of `Shortcuts.aliases` or `Shortcuts.playerAliases`.
@@ -156,10 +167,19 @@ public enum KeyRoute: Equatable, Sendable {
 public enum KeyRouting {
     /// `editingText`: a text field is being edited. `inSheet`: the key window is a sheet, whose
     /// default and Cancel buttons own Return and Escape. `onPlayer`: the video has the focus, or
-    /// fills the screen on its own.
-    public static func route(_ press: KeyPress, editingText: Bool, inSheet: Bool, onPlayer: Bool = false) -> KeyRoute {
+    /// fills the screen on its own. `inGrid`: the grid has the focus, where the arrows, also with ⇧,
+    /// move through the items as in Finder, rather than skip as ← and → do elsewhere (⌥⌘← and ⌥⌘→
+    /// still skip).
+    public static func route(_ press: KeyPress, editingText: Bool, inSheet: Bool, onPlayer: Bool = false,
+                             inGrid: Bool = false) -> KeyRoute {
         if !inSheet, let shortcut = Shortcuts.aliases[press] ?? (onPlayer && !editingText ? Shortcuts.playerAliases[press] : nil) {
             return .menus(as: shortcut.press)
+        }
+        if inGrid, !editingText, !inSheet, press.modifiers.isSubset(of: .shift) {
+            switch press.key {
+            case .leftArrow, .rightArrow, .upArrow, .downArrow: return .focusedView
+            default: break
+            }
         }
         if editingText {
             if inSheet, press.modifiers.isEmpty, press.key == .returnKey || press.key == .escape { return .usual }

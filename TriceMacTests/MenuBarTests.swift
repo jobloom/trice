@@ -40,15 +40,18 @@ struct MenuBarTests {
         #expect(remove.keyEquivalent == "\u{8}")
     }
 
-    /// The library's commands without a key: Mark as Watched and Unwatched and Remove Watched Videos
-    /// in Item, the four orders and two directions in View > Sort By, and Edit's Undo and Redo, which
-    /// take the library's changes back and put them back.
+    /// The library's commands without a key: Mark as Watched and Unwatched, Remove Watched Videos,
+    /// Play Next, Add to Queue and Add to Playlist in Item, the four orders and two directions in View >
+    /// Sort By, and Edit's Undo and Redo, which take the library's changes back and put them back.
     @Test func theLibrarysOtherCommandsAreInTheirMenus() async throws {
         let menu = try await mainMenu()
         let itemMenu = try #require(menu.items.first { $0.title == "Item" }?.submenu)
-        for title in ["Get Info", "Add Subtitles…", "Mark as Watched", "Mark as Unwatched", "Remove Watched Videos…"] {
+        for title in ["Get Info", "Add Subtitles…", "Mark as Watched", "Mark as Unwatched", "Remove Watched Videos…",
+                      "Play Next", "Add to Queue", "Add to Playlist"] {
             #expect(!items(titled: title, in: itemMenu).isEmpty, "Item > \(title)")
         }
+        #expect(items(titled: "Add to Playlist", in: itemMenu).first?.submenu.map { !items(titled: "New Playlist…", in: $0).isEmpty }
+                == true, "Item > Add to Playlist > New Playlist…")
         // Controls: Even Loudness, the sleep timer and its times, Stop After Current Item and Resume Music.
         let controls = try #require(menu.items.first { $0.title == "Controls" }?.submenu)
         for title in ["Even Loudness", "Stop After Current Item", "Resume Music"] {

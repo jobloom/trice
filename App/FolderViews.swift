@@ -39,6 +39,7 @@ extension LibraryModel {
         case .unwatched: "Unwatched"
         case .unfiled: "Unfiled"
         case let .folder(id): folder(id)?.name ?? "Folder"
+        case let .playlist(id): playlist(id)?.name ?? "Playlist"
         }
     }
 
@@ -51,6 +52,7 @@ extension LibraryModel {
         case .unwatched: "eye.slash"
         case .unfiled: "tray"
         case let .folder(id): folder(id)?.systemImage ?? "folder"
+        case .playlist: Playlist.systemImage
         }
     }
 
@@ -70,9 +72,11 @@ extension LibraryModel {
         return parts.joined(separator: ", ")
     }
 
-    /// How UI tests find a list in the sidebar: all, continue, unfiled, or folder-<name>.
+    /// How UI tests find a list in the sidebar: all, continue, unfiled, folder-<name> or
+    /// playlist-<name>.
     func identifier(of scope: LibraryScope) -> String {
-        scope.folderID.map { "folder-" + (folder($0)?.name ?? $0.uuidString) } ?? scope.key
+        if let id = scope.playlistID { return "playlist-" + (playlist(id)?.name ?? id.uuidString) }
+        return scope.folderID.map { "folder-" + (folder($0)?.name ?? $0.uuidString) } ?? scope.key
     }
 
     /// The folder the items in `ids` share: `.some(nil)` when all are Unfiled, nil when they differ.
@@ -466,6 +470,17 @@ struct ScopeEmptyView: View {
                 } actions: { addButtons }
             case .all:
                 ContentUnavailableView("No items", systemImage: "rectangle.stack")
+            case .playlist:
+                ContentUnavailableView {
+                    Label("“\(title)” is empty", systemImage: Playlist.systemImage)
+                } description: {
+                    #if os(macOS)
+                    Text("Drag items here from any list, or choose Add to Playlist in an item’s menu. "
+                         + "Each stays in its folder too.")
+                    #else
+                    Text("Choose Add to Playlist in an item’s menu to put it here. Each stays in its folder too.")
+                    #endif
+                }
             }
         }
     }

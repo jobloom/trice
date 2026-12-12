@@ -1,4 +1,3 @@
-import AVFoundation
 import SwiftUI
 import TriceCore
 import UniformTypeIdentifiers
@@ -48,9 +47,8 @@ struct MissingVideoView: View {
 
 struct VideoRow: View {
     let video: Video
-    let url: URL?
-    /// A downloaded item's thumbnail, shown in place of a frame of the video.
-    var artwork: URL? = nil
+    /// Where the row's picture comes from: the item's artwork, or its video's frame, made once.
+    let thumbnails: ThumbnailCache?
     let isMissing: Bool
     /// The item in the player: marked, so it can be found while browsing.
     var isPlaying = false
@@ -58,7 +56,6 @@ struct VideoRow: View {
     var isWatched = false
     /// The item's folder, in lists that show several folders.
     var folderName: String? = nil
-    @ViewState private var thumbnail: CGImage?
 
     #if os(macOS)
     private let thumbnailSize = CGSize(width: 72, height: 48)
@@ -71,15 +68,12 @@ struct VideoRow: View {
     var body: some View {
         HStack(spacing: 14) {
             ZStack {
-                RoundedRectangle(cornerRadius: 10).fill(.indigo.opacity(0.12))
                 if isMissing {
+                    RoundedRectangle(cornerRadius: 10).fill(.indigo.opacity(0.12))
                     Image(systemName: "exclamationmark.icloud").foregroundStyle(.orange)
-                } else if artwork != nil || video.isAudio {
-                    ArtworkThumbnail(url: artwork, placeholder: video.isAudio ? "music.note" : "play.fill")
-                } else if let thumbnail {
-                    Image(decorative: thumbnail, scale: 1).resizable().scaledToFill()
                 } else {
-                    Image(systemName: "play.fill").foregroundStyle(.indigo)
+                    ItemThumbnail(video: video, thumbnails: thumbnails, maxPixels: ItemThumbnail.rowPixels,
+                                  placeholder: video.isAudio ? "music.note" : "play.fill")
                 }
             }
             .frame(width: thumbnailSize.width, height: thumbnailSize.height)
@@ -115,17 +109,6 @@ struct VideoRow: View {
         // One element, read as a sentence: title, folder, length, size and progress.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spokenDescription)
-        .task(id: isMissing ? nil : video.id) {
-            guard !isMissing, artwork == nil, !video.isAudio, let url else { return }
-            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
-            generator.appliesPreferredTrackTransform = true
-            generator.maximumSize = CGSize(width: 320, height: 180)
-            // A tenth of the way in, up to half a minute: the first frame is often black.
-            let time = CMTime(seconds: min(video.duration / 10, 30), preferredTimescale: 600)
-            if let frame = try? await generator.image(at: time), !Task.isCancelled {
-                thumbnail = frame.image
-            }
-        }
     }
 }
 
@@ -134,6 +117,13 @@ extension VideoRow {
     /// 12 seconds, 222 KB, 62 percent watched, resume at 3 minutes, 13 seconds", or "Ocean Hours,
     /// watched, with subtitles, …".
     var spokenDescription: String {
+        Self.spokenDescription(of: video, isPlaying: isPlaying, isWatched: isWatched, isMissing: isMissing,
+                               folderName: folderName)
+    }
+
+    /// An item read as a sentence, as its row and its grid cell read it.
+    static func spokenDescription(of video: Video, isPlaying: Bool, isWatched: Bool, isMissing: Bool,
+                                  folderName: String?) -> String {
         var parts = [video.title]
         if isPlaying { parts.append("now playing") }
         if isWatched { parts.append("watched") }
@@ -148,6 +138,58 @@ extension VideoRow {
             parts.append("\(Int((video.progress * 100).rounded())) percent watched, resume at " + TimeSlider.spoken(video.position))
         }
         return parts.joined(separator: ", ")
+    }
+}
+
+/// An item's picture from the library's thumbnails (#9, P1-4): its artwork, such as a download's
+/// YouTube thumbnail, or else the frame made once from its video a tenth of the way in, read at
+/// `maxPixels` and kept in memory. It shows at once when it is in memory, as when a row scrolls back
+/// into view, and otherwise as soon as it is read, in the background; until then, and for a sound
+/// file without artwork, a symbol.
+struct ItemThumbnail: View {
+    let video: Video
+    let thumbnails: ThumbnailCache?
+    /// The longest side the picture is read at, in pixels.
+    let maxPixels: Int
+    var placeholder = "play.fill"
+    var cornerRadius: CGFloat = 10
+    var symbolFont: Font = .body
+    /// The picture read for an item; it is not shown for another one.
+    @ViewState private var loaded: Loaded?
+
+    private struct Loaded {
+        let id: UUID
+        let image: CGImage
+    }
+
+    #if os(macOS)
+    /// A row's picture, 72 points wide on a Retina display, and a grid cell's or the player's.
+    static let rowPixels = 160
+    #else
+    /// A row's picture, 96 points wide at three pixels a point, and a grid cell's or the player's.
+    static let rowPixels = 288
+    #endif
+    static let largePixels = 640
+
+    var body: some View {
+        let image = loaded?.id == video.id ? loaded?.image : thumbnails?.cached(video, maxPixels: maxPixels)
+        // The shape takes the space offered; the picture fills it and is cut to it, whatever its own
+        // shape, so a wide frame never spills over what is next to a square one.
+        RoundedRectangle(cornerRadius: cornerRadius).fill(.indigo.opacity(0.12))
+            .overlay {
+                if let image {
+                    Image(decorative: image, scale: 1).resizable().scaledToFill()
+                } else {
+                    Image(systemName: placeholder).font(symbolFont).foregroundStyle(.indigo)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+            .accessibilityHidden(true)
+            .task(id: video.id) {
+                guard let thumbnails, thumbnails.cached(video, maxPixels: maxPixels) == nil else { return }
+                guard let image = await thumbnails.image(for: video, maxPixels: maxPixels), !Task.isCancelled else { return }
+                loaded = Loaded(id: video.id, image: image)
+            }
     }
 }
 

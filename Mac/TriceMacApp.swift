@@ -85,8 +85,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Local monitors run on the main thread, before the menus look for a key equivalent.
+        let window = window
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            MainActor.assumeIsolated { TextEditingKeys.handle(event) } ? nil : event
+            MainActor.assumeIsolated { TextEditingKeys.handle(event, gridFocused: window.isGridFocused) } ? nil : event
         }
     }
 

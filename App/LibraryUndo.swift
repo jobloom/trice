@@ -20,7 +20,15 @@ final class LibraryChange {
         case editFolder(before: Folder, after: Folder)
         /// Subtitles added to a video: the video before and after.
         case subtitles(before: Video, after: Video)
+        /// Items added to a playlist, taken out of it or moved in it: what it held before and after.
+        case playlistItems(Playlist, PlaylistEdit, before: [UUID], after: [UUID])
+        case createPlaylist(Playlist)
+        case deletePlaylist(Playlist)
+        case renamePlaylist(before: Playlist, after: Playlist)
     }
+
+    /// What a change to a playlist's items did.
+    enum PlaylistEdit { case add, remove, reorder }
 
     fileprivate(set) var kind: Kind
     /// What Edit > Undo and Redo say after their own word: "Remove “Midnight Hills”".
@@ -41,7 +49,8 @@ final class LibraryChange {
         switch kind {
         case let .remove(removed, _): removed.isEmpty ? nil : removed
         case let .deleteFolder(deleted, _): deleted.removed.isEmpty ? nil : deleted.removed
-        case .move, .editDetails, .setWatched, .editFolder, .subtitles: nil
+        case .move, .editDetails, .setWatched, .editFolder, .subtitles, .playlistItems, .createPlaylist, .deletePlaylist,
+             .renamePlaylist: nil
         }
     }
 }
@@ -185,6 +194,20 @@ extension LibraryModel {
                 await refresh()
             case let .subtitles(before, _):
                 try await placeSubtitles(before.subtitles, shown: before.shownSubtitle, for: before.id)
+            case let .playlistItems(playlist, _, before, _):
+                guard self.playlist(playlist.id) != nil else { return }
+                try await placePlaylistItems(playlist.id, before)
+            case let .createPlaylist(playlist):
+                guard self.playlist(playlist.id) != nil else { return }
+                try await library.deletePlaylist(playlist.id)
+                await refresh()
+            case let .deletePlaylist(playlist):
+                try await library.restorePlaylist(playlist)
+                await refresh()
+            case let .renamePlaylist(before, _):
+                guard self.playlist(before.id) != nil else { return }
+                try await library.renamePlaylist(before.id, to: before.name)
+                await refresh()
             }
         } catch {
             problem = "“\(change.name)” could not be undone. \(error.localizedDescription)"
@@ -232,6 +255,20 @@ extension LibraryModel {
             case let .subtitles(_, after):
                 guard listed.contains(after.id) else { return }
                 try await placeSubtitles(after.subtitles, shown: after.shownSubtitle, for: after.id)
+            case let .playlistItems(playlist, _, _, after):
+                guard self.playlist(playlist.id) != nil else { return }
+                try await placePlaylistItems(playlist.id, after)
+            case let .createPlaylist(playlist):
+                try await library.restorePlaylist(playlist)
+                await refresh()
+            case let .deletePlaylist(playlist):
+                guard self.playlist(playlist.id) != nil else { return }
+                try await library.deletePlaylist(playlist.id)
+                await refresh()
+            case let .renamePlaylist(_, after):
+                guard self.playlist(after.id) != nil else { return }
+                try await library.renamePlaylist(after.id, to: after.name)
+                await refresh()
             }
         } catch {
             problem = "“\(change.name)” could not be redone. \(error.localizedDescription)"
@@ -259,6 +296,18 @@ extension LibraryModel {
             "Delete Folder “\(deleted.folder.name)”"
         case let .editFolder(before, after):
             before.kind == after.kind ? "Rename Folder" : "Edit Folder"
+        case let .playlistItems(playlist, edit, _, _):
+            switch edit {
+            case .add: "Add to Playlist “\(playlist.name)”"
+            case .remove: "Remove from Playlist “\(playlist.name)”"
+            case .reorder: "Reorder Playlist “\(playlist.name)”"
+            }
+        case let .createPlaylist(playlist):
+            "New Playlist “\(playlist.name)”"
+        case let .deletePlaylist(playlist):
+            "Delete Playlist “\(playlist.name)”"
+        case .renamePlaylist:
+            "Rename Playlist"
         }
     }
 
@@ -280,6 +329,23 @@ extension LibraryModel {
             "Saved the folder “\(after.name)”."
         case let .subtitles(_, after):
             "Added subtitles to “\(after.title)”."
+        case let .playlistItems(playlist, edit, before, after):
+            switch edit {
+            case .add:
+                after.count - before.count == 1 ? "Added to “\(playlist.name)”."
+                    : "Added \(after.count - before.count) items to “\(playlist.name)”."
+            case .remove:
+                before.count - after.count == 1 ? "Removed from “\(playlist.name)”."
+                    : "Removed \(before.count - after.count) items from “\(playlist.name)”."
+            case .reorder:
+                "Reordered “\(playlist.name)”."
+            }
+        case let .createPlaylist(playlist):
+            "Made the playlist “\(playlist.name)”."
+        case let .deletePlaylist(playlist):
+            "Deleted the playlist “\(playlist.name)”."
+        case let .renamePlaylist(_, after):
+            "Renamed the playlist “\(after.name)”."
         }
     }
 

@@ -1,7 +1,8 @@
 import Foundation
 
-/// What the library's list shows: every item, a smart view, the items in no folder, or one folder.
-/// The sidebar lists them in the order of `lists`, then the folders.
+/// What the library's list shows: every item, a smart view, the items in no folder, one folder or
+/// one playlist. The sidebar lists them in the order of `lists`, then the folders, then the
+/// playlists.
 public enum LibraryScope: Hashable, Sendable {
     case all
     /// Videos started and not watched to the end. Music never shows here: it keeps no position.
@@ -15,6 +16,8 @@ public enum LibraryScope: Hashable, Sendable {
     /// Items in no folder.
     case unfiled
     case folder(UUID)
+    /// The items of a playlist, in the playlist's order.
+    case playlist(UUID)
 
     /// The lists above the folders in the sidebar, in its order.
     public static let lists: [LibraryScope] = [.all, .continueWatching, .recentlyAdded, .recentlyPlayed, .unwatched, .unfiled]
@@ -28,18 +31,25 @@ public enum LibraryScope: Hashable, Sendable {
         return nil
     }
 
+    /// The playlist this scope shows, if it is one.
+    public var playlistID: UUID? {
+        if case let .playlist(id) = self { return id }
+        return nil
+    }
+
     /// Whether the list is chosen by what items are or what happened to them, rather than by where
     /// they are filed: Continue Watching, Recently Added, Recently Played and Unwatched.
     public var isSmart: Bool {
         switch self {
         case .continueWatching, .recentlyAdded, .recentlyPlayed, .unwatched: true
-        case .all, .unfiled, .folder: false
+        case .all, .unfiled, .folder, .playlist: false
         }
     }
 
     /// Whether `video` belongs in this scope. `folders` are the library's folders, for the kind of
-    /// the folder an item is in; `now` is when Recently Added and Recently Played look back from.
-    public func contains(_ video: Video, folders: [Folder], now: Date = Date()) -> Bool {
+    /// the folder an item is in; `playlists` the library's playlists; `now` is when Recently Added
+    /// and Recently Played look back from.
+    public func contains(_ video: Video, folders: [Folder], playlists: [Playlist] = [], now: Date = Date()) -> Bool {
         switch self {
         case .all: true
         case .continueWatching:
@@ -49,23 +59,32 @@ public enum LibraryScope: Hashable, Sendable {
         case .unwatched: !video.isWatched && video.playbackKind(among: folders) == .video
         case .unfiled: video.folderID == nil
         case let .folder(id): video.folderID == id
+        case let .playlist(id): playlists.first { $0.id == id }?.items.contains(video.id) == true
         }
     }
 
-    /// The items of this scope that match `search`, in `order`. The search finds titles and
-    /// artists or channels.
-    public func items(_ videos: [Video], folders: [Folder], search: String = "", order: ItemOrder,
-                      now: Date = Date()) -> [Video] {
+    /// The items of this scope that match `search`, in `order`; a playlist's in its own order. The
+    /// search finds titles and artists or channels.
+    public func items(_ videos: [Video], folders: [Folder], playlists: [Playlist] = [], search: String = "",
+                      order: ItemOrder, now: Date = Date()) -> [Video] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let id = playlistID {
+            guard let playlist = playlists.first(where: { $0.id == id }) else { return [] }
+            let byID = Dictionary(videos.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            return playlist.items.compactMap { byID[$0] }.filter { $0.matches(query) }
+        }
         return order.sorted(videos.filter { contains($0, folders: folders, now: now) && $0.matches(query) })
     }
+
+    /// Whether the person sorts this list: a playlist keeps the order it is given instead.
+    public var isSortable: Bool { playlistID == nil }
 
     /// How a list is sorted until its order is changed. A Video folder goes by title, so a series
     /// plays 1, 2, 3; a Music folder keeps the order its items were added; Continue Watching and
     /// Recently Played start with what was played last; the other lists show the newest first.
     public func defaultOrder(among folders: [Folder]) -> ItemOrder {
         switch self {
-        case .all, .unfiled, .recentlyAdded, .unwatched: .newestFirst
+        case .all, .unfiled, .recentlyAdded, .unwatched, .playlist: .newestFirst
         case .continueWatching, .recentlyPlayed: .lastPlayed
         case let .folder(id): folders.first { $0.id == id }?.kind == .music ? .oldestFirst : .title
         }
@@ -81,6 +100,7 @@ public enum LibraryScope: Hashable, Sendable {
         case .unwatched: "unwatched"
         case .unfiled: "unfiled"
         case let .folder(id): "folder:" + id.uuidString.lowercased()
+        case let .playlist(id): "playlist:" + id.uuidString.lowercased()
         }
     }
 
@@ -93,8 +113,13 @@ public enum LibraryScope: Hashable, Sendable {
         case "unwatched": self = .unwatched
         case "unfiled": self = .unfiled
         default:
-            guard key.hasPrefix("folder:"), let id = UUID(uuidString: String(key.dropFirst(7))) else { return nil }
-            self = .folder(id)
+            if key.hasPrefix("folder:"), let id = UUID(uuidString: String(key.dropFirst(7))) {
+                self = .folder(id)
+            } else if key.hasPrefix("playlist:"), let id = UUID(uuidString: String(key.dropFirst(9))) {
+                self = .playlist(id)
+            } else {
+                return nil
+            }
         }
     }
 
@@ -231,9 +256,10 @@ public struct ListSummary: Equatable, Sendable {
 
 extension LibraryScope {
     /// The summary of this scope's items: `missing` are those whose copy is not on this device.
-    public func summary(_ videos: [Video], folders: [Folder], missing: Set<UUID> = [], now: Date = Date()) -> ListSummary {
+    public func summary(_ videos: [Video], folders: [Folder], playlists: [Playlist] = [], missing: Set<UUID> = [],
+                        now: Date = Date()) -> ListSummary {
         var summary = ListSummary()
-        for video in videos where contains(video, folders: folders, now: now) {
+        for video in videos where contains(video, folders: folders, playlists: playlists, now: now) {
             let size = missing.contains(video.id) ? 0 : video.byteCount
             summary.count += 1
             summary.bytes += size

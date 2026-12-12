@@ -1,12 +1,12 @@
-import AVFoundation
 import SwiftUI
 import TriceCore
 import UniformTypeIdentifiers
 
-/// The Mac window: All, the smart views, Unfiled and the folders in the sidebar, the chosen list in
-/// the middle and the player on the right. A click selects, ⌘-click and ⇧-click select several;
-/// Play, a double-click, Return or Space plays, and what plays stays in the player while the lists
-/// are browsed. The library's changes go into the window's Edit > Undo.
+/// The Mac window: All, the smart views, Unfiled, the folders and the playlists in the sidebar, the
+/// chosen list in the middle, as rows or as a grid, and the player on the right. A click selects,
+/// ⌘-click and ⇧-click select several; Play, a double-click, Return or Space plays, and what plays
+/// stays in the player while the lists are browsed. The library's changes go into the window's
+/// Edit > Undo.
 struct MacLibraryView: View {
     @ObservedObject var model: LibraryModel
     @Bindable var state: LibraryWindowState
@@ -16,6 +16,8 @@ struct MacLibraryView: View {
 
     private var currentScope: LibraryScope { state.scope ?? .all }
     private var visible: [Video] { model.items(in: currentScope, search: state.search) }
+    /// The playlist on screen, if it is one.
+    private var currentPlaylist: Playlist? { model.playlist(currentScope.playlistID) }
     private var selectedVideos: [Video] { visible.filter { state.selection.contains($0.id) } }
     private var nowPlayingVideo: Video? { model.videos.first { $0.id == model.nowPlaying } }
     /// Where imports and downloads go: the folder on screen, else Unfiled.
@@ -27,11 +29,11 @@ struct MacLibraryView: View {
     private var isPresenting: Bool {
         state.showDownload || state.info != nil || state.removing != nil || state.folderSheet != nil
             || state.deletingFolder != nil || state.removingWatched != nil || model.problem != nil
-            || model.duplicateImport != nil
+            || model.duplicateImport != nil || state.playlistSheet != nil
     }
 
     var body: some View {
-        withConfirmations(withDialogs(windowContent))
+        withConfirmations(withDialogs(withPlaylistSheet(windowContent)))
             .focusedSceneValue(\.libraryActions, menuActions)
             .onChange(of: model.nowPlaying) { _, id in savedNowPlaying = id?.uuidString ?? "" }
             .onChange(of: state.scope) { _, scope in
@@ -41,6 +43,10 @@ struct MacLibraryView: View {
             .onChange(of: model.folders) { _, folders in
                 // The folder on screen was deleted.
                 if let id = state.scope?.folderID, !folders.contains(where: { $0.id == id }) { state.scope = .all }
+            }
+            .onChange(of: model.playlists) { _, playlists in
+                // The playlist on screen was deleted.
+                if let id = state.scope?.playlistID, !playlists.contains(where: { $0.id == id }) { state.scope = .all }
             }
             .onChange(of: model.isLoading) { _, isLoading in if !isLoading { restoreState() } }
             // A download's notification, or Show, asks to show an item: when it asks, and when the
@@ -61,8 +67,12 @@ struct MacLibraryView: View {
                 splitView
             }
         }
-        // The window's undo manager is Edit > Undo's: the library's changes go there.
-        .background(LibraryWindowMarker { window in model.undoManager = window?.undoManager })
+        // The window's undo manager is Edit > Undo's: the library's changes go there. Edit > Select All
+        // reaches the grid through the window.
+        .background(LibraryWindowMarker { window in
+            model.undoManager = window?.undoManager
+            if let window { GridSelectAll.install(in: window, state: state) }
+        })
         .toolbar(state.isFullScreen && model.nowPlaying != nil ? .hidden : .automatic, for: .windowToolbar)
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willEnterFullScreenNotification)) { note in
             guard (note.object as? NSWindow)?.identifier == LibraryWindowState.windowIdentifier else { return }
@@ -79,8 +89,12 @@ struct MacLibraryView: View {
             sidebar
                 .navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 320)
         } content: {
-            itemList
-                .navigationSplitViewColumnWidth(min: 280, ideal: 340, max: 560)
+            // The grid wants room for at least two columns of pictures, and can take most of the window.
+            if model.layout(for: currentScope) == .grid {
+                itemList.navigationSplitViewColumnWidth(min: 440, ideal: 660, max: 1400)
+            } else {
+                itemList.navigationSplitViewColumnWidth(min: 280, ideal: 340, max: 560)
+            }
         } detail: {
             detail
         }
@@ -108,6 +122,18 @@ struct MacLibraryView: View {
         // Edit > Paste (⌘V) outside a text field: YouTube links open the download sheet filled in,
         // files copied in Finder are imported into the list on screen.
         .onPasteCommand(of: [.fileURL, .url, .plainText]) { providers in paste(providers) }
+    }
+
+    /// The playlist sheet: in a chain of its own, so that each is short enough for the compiler to
+    /// type-check in reasonable time.
+    private func withPlaylistSheet(_ content: some View) -> some View {
+        content
+        .sheet(item: $state.playlistSheet) { draft in
+            PlaylistEditor(draft: draft, model: model) { playlist in
+                // A playlist made with New Playlist opens; one made for items stays put.
+                if case let .create(items) = draft.purpose, items.isEmpty { state.scope = .playlist(playlist.id) }
+            }
+        }
     }
 
     private func withDialogs(_ content: some View) -> some View {
@@ -203,26 +229,48 @@ struct MacLibraryView: View {
                         }
                 }
             }
+            if !model.playlists.isEmpty {
+                Section("Playlists") {
+                    ForEach(model.playlists) { playlist in
+                        scopeRow(.playlist(playlist.id))
+                            .contextMenu {
+                                if canChange {
+                                    Button("Rename Playlist…") { state.playlistSheet = PlaylistDraft(.rename(playlist)) }
+                                    Divider()
+                                    Button("Delete Playlist", role: .destructive) {
+                                        Task { await model.deletePlaylist(playlist) }
+                                    }
+                                }
+                            }
+                    }
+                }
+            }
         }
         .listStyle(.sidebar)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            HStack {
+            HStack(spacing: 14) {
                 Button { state.folderSheet = FolderDraft(.create(moving: [])) } label: {
                     Label("New Folder", systemImage: "folder.badge.plus")
                 }
-                .buttonStyle(.borderless)
-                .disabled(!canChange)
                 .help("Make a folder for music or videos (⇧⌘N)")
                 .accessibilityIdentifier("new-folder")
+                Button { state.playlistSheet = PlaylistDraft(.create(adding: [])) } label: {
+                    Label("New Playlist", systemImage: Playlist.systemImage)
+                }
+                .labelStyle(.iconOnly)
+                .help("Make a playlist of items from any folder (⌘N)")
+                .accessibilityIdentifier("new-playlist")
                 Spacer()
             }
+            .buttonStyle(.borderless)
+            .disabled(!canChange)
             .padding(.horizontal, 12).padding(.vertical, 10)
         }
         .navigationTitle("Trice")
     }
 
-    /// A list in the sidebar. Items dragged onto Unfiled or a folder move there; files dropped on
-    /// it are imported into it.
+    /// A list in the sidebar. Items dragged onto Unfiled or a folder move there, and onto a playlist
+    /// join it; files dropped on it are imported into it.
     private func scopeRow(_ scope: LibraryScope) -> some View {
         ScopeLabel(title: model.title(of: scope), systemImage: model.systemImage(of: scope), count: model.count(in: scope),
                    unwatched: model.unwatchedBadge(of: scope))
@@ -266,11 +314,13 @@ struct MacLibraryView: View {
                                importFiles: openImporter,
                                download: model.downloads == nil ? nil : { openDownload() })
                     .frame(maxHeight: .infinity)
+            } else if model.layout(for: currentScope) == .grid {
+                itemGrid(items)
             } else {
                 ScrollViewReader { proxy in
                     List(selection: $state.selection) {
                         ForEach(items) { video in
-                            VideoRow(video: video, url: model.localURL(for: video), artwork: model.artworkURL(for: video),
+                            VideoRow(video: video, thumbnails: model.thumbnails,
                                      isMissing: model.missing.contains(video.id), isPlaying: model.nowPlaying == video.id,
                                      isWatched: model.showsWatched(video), folderName: folderName(of: video))
                                 // The list's own dragging, which keeps clicks selecting; a drag of a selected row carries
@@ -278,13 +328,15 @@ struct MacLibraryView: View {
                                 .itemProvider { NSItemProvider(object: ItemDrag.url(for: dragged(video.id, among: items)) as NSURL) }
                                 .accessibilityIdentifier("item-" + video.title)
                         }
+                        // A playlist's own order, which a drag changes, while the whole playlist shows.
+                        .onMove(perform: canReorder ? { offsets, destination in reorder(offsets, to: destination) } : nil)
                     }
                     .contextMenu(forSelectionType: UUID.self) { ids in
                         itemMenu(ids)
                     } primaryAction: { ids in
                         play(ids)
                     }
-                    .onDeleteCommand { if canChange, !state.selection.isEmpty { state.removing = ItemSet(state.selection) } }
+                    .onDeleteCommand { deleteSelected() }
                     .onChange(of: state.reveal) { _, id in
                         guard let id else { return }
                         withAnimation { proxy.scrollTo(id, anchor: .center) }
@@ -298,7 +350,7 @@ struct MacLibraryView: View {
             VStack(spacing: 0) {
                 if model.isAvailable, !items.isEmpty {
                     ListStatus(summary: model.summary(of: currentScope),
-                               removeWatched: canChange ? { askToRemoveWatched(in: currentScope) } : nil)
+                               removeWatched: canChange && currentPlaylist == nil ? { askToRemoveWatched(in: currentScope) } : nil)
                         .buttonStyle(.link)
                         .padding(.horizontal, 12).padding(.vertical, 6)
                         .background(.bar)
@@ -314,15 +366,53 @@ struct MacLibraryView: View {
         }
         .navigationTitle(model.title(of: currentScope))
         .toolbar {
-            ToolbarItem { SortMenu(model: model, scope: currentScope) }
+            ToolbarItemGroup {
+                LayoutPicker(layout: Binding(get: { model.layout(for: currentScope) },
+                                             set: { model.setLayout($0, for: currentScope) }))
+                if currentScope.isSortable { SortMenu(model: model, scope: currentScope) }
+            }
         }
+    }
+
+    /// The list on screen as a grid of large pictures.
+    private func itemGrid(_ items: [Video]) -> some View {
+        ItemGrid(items: items, selection: $state.selection, thumbnails: model.thumbnails, missing: model.missing,
+                 nowPlaying: model.nowPlaying, isWatched: { (video: Video) -> Bool in model.showsWatched(video) },
+                 folderName: { (video: Video) -> String? in folderName(of: video) },
+                 play: { (ids: Set<UUID>) in play(ids) }, reveal: $state.reveal,
+                 menu: { (ids: Set<UUID>) in itemMenu(ids) },
+                 dragged: { (id: UUID) -> URL in ItemDrag.url(for: dragged(id, among: items)) },
+                 delete: { deleteSelected() }, focusChanged: { (focused: Bool) in state.isGridFocused = focused },
+                 selectAllRequests: state.selectAllRequests)
     }
 
     /// The folder of each item, in the lists that show several folders.
     private func folderName(of video: Video) -> String? {
         switch currentScope {
-        case .all, .continueWatching, .recentlyAdded, .recentlyPlayed, .unwatched: model.folder(video.folderID)?.name ?? "Unfiled"
+        case .all, .continueWatching, .recentlyAdded, .recentlyPlayed, .unwatched, .playlist:
+            model.folder(video.folderID)?.name ?? "Unfiled"
         case .unfiled, .folder: nil
+        }
+    }
+
+    /// A playlist's items can be dragged into another order while the whole playlist shows.
+    private var canReorder: Bool { canChange && currentPlaylist != nil && state.search.isEmpty }
+
+    private func reorder(_ offsets: IndexSet, to destination: Int) {
+        guard let playlist = currentPlaylist else { return }
+        Task { await model.movePlaylistItems(playlist.id, fromOffsets: offsets, toOffset: destination) }
+    }
+
+    /// ⌫ in the list or the grid: in a playlist, the selected items leave it, which Undo takes back;
+    /// elsewhere, removing them from the library asks first.
+    private func deleteSelected() {
+        guard canChange, !state.selection.isEmpty else { return }
+        if let playlist = currentPlaylist {
+            let ids = state.selection
+            state.selection = []
+            Task { await model.removeFromPlaylist(ids, playlist: playlist.id) }
+        } else {
+            state.removing = ItemSet(state.selection)
         }
     }
 
@@ -335,6 +425,12 @@ struct MacLibraryView: View {
         let videos = visible.filter { ids.contains($0.id) }
         if let first = videos.first {
             Button("Play") { play(ids) }
+            let queued = videos.map(\.id)
+            Button("Play Next") { model.playNext(queued) }
+                .disabled(model.queueTarget(for: queued) == nil)
+            Button("Add to Queue") { model.addToQueue(queued) }
+                .disabled(model.queueTarget(for: queued) == nil)
+            Divider()
             if canChange {
                 if videos.count == 1 {
                     Button("Get Info") { state.info = first }
@@ -344,6 +440,7 @@ struct MacLibraryView: View {
                     }
                 }
                 Menu("Move to") { moveItems(ids) }
+                Menu("Add to Playlist") { addToPlaylistItems(queued) }
                 let marking = model.videosToMark(ids)
                 if marking.contains(where: { !$0.isWatched }) {
                     Button("Mark as Watched") { Task { await model.setWatched(ids, true) } }
@@ -351,11 +448,28 @@ struct MacLibraryView: View {
                 if marking.contains(where: \.isWatched) {
                     Button("Mark as Unwatched") { Task { await model.setWatched(ids, false) } }
                 }
+                if let playlist = currentPlaylist {
+                    Divider()
+                    Button("Move Up") { Task { await model.shiftPlaylistItems(ids, in: playlist.id, by: -1) } }
+                        .disabled(!model.canShift(ids, in: playlist.id, by: -1))
+                    Button("Move Down") { Task { await model.shiftPlaylistItems(ids, in: playlist.id, by: 1) } }
+                        .disabled(!model.canShift(ids, in: playlist.id, by: 1))
+                    Button(videos.count == 1 ? "Remove from Playlist" : "Remove \(videos.count) Items from Playlist") {
+                        state.selection.subtract(ids)
+                        Task { await model.removeFromPlaylist(ids, playlist: playlist.id) }
+                    }
+                }
                 Divider()
                 Button(videos.count == 1 ? "Remove from Library…" : "Remove \(videos.count) Items from Library…",
                        role: .destructive) { state.removing = ItemSet(ids) }
             }
         }
+    }
+
+    private func addToPlaylistItems(_ ids: [UUID]) -> some View {
+        AddToPlaylistMenuItems(playlists: model.playlists, items: ids,
+                               add: { playlist in Task { await model.addToPlaylist(ids, playlist: playlist) } },
+                               newPlaylist: { state.playlistSheet = PlaylistDraft(.create(adding: ids)) })
     }
 
     private func moveItems(_ ids: Set<UUID>) -> some View {
@@ -390,7 +504,7 @@ struct MacLibraryView: View {
                 MissingVideoView(video: video, canChange: canChange,
                                  reimport: { reimport(video) }, remove: { state.removing = ItemSet([video.id]) })
             } else {
-                ItemPreview(video: video, url: model.localURL(for: video), artwork: model.artworkURL(for: video),
+                ItemPreview(video: video, thumbnails: model.thumbnails,
                             folderName: model.folder(video.folderID)?.name ?? "Unfiled",
                             isWatched: model.showsWatched(video)) { play([video.id]) }
                     .id(video.id)
@@ -399,7 +513,7 @@ struct MacLibraryView: View {
             ContentUnavailableView {
                 Label("\(state.selection.count) items selected", systemImage: "square.stack.3d.up")
             } description: {
-                Text("Drag them onto a folder in the sidebar, or move or remove them all at once.")
+                Text("Drag them onto a folder or a playlist in the sidebar, or move or remove them all at once.")
             } actions: {
                 if canChange {
                     Menu("Move to") { moveItems(state.selection) }.fixedSize()
@@ -432,8 +546,16 @@ struct MacLibraryView: View {
         if canImport { actions.importFiles = { openImporter() } }
         if canDownload { actions.downloadFromYouTube = { openDownload() } }
         actions.folders = model.folders
-        actions.order = Binding(get: { model.order(for: currentScope) }, set: { model.setOrder($0, for: currentScope) })
-        if canChange { actions.newFolder = { state.folderSheet = FolderDraft(.create(moving: [])) } }
+        actions.playlists = model.playlists
+        if currentScope.isSortable {
+            actions.order = Binding(get: { model.order(for: currentScope) }, set: { model.setOrder($0, for: currentScope) })
+        }
+        let shown = currentScope
+        actions.layout = Binding(get: { model.layout(for: shown) }, set: { model.setLayout($0, for: shown) })
+        if canChange {
+            actions.newFolder = { state.folderSheet = FolderDraft(.create(moving: [])) }
+            actions.newPlaylist = { state.playlistSheet = PlaylistDraft(.create(adding: [])) }
+        }
         let scope = currentScope
         if canChange, !model.summary(of: scope).watched.isEmpty { actions.removeWatched = { askToRemoveWatched(in: scope) } }
         let ids = state.selection
@@ -444,8 +566,28 @@ struct MacLibraryView: View {
         }
         guard !ids.isEmpty else { return actions }
         if model.upNext == nil { actions.playSelected = { play(ids) } }
+        let queued = selectedVideos.map(\.id)
+        if model.queueTarget(for: queued) != nil {
+            actions.playNextSelected = { model.playNext(queued) }
+            actions.addSelectedToQueue = { model.addToQueue(queued) }
+        }
         if canChange {
             actions.removeSelected = { state.removing = ItemSet(ids) }
+            actions.addSelectedToPlaylist = { playlist in Task { await model.addToPlaylist(queued, playlist: playlist) } }
+            actions.addSelectedToNewPlaylist = { state.playlistSheet = PlaylistDraft(.create(adding: queued)) }
+            actions.selectionItems = queued
+            if let playlist = currentPlaylist {
+                actions.removeSelectedFromPlaylist = {
+                    state.selection.subtract(ids)
+                    Task { await model.removeFromPlaylist(ids, playlist: playlist.id) }
+                }
+                if model.canShift(ids, in: playlist.id, by: -1) {
+                    actions.moveSelectedUp = { Task { await model.shiftPlaylistItems(ids, in: playlist.id, by: -1) } }
+                }
+                if model.canShift(ids, in: playlist.id, by: 1) {
+                    actions.moveSelectedDown = { Task { await model.shiftPlaylistItems(ids, in: playlist.id, by: 1) } }
+                }
+            }
             actions.moveSelected = { target in Task { await model.move(ids, to: target) } }
             actions.moveSelectedToNewFolder = { state.folderSheet = FolderDraft(.create(moving: ids)) }
             actions.selectionFolder = model.sharedFolder(of: ids)
@@ -501,7 +643,8 @@ struct MacLibraryView: View {
         ImportPanel.run(folders: model.folders, destination: destination, allowsMultipleSelection: target == nil,
                         showsDestination: target == nil) { urls, folderID in
             guard !urls.isEmpty else { return }
-            model.startImport(urls, into: folderID, replacing: target)
+            model.startImport(urls, into: folderID, replacing: target,
+                              playlist: target == nil && folderID == nil ? currentScope.playlistID : nil)
         }
     }
 
@@ -537,6 +680,7 @@ struct MacLibraryView: View {
             switch target {
             case .unfiled: Task { await model.move(Set(ids), to: nil) }
             case let .folder(id): Task { await model.move(Set(ids), to: id) }
+            case let .playlist(id): Task { await model.addToPlaylist(ids, playlist: id) }
             case .all, .continueWatching, .recentlyAdded, .recentlyPlayed, .unwatched: return false
             }
             return true
@@ -555,7 +699,7 @@ struct MacLibraryView: View {
             return true
         }
         guard canImport else { return false }
-        return model.add(intake, into: target.folderID, subtitlesFor: subtitleTarget) { links in
+        return model.add(intake, into: target.folderID, playlist: target.playlistID, subtitlesFor: subtitleTarget) { links in
             openDownload(into: target.folderID, links: links)
         }
     }
@@ -626,7 +770,8 @@ struct MacLibraryView: View {
     /// Opens the list and the item the window showed when it was closed, once the library is open.
     /// The item comes back paused where it stopped.
     private func restoreState() {
-        if let saved = LibraryScope(key: savedScope), saved.folderID == nil || model.folder(saved.folderID) != nil {
+        if let saved = LibraryScope(key: savedScope), saved.folderID == nil || model.folder(saved.folderID) != nil,
+           saved.playlistID == nil || model.playlist(saved.playlistID) != nil {
             state.scope = saved
         }
         guard model.nowPlaying == nil, let id = UUID(uuidString: savedNowPlaying),
@@ -686,11 +831,53 @@ final class LibraryWindowState {
     var removing: ItemSet?
     var removingWatched: WatchedRemoval?
     var folderSheet: FolderDraft?
+    var playlistSheet: PlaylistDraft?
     var deletingFolder: Folder?
     var showDownload = false
+    /// The grid has the keyboard's focus, so the arrows move its selection (TextEditingKeys).
+    var isGridFocused = false
+    /// Edit > Select All's requests to the grid with the focus (`GridSelectAll`).
+    var selectAllRequests = 0
     var isDropTargeted = false
     /// The sidebar row a drag is over.
     var dropTarget: LibraryScope?
+}
+
+/// Edit > Select All (⌘A) for the grid. A list, a table or a text field takes Select All itself;
+/// the grid is SwiftUI's own view, which doesn't, so the action goes on up to the window and then
+/// to this, which the library window puts right after itself in its chain of responders. It acts,
+/// and its menu item is enabled, only while the grid has the focus.
+@MainActor
+final class GridSelectAll: NSResponder, NSMenuItemValidation {
+    private let state: LibraryWindowState
+
+    private init(state: LibraryWindowState) {
+        self.state = state
+        super.init()
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    /// Puts one after `window`, unless it has one. The window keeps it: a responder doesn't keep the
+    /// one after it.
+    static func install(in window: NSWindow, state: LibraryWindowState) {
+        guard !(window.nextResponder is GridSelectAll) else { return }
+        let responder = GridSelectAll(state: state)
+        responder.nextResponder = window.nextResponder
+        window.nextResponder = responder
+        objc_setAssociatedObject(window, &keptKey, responder, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+
+    private nonisolated(unsafe) static var keptKey: UInt8 = 0
+
+    @objc override func selectAll(_ sender: Any?) {
+        guard state.isGridFocused else { return }
+        state.selectAllRequests += 1
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        menuItem.action != #selector(selectAll(_:)) || state.isGridFocused
+    }
 }
 
 /// The URLs of a drop, collected from the item providers' callbacks.
@@ -763,32 +950,17 @@ enum SearchField {
 /// The selected item while nothing plays: its picture, name and length, and Play.
 private struct ItemPreview: View {
     let video: Video
-    let url: URL?
-    let artwork: URL?
+    let thumbnails: ThumbnailCache?
     let folderName: String
     var isWatched = false
     let play: () -> Void
-    @ViewState private var thumbnail: CGImage?
 
     var body: some View {
         VStack(spacing: 14) {
-            Group {
-                if artwork != nil || video.isAudio {
-                    ArtworkThumbnail(url: artwork, placeholder: video.isAudio ? "music.note" : "film")
-                } else {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 12).fill(.indigo.opacity(0.12))
-                        if let thumbnail {
-                            Image(decorative: thumbnail, scale: 1).resizable().scaledToFill()
-                        } else {
-                            Image(systemName: "play.rectangle").font(.largeTitle).foregroundStyle(.indigo)
-                        }
-                    }
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                }
-            }
-            .frame(maxWidth: 420).aspectRatio(video.isAudio ? 1 : 16 / 9, contentMode: .fit)
-            .accessibilityHidden(true)
+            ItemThumbnail(video: video, thumbnails: thumbnails, maxPixels: ItemThumbnail.largePixels,
+                          placeholder: video.isAudio ? "music.note" : "film", cornerRadius: 12, symbolFont: .largeTitle)
+                .aspectRatio(video.isAudio ? 1 : 16 / 9, contentMode: .fit).frame(maxWidth: 420)
+                .accessibilityHidden(true)
             Text(video.title).font(.title2.bold()).multilineTextAlignment(.center).lineLimit(3)
             Text(([video.channel, folderName, TimeSlider.time(video.duration), isWatched ? "Watched" : nil,
                    video.subtitles.isEmpty ? nil : "Subtitles"] as [String?]).compactMap { $0 }.joined(separator: " · "))
@@ -804,15 +976,6 @@ private struct ItemPreview: View {
         }
         .padding(30)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task(id: video.id) {
-            guard let url, artwork == nil, !video.isAudio else { return }
-            // A frame a tenth of the way in: the first one is often black.
-            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
-            generator.appliesPreferredTrackTransform = true
-            generator.maximumSize = CGSize(width: 840, height: 472)
-            let time = CMTime(seconds: video.duration / 10, preferredTimescale: 600)
-            if let frame = try? await generator.image(at: time), !Task.isCancelled { thumbnail = frame.image }
-        }
     }
 }
 

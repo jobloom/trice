@@ -14,17 +14,20 @@ import TriceCore
 /// - elsewhere in the library window, a key that is a menu shortcut goes to the menus first, so it
 ///   does the same with the focus in the sidebar, the list or the video;
 /// - a few keys do what a shortcut does: ⌥⌘← and ⌥⌘→ skip like ← and →, also while typing, and on
-///   the video ↑ and ↓ change the volume like ⌘↑ and ⌘↓ (`Shortcuts.aliases`).
+///   the video ↑ and ↓ change the volume like ⌘↑ and ⌘↓ (`Shortcuts.aliases`);
+/// - with the focus in the grid, the arrows go to it, which moves its selection as Finder does.
 @MainActor
 enum TextEditingKeys {
     /// Returns true when the event was handled here; otherwise it is dispatched as usual.
-    static func handle(_ event: NSEvent) -> Bool {
+    /// `gridFocused`: the library window's grid has the focus.
+    static func handle(_ event: NSEvent, gridFocused: Bool = false) -> Bool {
         guard let window = event.window, let press = KeyPress(event) else { return false }
         let inSheet = window.sheetParent != nil || window.isSheet || window is NSPanel
         let onPlayer = isOnPlayer(window.firstResponder) || window.styleMask.contains(.fullScreen)
+        let inGrid = gridFocused && window.identifier == LibraryWindowState.windowIdentifier && !onPlayer
         switch KeyRouting.route(press, editingText: isEditingText(window.firstResponder), inSheet: inSheet,
-                                onPlayer: onPlayer) {
-        case .textField:
+                                onPlayer: onPlayer, inGrid: inGrid) {
+        case .textField, .focusedView:
             window.sendEvent(event)
             return true
         case .menusFirst:

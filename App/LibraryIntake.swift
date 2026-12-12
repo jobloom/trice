@@ -19,6 +19,9 @@ struct ImportRequest {
     var target: Video? = nil
     /// The video subtitle files among `urls` go with when no video of the import is theirs.
     var subtitlesFor: UUID? = nil
+    /// The playlist the imported items join, at its end: the one on screen when they were dropped,
+    /// pasted or picked.
+    var playlistID: UUID? = nil
     /// Called once the request is done, imported or not, for whoever waits for it.
     var done: (@MainActor () -> Void)? = nil
 }
@@ -88,9 +91,10 @@ extension LibraryModel {
     /// already are asked about first (`duplicateImport`), and a file still waiting to be imported
     /// isn't added twice. With `target`, the first file becomes that video's new copy and keeps its
     /// name, progress and folder. Subtitle files among `urls` go with the video they are named for,
-    /// or the one video imported with them, else with `subtitlesFor`.
+    /// or the one video imported with them, else with `subtitlesFor`. With `playlistID`, the items
+    /// imported join that playlist too.
     func startImport(_ urls: [URL], into folderID: UUID? = nil, replacing target: Video? = nil,
-                     subtitlesFor fallback: UUID? = nil) {
+                     subtitlesFor fallback: UUID? = nil, playlist playlistID: UUID? = nil) {
         guard !urls.isEmpty else { return }
         if let target {
             return enqueueImport(ImportRequest(urls: Array(urls.prefix(1)), folderID: nil, target: target))
@@ -102,7 +106,7 @@ extension LibraryModel {
         let media = files.filter { !SubtitleFile.isSubtitle($0) }
         Task {
             let found = await Task.detached { LibraryModel.duplicates(of: media, in: videos, library: library) }.value
-            let request = ImportRequest(urls: files, folderID: folderID, subtitlesFor: fallback)
+            let request = ImportRequest(urls: files, folderID: folderID, subtitlesFor: fallback, playlistID: playlistID)
             guard !found.isEmpty else { return enqueueImport(request) }
             duplicateImport = DuplicateImport(request: request,
                                               matches: found.map { (file: $0.0, video: $0.1, place: place(of: $0.1)) })
@@ -116,7 +120,7 @@ extension LibraryModel {
         switch choice {
         case .skip?:
             enqueueImport(ImportRequest(urls: duplicate.others, folderID: duplicate.request.folderID,
-                                        subtitlesFor: duplicate.request.subtitlesFor))
+                                        subtitlesFor: duplicate.request.subtitlesFor, playlistID: duplicate.request.playlistID))
         case .importAll?: enqueueImport(duplicate.request)
         case nil: break
         }
@@ -208,7 +212,7 @@ extension LibraryModel {
         var retry: (@MainActor () -> Void)?
         if !retryable.isEmpty {
             let again = ImportRequest(urls: retryable, folderID: request.folderID, target: request.target,
-                                      subtitlesFor: request.subtitlesFor)
+                                      subtitlesFor: request.subtitlesFor, playlistID: request.playlistID)
             retry = { [weak self] in
                 self?.backgroundProblem = nil
                 self?.enqueueImport(again)
@@ -247,7 +251,7 @@ extension LibraryModel {
     /// `download`, which opens the download sheet with them. With nothing Trice can add, an alert
     /// says what it can. Returns whether there was something to add.
     @discardableResult
-    func add(_ intake: Intake, into folderID: UUID?, subtitlesFor fallback: UUID? = nil,
+    func add(_ intake: Intake, into folderID: UUID?, playlist playlistID: UUID? = nil, subtitlesFor fallback: UUID? = nil,
              download: ([YouTubeLink]) -> Void) -> Bool {
         guard isAvailable, !isReadOnly else { return false }
         guard !intake.isEmpty else {
@@ -255,7 +259,7 @@ extension LibraryModel {
                 + (intake.unusable > 0 ? "This isn't one of those." : "There was nothing to add.")
             return false
         }
-        if !intake.files.isEmpty { startImport(intake.files, into: folderID, subtitlesFor: fallback) }
+        if !intake.files.isEmpty { startImport(intake.files, into: folderID, subtitlesFor: fallback, playlist: playlistID) }
         if !intake.links.isEmpty {
             if downloads == nil {
                 problem = "YouTube downloads are unavailable right now."

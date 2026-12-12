@@ -94,6 +94,8 @@ public struct PlayState: Sendable, Hashable {
 /// deletes what was kept, and a launch deletes anything still kept from an earlier run.
 public struct RemovedItems: Sendable, Equatable {
     public let videos: [Video]
+    /// Where the items were in playlists, which they leave with the library.
+    public var places: [PlaylistPlace] = []
 
     public var isEmpty: Bool { videos.isEmpty }
     public var ids: Set<UUID> { Set(videos.map(\.id)) }
@@ -114,6 +116,8 @@ public enum LibraryError: LocalizedError, Equatable {
     case duplicateFolderName(String)
     case reservedFolderName(String)
     case unsupportedSubtitleType, invalidSubtitles, subtitlesNeedAPicture
+    case missingPlaylist, emptyPlaylistName, playlistNameTooLong
+    case duplicatePlaylistName(String)
 
     public var errorDescription: String? {
         switch self {
@@ -137,6 +141,10 @@ public enum LibraryError: LocalizedError, Equatable {
         case .unsupportedSubtitleType: "Trice can add subtitles from SRT and WebVTT (.vtt) files."
         case .invalidSubtitles: "These subtitles could not be read. The file may be damaged or not a subtitle file."
         case .subtitlesNeedAPicture: "Subtitles can be added to videos, not to sound files."
+        case .missingPlaylist: "This playlist is no longer in the library."
+        case .emptyPlaylistName: "Enter a name for this playlist."
+        case .playlistNameTooLong: "Playlist names can be up to \(Playlist.maximumNameLength) characters long."
+        case let .duplicatePlaylistName(name): "There's already a playlist named “\(name)”. Choose another name."
         }
     }
 
@@ -167,6 +175,11 @@ public struct LibraryHealth: Sendable, Equatable {
     public var renamedFolders = 0
     /// Items whose folder is not in the catalog. They are Unfiled now.
     public var unfiledEntries = 0
+    /// Playlists that could not be used. Their items are still in the library.
+    public var droppedPlaylists = 0
+    /// Playlists whose name was empty, too long or taken by another playlist, or that listed an item
+    /// twice or one the library doesn't have, and have been put right.
+    public var repairedPlaylists = 0
     /// The catalog was saved by an older version of Trice, in this format version, and has been
     /// brought up to date. Nothing in it is lost.
     public var upgradedFromVersion: Int?
@@ -178,6 +191,13 @@ public struct LibraryHealth: Sendable, Equatable {
     public var createdFolders: [Folder] = []
 
     public init() {}
+
+    /// Whether opening the library had to change what the catalog says, so that it is kept as it
+    /// was and written again.
+    public var needsRepair: Bool {
+        droppedEntries + repairedEntries + droppedFolders + renamedFolders + unfiledEntries + droppedPlaylists
+            + repairedPlaylists > 0
+    }
 }
 
 /// A copy that has been written to `Media/` under a staging name but is not part of the library yet.
@@ -229,25 +249,30 @@ public actor VideoLibrary {
     struct Contents: Sendable, Equatable {
         var folders: [Folder] = []
         var videos: [Video] = []
+        var playlists: [Playlist] = []
     }
 
     private struct Catalog: Encodable {
         let version: Int
         let folders: [Folder]
         let videos: [Video]
+        let playlists: [Playlist]
     }
 
     private struct CatalogHeader: Decodable { let version: Int }
 
-    /// Any version of the catalog. Version 1 has no folders.
+    /// Any version of the catalog. Version 1 has no folders, and versions before 6 no playlists.
     private struct StoredCatalog: Decodable {
         let version: Int
         let folders: [Lossy<Folder>]
         /// The catalog has a list of folders, but it could not be read at all.
         let foldersUnreadable: Bool
         let videos: [Lossy<Video>]
+        let playlists: [Lossy<Playlist>]
+        /// The catalog has a list of playlists, but it could not be read at all.
+        let playlistsUnreadable: Bool
 
-        private enum CodingKeys: String, CodingKey { case version, folders, videos }
+        private enum CodingKeys: String, CodingKey { case version, folders, videos, playlists }
 
         init(from decoder: any Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -256,6 +281,10 @@ public actor VideoLibrary {
             let list = container.contains(.folders) ? try? container.decode([Lossy<Folder>].self, forKey: .folders) : []
             folders = list ?? []
             foldersUnreadable = list == nil
+            let playlistList = container.contains(.playlists)
+                ? try? container.decode([Lossy<Playlist>].self, forKey: .playlists) : []
+            playlists = playlistList ?? []
+            playlistsUnreadable = playlistList == nil
         }
     }
 
@@ -274,9 +303,9 @@ public actor VideoLibrary {
 
     /// 1: the items. 2: folders, and the folder of each item. 3: sound files, and the channel of a
     /// download. 4: the date each video was watched. 5: each item's loudness, and a video's own
-    /// subtitles and the one shown. An older Trice would drop what it doesn't know if it rewrote the
-    /// catalog, so it opens a newer one read-only.
-    static let catalogVersion = 5
+    /// subtitles and the one shown. 6: playlists. An older Trice would drop what it doesn't know if
+    /// it rewrote the catalog, so it opens a newer one read-only.
+    static let catalogVersion = 6
 
     /// Test seams. The defaults are what the app uses.
     struct Options: Sendable {
@@ -339,8 +368,7 @@ public actor VideoLibrary {
             case let .current(loaded, version, repairs):
                 contents = loaded
                 health = repairs
-                if repairs.droppedEntries + repairs.repairedEntries + repairs.droppedFolders + repairs.renamedFolders
-                    + repairs.unfiledEntries > 0 {
+                if repairs.needsRepair {
                     health.preservedCatalog = try Self.preserve(catalog, in: directory, as: "library-damaged", moving: false)
                     needsWrite = true
                 }
@@ -389,6 +417,9 @@ public actor VideoLibrary {
 
     /// The folders, by name.
     public func allFolders() -> [Folder] { Folder.sorted(contents.folders) }
+
+    /// The playlists, by name.
+    public func allPlaylists() -> [Playlist] { Playlist.sorted(contents.playlists) }
 
     public nonisolated func mediaURL(for video: Video) -> URL { mediaDirectory.appendingPathComponent(video.fileName) }
 
@@ -484,6 +515,12 @@ public actor VideoLibrary {
         }
         var next = contents
         next.videos = next.videos.filter { $0.id != replaced } + [video]
+        if let replaced {
+            // The new copy takes the old one's places in its playlists.
+            for index in next.playlists.indices {
+                next.playlists[index].items = next.playlists[index].items.map { $0 == replaced ? video.id : $0 }
+            }
+        }
         do { try commit(next) }
         catch {
             if let oldCopy { try? FileManager.default.moveItem(at: oldCopy.staging, to: oldCopy.file) }
@@ -625,13 +662,14 @@ public actor VideoLibrary {
         guard !ids.isEmpty, removed.count == ids.count else { throw LibraryError.missingVideo }
         var next = contents
         next.videos.removeAll { ids.contains($0.id) }
+        let places = PlaylistPlace.takeOut(ids, from: &next.playlists)
         try commit(next, settingAside: removed)
-        return RemovedItems(videos: removed)
+        return RemovedItems(videos: removed, places: places)
     }
 
     /// Brings removed items back as they were: title, progress, dates, channel and folder (or
-    /// Unfiled if the folder is gone), with their copies, artwork and frames. Items already back
-    /// are left as they are. Returns the items restored.
+    /// Unfiled if the folder is gone), their places in the playlists still there, and their copies,
+    /// artwork and frames. Items already back are left as they are. Returns the items restored.
     @discardableResult
     public func restore(_ removed: RemovedItems) throws -> [Video] {
         guard !health.isReadOnly else { throw LibraryError.newerLibrary }
@@ -641,6 +679,7 @@ public actor VideoLibrary {
         for index in returning.indices { returning[index].folderID = existingFolder(returning[index].folderID) }
         var next = contents
         next.videos += returning
+        PlaylistPlace.putBack(removed.places, returning: Set(returning.map(\.id)), into: &next.playlists)
         // The catalog first: a launch completes a restore cut off before its copies are back.
         try commit(next)
         for video in returning {
@@ -786,8 +825,9 @@ public actor VideoLibrary {
         if deletingItems {
             let removed = next.videos.filter { $0.folderID == id }
             next.videos.removeAll { $0.folderID == id }
+            let places = PlaylistPlace.takeOut(Set(removed.map(\.id)), from: &next.playlists)
             try commit(next, settingAside: removed)
-            return DeletedFolder(folder: folder, unfiled: [], removed: RemovedItems(videos: removed))
+            return DeletedFolder(folder: folder, unfiled: [], removed: RemovedItems(videos: removed, places: places))
         }
         var unfiled = Set<UUID>()
         for index in next.videos.indices where next.videos[index].folderID == id {
@@ -846,6 +886,78 @@ public actor VideoLibrary {
     private func existingFolder(_ id: UUID?) -> UUID? {
         guard let id, contents.folders.contains(where: { $0.id == id }) else { return nil }
         return id
+    }
+
+    // MARK: Playlists
+
+    /// Makes a playlist named `name` (see `Playlist.validatedName`) holding `items`: those the
+    /// library has, in that order, each once.
+    public func createPlaylist(named name: String, items: [UUID] = []) throws -> Playlist {
+        guard !health.isReadOnly else { throw LibraryError.newerLibrary }
+        let playlist = Playlist(name: try Playlist.validatedName(name, among: contents.playlists), items: listed(items))
+        var next = contents
+        next.playlists.append(playlist)
+        try commit(next)
+        return playlist
+    }
+
+    /// Renames a playlist. The name follows the same rules as a new playlist's.
+    @discardableResult
+    public func renamePlaylist(_ id: UUID, to name: String) throws -> Playlist {
+        guard !health.isReadOnly else { throw LibraryError.newerLibrary }
+        guard let index = contents.playlists.firstIndex(where: { $0.id == id }) else { throw LibraryError.missingPlaylist }
+        var next = contents
+        next.playlists[index].name = try Playlist.validatedName(name, among: contents.playlists, renaming: id)
+        try commit(next)
+        return next.playlists[index]
+    }
+
+    /// Sets what a playlist holds, as adding, removing and reordering items do, and Undo and Redo:
+    /// the items of `items` the library has, in that order, each once. Returns the playlist as saved.
+    @discardableResult
+    public func setPlaylistItems(_ id: UUID, _ items: [UUID]) throws -> Playlist {
+        guard !health.isReadOnly else { throw LibraryError.newerLibrary }
+        guard let index = contents.playlists.firstIndex(where: { $0.id == id }) else { throw LibraryError.missingPlaylist }
+        let kept = listed(items)
+        guard kept != contents.playlists[index].items else { return contents.playlists[index] }
+        var next = contents
+        next.playlists[index].items = kept
+        try commit(next)
+        return next.playlists[index]
+    }
+
+    /// Deletes a playlist; its items stay in the library. Returns it as it was, for Undo.
+    @discardableResult
+    public func deletePlaylist(_ id: UUID) throws -> Playlist {
+        guard !health.isReadOnly else { throw LibraryError.newerLibrary }
+        guard let playlist = contents.playlists.first(where: { $0.id == id }) else { throw LibraryError.missingPlaylist }
+        var next = contents
+        next.playlists.removeAll { $0.id == id }
+        try commit(next)
+        return playlist
+    }
+
+    /// Puts a deleted playlist back with the same identity, holding its items the library still has;
+    /// its name is numbered if another playlist has taken it meanwhile. A playlist that is there
+    /// already is left as it is. Returns the playlist as saved.
+    @discardableResult
+    public func restorePlaylist(_ playlist: Playlist) throws -> Playlist {
+        guard !health.isReadOnly else { throw LibraryError.newerLibrary }
+        if let existing = contents.playlists.first(where: { $0.id == playlist.id }) { return existing }
+        var restored = playlist
+        restored.name = Self.repairedPlaylistName(playlist.name, among: contents.playlists)
+        restored.items = listed(playlist.items)
+        var next = contents
+        next.playlists.append(restored)
+        try commit(next)
+        return restored
+    }
+
+    /// The items of `items` the library has, in that order, each once.
+    private func listed(_ items: [UUID]) -> [UUID] {
+        let ids = Set(contents.videos.map(\.id))
+        var seen = Set<UUID>()
+        return items.filter { ids.contains($0) && seen.insert($0).inserted }
     }
 
     // MARK: Recovery
@@ -934,7 +1046,8 @@ public actor VideoLibrary {
     private static func write(_ contents: Contents, to url: URL) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        try encoder.encode(Catalog(version: catalogVersion, folders: contents.folders, videos: contents.videos))
+        try encoder.encode(Catalog(version: catalogVersion, folders: contents.folders, videos: contents.videos,
+                                   playlists: contents.playlists))
             .write(to: url, options: .atomic)
     }
 
@@ -947,13 +1060,15 @@ public actor VideoLibrary {
         }
         if header.version > catalogVersion {
             let stored = try? decoder.decode(StoredCatalog.self, from: data)
-            return .newer(sanitize(stored?.folders ?? [], stored?.videos ?? []).contents)
+            return .newer(sanitize(stored?.folders ?? [], stored?.videos ?? [], stored?.playlists ?? []).contents)
         }
         guard let stored = try? decoder.decode(StoredCatalog.self, from: data) else { return .unreadable }
-        // Version 1 has no folders: every item loads as Unfiled.
+        // Version 1 has no folders: every item loads as Unfiled. Versions before 6 have no playlists.
         let folders = header.version >= 2 ? stored.folders : []
-        var (contents, repairs) = sanitize(folders, stored.videos)
+        let playlists = header.version >= 6 ? stored.playlists : []
+        var (contents, repairs) = sanitize(folders, stored.videos, playlists)
         if header.version >= 2, stored.foldersUnreadable { repairs.droppedFolders += 1 }
+        if header.version >= 6, stored.playlistsUnreadable { repairs.droppedPlaylists += 1 }
         return .current(contents, version: header.version, repairs: repairs)
     }
 
@@ -961,9 +1076,11 @@ public actor VideoLibrary {
     /// dropped (its copy stays in `Media/`); an empty title, an impossible position or loudness, a
     /// subtitle listed twice or a shown subtitle it doesn't have is reset, and a channel is trimmed
     /// (an empty one dropped). A folder that can't be read is dropped, and a name that is empty, too
-    /// long or already taken is changed. An item whose folder isn't listed becomes Unfiled.
-    private static func sanitize(_ storedFolders: [Lossy<Folder>],
-                                 _ entries: [Lossy<Video>]) -> (contents: Contents, repairs: LibraryHealth) {
+    /// long or already taken is changed. An item whose folder isn't listed becomes Unfiled. A
+    /// playlist that can't be read is dropped, its name is put right as a folder's is, and it keeps
+    /// only the items the library has, each once.
+    private static func sanitize(_ storedFolders: [Lossy<Folder>], _ entries: [Lossy<Video>],
+                                 _ storedPlaylists: [Lossy<Playlist>] = []) -> (contents: Contents, repairs: LibraryHealth) {
         var repairs = LibraryHealth()
         var folders: [Folder] = []
         for entry in storedFolders {
@@ -1023,7 +1140,41 @@ public actor VideoLibrary {
             }
             videos.append(video)
         }
-        return (Contents(folders: folders, videos: videos), repairs)
+        var playlists: [Playlist] = []
+        for entry in storedPlaylists {
+            guard var playlist = entry.value, !playlists.contains(where: { $0.id == playlist.id }) else {
+                repairs.droppedPlaylists += 1
+                continue
+            }
+            let name = repairedPlaylistName(playlist.name, among: playlists)
+            var seen = Set<UUID>()
+            let items = playlist.items.filter { ids.contains($0) && seen.insert($0).inserted }
+            if name != playlist.name || items != playlist.items {
+                playlist.name = name
+                playlist.items = items
+                repairs.repairedPlaylists += 1
+            }
+            playlists.append(playlist)
+        }
+        return (Contents(folders: folders, videos: videos, playlists: playlists), repairs)
+    }
+
+    /// A name `Playlist.validatedName` accepts among `playlists`, as close to `name` as possible:
+    /// trimmed and shortened, "Untitled playlist" if empty, and numbered if taken.
+    private static func repairedPlaylistName(_ name: String, among playlists: [Playlist]) -> String {
+        func shortened(_ text: String, by count: Int = 0) -> String {
+            String(text.prefix(Playlist.maximumNameLength - count)).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        var base = shortened(name.trimmingCharacters(in: .whitespacesAndNewlines))
+        if base.isEmpty { base = "Untitled playlist" }
+        var candidate = base
+        var number = 2
+        while (try? Playlist.validatedName(candidate, among: playlists)) != candidate {
+            let suffix = " \(number)"
+            candidate = shortened(base, by: suffix.count) + suffix
+            number += 1
+        }
+        return candidate
     }
 
     /// A name `Folder.validatedName` accepts among `folders`, as close to `name` as possible:

@@ -103,6 +103,27 @@ struct TextEditingKeysTests {
         #expect(TextEditingKeys.handle(keyDown(.leftArrow, [.command, .option], in: window.window)))
     }
 
+    /// With the focus in the library window's grid, the arrows go to it, which moves its selection;
+    /// elsewhere, and in other windows, they go to the menus first, where ← and → skip.
+    @Test func inTheGridTheArrowsGoToIt() {
+        let window = FieldWindow()
+        defer { window.close() }
+        let grid = KeyRecorder()
+        window.window.contentView?.addSubview(grid)
+        window.window.identifier = LibraryWindowState.windowIdentifier
+        window.window.makeFirstResponder(grid)
+        #expect(TextEditingKeys.handle(keyDown(.leftArrow, [], in: window.window), gridFocused: true))
+        #expect(TextEditingKeys.handle(keyDown(.rightArrow, .shift, in: window.window), gridFocused: true))
+        #expect(grid.keys == [123, 124], "the grid got ← and ⇧→")
+        // ⌥⌘→ still skips, through the menus.
+        #expect(TextEditingKeys.handle(keyDown(.rightArrow, [.command, .option], in: window.window), gridFocused: true))
+        #expect(grid.keys.count == 2)
+        // Another window's view is no grid of the library's.
+        window.window.identifier = nil
+        _ = TextEditingKeys.handle(keyDown(.leftArrow, [], in: window.window), gridFocused: true)
+        #expect(grid.keys.count == 2)
+    }
+
     /// A key-down event as the keyboard sends it: arrow keys also carry the numeric-pad and
     /// function-key flags.
     private func keyDown(_ key: NSEvent.SpecialKey, _ modifiers: NSEvent.ModifierFlags,
@@ -125,6 +146,15 @@ struct TextEditingKeysTests {
                          context: nil, characters: text, charactersIgnoringModifiers: text,
                          isARepeat: false, keyCode: code)!
     }
+}
+
+/// A view that takes the focus and records the keys it gets, as the grid does.
+private final class KeyRecorder: NSView {
+    private(set) var keys: [UInt16] = []
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override func keyDown(with event: NSEvent) { keys.append(event.keyCode) }
 }
 
 /// A window with a text field that says "hello world".

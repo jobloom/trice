@@ -37,6 +37,7 @@ let package = Package(
                 "App/LibraryIntake.swift", "App/UITestYouTube.swift",
                 "App/TestMovie.swift", "App/SampleVideos.swift", "App/FolderViews.swift",
                 "App/NowPlaying.swift", "App/PlayerViews.swift", "App/LibraryUndo.swift", "App/InfoSheet.swift",
+                "App/PlaylistViews.swift", "App/ItemGrid.swift",
             ],
             // As in the Xcode project.
             swiftSettings: [.swiftLanguageMode(.v5)]
@@ -50,6 +51,7 @@ let package = Package(
                 "TriceMacTests/PlaybackFlowTests.swift", "TriceMacTests/DownloadsBarTests.swift",
                 "TriceMacTests/LibraryChangesTests.swift", "TriceMacTests/PlaybackTurnsTests.swift",
                 "TriceMacTests/DownloadQueueFlowTests.swift", "TriceMacTests/ImportQueueTests.swift",
+                "TriceMacTests/PlaylistFlowTests.swift",
                 "TriceAppTests/MediaImportTests.swift", "TriceAppTests/BackupExclusion.swift",
                 "TriceAppTests/SubtitlePlaybackTests.swift",
                 "Host/HostedTests.swift",

@@ -113,7 +113,12 @@ Tests:
   reorder, cancel and resume it, open it again as after a relaunch, see a download that can't start
   wait for Retry while the next one goes on, and save a music video with its cleaned title; and they
   check that a second import waits for the first, that a file imported before is asked about, that
-  failed imports go to the banner with Retry, and what a drop or a paste adds.
+  failed imports go to the banner with Retry, and what a drop or a paste adds. With generated songs
+  and a film they play a playlist's songs without rolling into the film, undo and redo a playlist's
+  changes and a removal from it, play items put in with Play Next and Add to Queue (a film never joins
+  a song's queue; a song waits in the music set aside), open the queue again after a relaunch, paused
+  where it was, keep each list's layout, and read the rows' pictures from the thumbnail cache; that
+  the arrows reach the grid with the focus; and the new menu items.
   UI tests open and cancel the Open panel from the toolbar, the File menu and ⌘O; download a video
   with the stand-in YouTube, as on the iPhone; make a folder with ⇧⌘N, import into it, move the item
   out with Move to and back by dragging it, and delete the folder keeping its item; and press the
@@ -121,12 +126,17 @@ Tests:
   window and ⌘0 brings it back; and edit an item with ⌘I, undo it with ⌘Z, mark it as watched,
   remove it and bring it back with ⌘Z, and sort the list by title both ways. Others play a song,
   then a film, and resume the song from the player, the mini player and the Controls menu; add
-  subtitles to a clip, find them in Get Info and set the sleep timer; and paste three links with ⌘V,
-  which open the download sheet and download one after another.
+  subtitles to a clip, find them in Get Info and set the sleep timer; paste three links with ⌘V,
+  which open the download sheet and download one after another; show the list as a grid with ⌘2,
+  where a click selects, ⌘A selects all, ← moves, Return and a double-click play and the item's menu
+  has Play Next and Add to Queue, and go back to rows with ⌘1; and make a playlist with ⌘N, add items
+  to it from Item > Add to Playlist, take one out with ⌫ and put it back with ⌘Z, and see an item
+  chosen Play Next in Playing Next (⌥⌘U).
 - An iPhone and iPad UI test makes a folder, imports into it, moves the item out and back with the
   move sheet and deletes the folder keeping its item; another removes an item and brings it back
   with the banner's Undo, and marks it as watched with a swipe; another adds subtitles from an
-  item's menu and finds them in Info. Imports in UI tests take a generated clip instead of the Files
+  item's menu and finds them in Info; another makes a playlist with Add to Playlist… in an item's
+  menu, opens it, shows it as a grid and plays an item with a tap. Imports in UI tests take a generated clip instead of the Files
   picker or the Open panel, and Add Subtitles… generated English subtitles
   (`TRICE_UI_TEST_IMPORTS=1`, debug builds only). A test on the simulators and the Mac imports a
   film with its SRT file, plays it and reads the subtitle's cue from the player.
@@ -164,6 +174,37 @@ background. Removing a video deletes Trice's copy and progress, and keeps the or
 
 Folders are one flat list, and an item is in one folder or in none.
 
+**Playlists** hold items from any folder, in the order you give them, below the folders in the
+sidebar. An item can be in as many playlists as you like, once in each, and stays in its folder.
+
+- **New Playlist** (⌘N on the Mac, the sidebar's button on iPhone and iPad) takes a name, unique
+  among playlists, ignoring case. **Add to Playlist** in an item's menu (on the Mac also the Item
+  menu) adds the selected items at the end, or makes a new playlist with them; on the Mac you can also
+  drag items onto a playlist in the sidebar, and files dropped on it are imported and join it.
+- In a playlist, drag items into another order (on iPhone and iPad in Select), or use Move Up and
+  Move Down in their menu (on the Mac also the Item menu). **Remove from Playlist** (⌘⌫ and ⌫ there on the Mac, as Delete in Music,
+  a swipe on iPhone and iPad) takes items out; they stay in the library. A playlist has no Sort By:
+  its order is yours.
+- Rename Playlist… and Delete Playlist are in a playlist's menu in the sidebar. Deleting one keeps
+  its items. Every change to a playlist, making and deleting one too, can be undone.
+- Removing an item from the library takes it out of its playlists; Undo puts it back in its places.
+- Playing from a playlist plays its items of the started item's kind, as All does: a song plays the
+  playlist's songs, a film its videos. Music never rolls into a film.
+
+**As a grid.** View > as Grid (⌘2) on the Mac, or the grid button in the toolbar on iPhone and iPad,
+shows the list on screen as large pictures; as List (⌘1) brings the rows back. Each list keeps its
+own, as it keeps its order. On the Mac a click selects, ⌘-click and ⇧-click select several, ⌘A
+selects all, the arrows move the selection (⇧ extends it), a double-click or Return plays, ⌫ removes
+and an item's menu and dragging onto a folder or a playlist work as in the rows. On iPhone and iPad a
+tap plays, and Select picks several.
+
+**Pictures in the lists.** A row or a grid cell shows the item's artwork, such as a download's
+YouTube thumbnail, or else a frame from a tenth of the way into its video. The frame is made once,
+in the background and two at a time at most, from Trice's copy, which is only read, and kept in
+`Artwork/Frames/` in the library, out of backups; Up Next, the mini players and Now Playing use the
+same one. Each picture is read at the size it is shown and kept in memory, so scrolling back through
+a long list decodes nothing again.
+
 - **New Folder** takes a name and a kind. Names are unique, ignoring case, and up to 100
   characters. Edit Folder renames a folder or changes its kind.
 - **Move to** puts the selected items in a folder or in Unfiled. On the Mac you can also drag them
@@ -178,7 +219,8 @@ Folders are one flat list, and an item is in one folder or in none.
   Cancel stops the import and those waiting.
 - **Order:** a Video folder is sorted by title, numbers in numeric order, so a series is listed
   1, 2, 3; a Music folder in the order its items were added; All, Unfiled, Recently Added and
-  Unwatched newest first; Continue Watching and Recently Played by what was played last. Sort By
+  Unwatched newest first; Continue Watching and Recently Played by what was played last; a playlist
+  in its own order. Sort By
   (the toolbar, or View > Sort By on the Mac) offers Title, Date Added, Length and Last Played,
   each Ascending or Descending; each list keeps its own, and Next and Up Next follow the order on
   screen.
@@ -208,7 +250,7 @@ Folders are one flat list, and an item is in one folder or in none.
   folder's menu on the Mac, and in the list's menu on iPhone and iPad removes them in one step,
   after asking.
 - **Undo.** Removing, moving, Get Info, Mark as Watched or Unwatched, Remove Watched, adding
-  subtitles and editing or deleting a folder can be taken back: on the Mac with Edit > Undo (⌘Z),
+  subtitles, editing or deleting a folder and every change to a playlist can be taken back: on the Mac with Edit > Undo (⌘Z),
   which names the change, and Redo (⇧⌘Z), for ten minutes for a removal; on iPhone and iPad with the
   banner's Undo, for a few seconds. A removed item's copy is deleted only when it can no longer come
   back, and at the latest when Trice quits.
@@ -245,11 +287,11 @@ date is kept. The catalog is then version 2 of its format; an older Trice opens 
 the catalog as the older version left it is kept next to it as `library-v1-<time>.json`.
 
 Each later format works the same way. Version 3 added sound files and channels; version 4 the date
-each video was watched; version 5 adds each item's loudness, for Even Loudness, and a video's own
-subtitles. A version 3 library is upgraded at the first launch with nothing lost and nothing marked
-watched (Trice can't tell a finished video from one only opened), and the catalog as it was stays
-next to it as `library-v3-<time>.json`; a version 4 library the same way, kept as
-`library-v4-<time>.json`.
+each video was watched; version 5 each item's loudness, for Even Loudness, and a video's own
+subtitles; version 6 adds playlists. A version 3 library is upgraded at the first launch with nothing
+lost and nothing marked watched (Trice can't tell a finished video from one only opened), and the
+catalog as it was stays next to it as `library-v3-<time>.json`; a version 4 library the same way,
+kept as `library-v4-<time>.json`, and a version 5 library as `library-v5-<time>.json`.
 
 Copies are kept out of iCloud and computer backups because they duplicate files you already have.
 The list of videos and folders, with titles and progress, is backed up. After a restore, videos
@@ -265,12 +307,16 @@ or remove it.
   and the original catalog is kept before it is rewritten. A folder that can't be read is dropped
   and its items become Unfiled; an empty or duplicate folder name is changed.
 - A catalog saved by a newer version of Trice opens read-only: videos play, nothing is written.
+- A playlist that can't be read is dropped, a name that is empty, too long or taken is changed, and a
+  playlist keeps only the items the library has, each once; its items are never lost over it.
+- What plays is kept next to the catalog as `queue.json` (see Playing).
 
 ## Mac app
 
-- **Window:** the sidebar with All, the smart views, Unfiled and the folders; the chosen list in
-  the middle, with search at the top of the sidebar, Sort By in the toolbar and the status line
-  below; the player on the right. With nothing playing, the selected item shows with Play.
+- **Window:** the sidebar with All, the smart views, Unfiled, the folders and the playlists; the
+  chosen list in the middle, as rows or as a grid, with search at the top of the sidebar, as List or
+  as Grid and Sort By in the toolbar and the status line below; the player on the right, its
+  transport bar with Playing Next. With nothing playing, the selected item shows with Play.
 - **Import:** File > Import… (⌘O), the toolbar button, drop files on the window or on a folder,
   paste files copied in Finder (⌘V), or open them with Trice from Finder's Open With or by dropping
   them on its Dock icon (Trice never becomes the app that opens them by default).
@@ -296,18 +342,20 @@ or remove it.
 
 ### Keyboard
 
-Every shortcut is in a menu, and works with the focus in the sidebar, the list or the video. While
-you type in the search field, a folder name, Rename or the YouTube link, Space, the arrows, Return,
-⌫ and the ⌘-arrows edit the text instead; in a sheet, Return and Esc press its buttons.
+Every shortcut is in a menu, and works with the focus in the sidebar, the list, the grid or the
+video. While you type in the search field, a folder or playlist name, Rename or the YouTube link,
+Space, the arrows, Return, ⌫ and the ⌘-arrows edit the text instead; in a sheet, Return and Esc press
+its buttons. With the focus in the grid the arrows move the selection, as in Finder, and ⌥⌘← and ⌥⌘→
+skip.
 
 | Key | Command | Menu |
 | --- | --- | --- |
 | Space | Play or pause; with nothing in the player, play the selected item | Controls |
 | Return | Play the selected item (a video resumes where it stopped); during Up Next, play it now | Item |
 | ⌘← ⌘→ | Previous or next item in the queue; Previous starts the item again after 3 seconds | Controls |
-| ← → | Skip back or forward 10 seconds | Controls |
+| ← → | Skip back or forward 10 seconds; in the grid, the item before or after | Controls |
 | ⌥⌘← ⌥⌘→ | The same skips, also while you type in a text field | Controls, as ← → |
-| ↑ ↓ | Move through the list; playback goes on | |
+| ↑ ↓ | Move through the list, or the grid's rows; playback goes on | |
 | ↑ ↓ on the video | Volume up or down, when the video has the focus or fills the screen | Controls, as ⌘↑ ⌘↓ |
 | ⌘R | Repeat: off, all, one | Controls |
 | ⌘] ⌘[ | Faster or slower, by a quarter, from half to double speed | Controls |
@@ -321,19 +369,23 @@ you type in the search field, a folder name, Rename or the YouTube link, Space, 
 | ⌘O | Import into the folder on screen | File |
 | ⇧⌘D | Download from YouTube into the folder on screen | File |
 | ⌘V | Paste: YouTube links open the download sheet, files copied in Finder are imported | Edit |
+| ⌘N | New playlist | File |
 | ⇧⌘N | New folder | File |
+| ⌘1, ⌘2 | The list as rows, or as a grid of large pictures | View |
+| ⌥⌘U | Show or hide Playing Next: what plays after the item playing | View |
 | ⌘I | Get Info: edit the title, artist and folder | Item |
 | ⇧⌘R | Rename the selected item (Get Info, with the title) | Item |
-| ⌘Z, ⇧⌘Z | Undo or redo a removal, a move, Get Info, Mark as Watched, subtitles or a folder's change | Edit |
-| ⌘⌫, ⌫ | Remove the selected items, after one confirmation | Item |
-| ⌘A, ⌘-click, ⇧-click | Select several items | Edit |
+| ⌘Z, ⇧⌘Z | Undo or redo a removal, a move, Get Info, Mark as Watched, subtitles, a folder's or a playlist's change | Edit |
+| ⌘⌫, ⌫ | Remove the selected items, after one confirmation; in a playlist, take them out of it | Item |
+| ⌘A, ⌘-click, ⇧-click | Select several items, in the list or the grid | Edit |
 | ⌘W | Close the window; Trice keeps running, and music keeps playing | File |
 | ⌘0 | Show the window again | Window |
 | ⇧⌘M | Open or close the mini player | Window |
 | ⌃⌘S | Show or hide the sidebar | View |
 
 Shuffle, Play Next Automatically, Even Loudness, the Sleep Timer, Stop After Current Item and
-Resume Music (or Resume Video) are in the Controls menu too, and Add Subtitles… in the Item menu. The
+Resume Music (or Resume Video) are in the Controls menu too; Play Next, Add to Queue, Add to Playlist
+and Add Subtitles… in the Item menu. The
 media keys (F7, F8, F9), Control Center and headphones play, pause and go to the previous or next
 item.
 
@@ -343,8 +395,8 @@ Playing an item makes the list it was started from its queue, fixed as it was sh
 
 - Started in a folder, the queue is that folder, in the folder's order. Nothing from another folder
   ever plays.
-- Started in All, Unfiled or Continue Watching, it is that list's items of the same kind. Music
-  never rolls into a film, and a film never rolls into music.
+- Started in All, Unfiled, Continue Watching or a playlist, it is that list's items of the same
+  kind. Music never rolls into a film, and a film never rolls into music.
 - **Next** (⏭, ⌘→, the media keys) plays the next item; **Previous** (⏮, ⌘←) starts the item again
   when it is more than 3 seconds in, else plays the one before. Items not on this device are skipped.
 - **When an item ends**, also when it is skipped or scrubbed to its end: music goes straight on. A
@@ -355,6 +407,22 @@ Playing an item makes the list it was started from its queue, fixed as it was sh
   the next item. At the end of the list, with Repeat off, playback stops.
 - **Shuffle** and **Repeat** (off, all, one; ⌘R) belong to the list, as its order does, and are
   kept for it.
+- **Play Next** and **Add to Queue**, in an item's menu (on the Mac also the Item menu), put items
+  from any list after the item playing, before the list goes on, as in Music: Play Next before those
+  added already, Add to Queue after them. Once the list goes on, it goes on where it was. Only items
+  of the kind playing join its queue; a song chosen while a film plays waits in the music set aside,
+  and plays next when Resume Music plays it on. With nothing in the player there is no queue to add
+  to: play something first, as in Music.
+- **Playing Next** (the transport bar's list button, or View > Show Playing Next, ⌥⌘U, on the Mac)
+  shows the item playing, the items put in with Play Next and Add to Queue, which you can reorder,
+  take out (⌫ on the Mac, a swipe on iPhone and iPad) or Clear, and then the rest of the list. A
+  double-click, or a tap on iPhone and iPad, plays an item at once; the transport bar counts those
+  waiting ("3 of 12 · 2 next").
+- **After quitting**, the queue comes back as Music's does: the next launch opens the player, paused,
+  at the item and the place it was at (a video where the catalog says it stopped), with the items
+  added and what was set aside. On iPhone it waits in the bar at the bottom of the lists. It is kept
+  next to the catalog as `queue.json`; closing the player, or a queue played to its end, leaves
+  nothing to open.
 - One player plays every item, so full screen, Picture in Picture, the volume and the speed carry
   over to the next item. Videos resume where they stopped; a finished video and every song start
   from the beginning.
@@ -385,9 +453,9 @@ Playing an item makes the list it was started from its queue, fixed as it was sh
   headphones show the title, channel and artwork, and play, pause, go to the previous or next item
   and seek.
 - **Pictures:** a video without artwork, such as an imported file or a download from an earlier
-  version, shows a frame from a tenth of the way in, in Up Next, the mini players and Now Playing.
-  The frame is made once in the background from Trice's copy, which is only read, and kept in
-  `Artwork/Frames/` in the library, out of backups.
+  version, shows a frame from a tenth of the way in, in the lists, Up Next, the mini players and Now
+  Playing. The frame is made once in the background from Trice's copy, which is only read, and kept
+  in `Artwork/Frames/` in the library, out of backups (see Pictures in the lists).
 
 ## Player
 
@@ -524,6 +592,13 @@ Simulators and the core tests do not cover these. Run them from Xcode on an iPho
 20. On iPad, drag a YouTube link from Safari onto the library: the download sheet opens filled in.
     Queue several downloads and lock the device: they download one after another, a notification
     says when each finished, and the app icon counts those still to do.
+21. Make a playlist from Add to Playlist… in an item's menu, add a song and a film from two folders,
+    and reorder it in Select. Play the song: the playlist's songs play on with the screen locked and
+    the film never comes. Play a song, choose Play Next on another one, and open Playing Next from the
+    player: it is listed first; force-quit Trice and open it again: the song waits in the bar,
+    paused, with the one added.
+22. Show a Video folder as a grid with the toolbar's button, in portrait and landscape and on iPad in
+    Split View: the pictures fill two or more columns, a tap plays, and Select picks several.
 
 ## Mac checklist before release
 
@@ -593,6 +668,18 @@ Intel.
 25. Allow notifications at the first download, then switch to another app: when the download
     finishes a notification says so, and opening it shows the item; the Dock icon counts the
     downloads still to do.
+26. Make a playlist with ⌘N and drag a song and a film onto it from two folders; reorder it by
+    dragging, and take one out with ⌫, then ⌘Z. Play the song: the playlist's songs play on and the
+    film never comes. Choose Play Next on a song in another folder, open Playing Next (⌥⌘U), reorder
+    and take out what was added. Quit with ⌘Q and open Trice again: the song is in the player, paused
+    where it was, with the one added.
+27. Show a Video folder of a few hundred items as a grid (⌘2): the pictures are there at once once
+    they were read, scrolling stays smooth, a click selects, ⇧-click and ⌘-click select several, the
+    arrows (also with ⇧) move the selection, ⌘A selects all, Return and a double-click play, ⌫ asks
+    before removing, and the selection drags onto a folder or a playlist. ⌘1 goes back to rows.
+28. Launch with a library of videos without artwork and `log stream --predicate 'process == "Trice"'`
+    running: the rows' frames are made a few at a time, once, and the next launch shows them at once
+    with no burst of decoding.
 
 This milestone covers the local-video workflow selected for #1. Transfer and sync need separate
 design and device validation.
