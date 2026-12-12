@@ -284,6 +284,33 @@ extension LibraryModel {
         }
         return true
     }
+
+    // MARK: Shared from another app
+
+    /// Links shared to Trice from another app's Share button (#9, P2-13): the share extension hands
+    /// them over in a URL of Trice's own (`SharedLinks`), and once the library is open the download
+    /// sheet opens with them (`downloadRequest`). Returns whether `url` was one.
+    @discardableResult
+    func openShared(_ url: URL) -> Bool {
+        guard let links = SharedLinks.links(in: url) else { return false }
+        Task {
+            await load()
+            guard isAvailable else { return }
+            guard !isReadOnly, downloads != nil else {
+                problem = "YouTube downloads are unavailable right now."
+                return
+            }
+            downloadRequest = DownloadRequest(links: links)
+        }
+        return true
+    }
+}
+
+/// Links to YouTube videos for the download sheet, shared to Trice from another app (#9, P2-13).
+/// Each request is new, so the same link shared twice opens the sheet twice.
+struct DownloadRequest: Identifiable, Equatable {
+    let id = UUID()
+    let links: [YouTubeLink]
 }
 
 /// The duplicate import dialog's buttons, the same on the Mac, iPhone and iPad.

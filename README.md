@@ -28,7 +28,8 @@ iPhone and iPad simulators and on macOS, with sample videos the app generates fo
 
 The Mac app is its own SwiftUI app, not the iPad app running on a Mac. Both use the library core in
 `Sources/TriceCore`. `App/` holds the iPhone and iPad app, including the library model, playback
-session and list rows that the Mac app builds too; `Mac/` holds the Mac window, menus and player.
+session and list rows that the Mac app builds too; `Share/` holds the iPhone and iPad app's share
+extension; `Mac/` holds the Mac window, menus and player.
 
 ## Install on a Mac
 
@@ -85,7 +86,10 @@ target (`App/` and `Mac/`, through links) with `TriceCore`:
 **Xcode.** Open `Trice.xcodeproj` in Xcode 26 or later.
 
 - **iPhone and iPad:** choose the Trice scheme and a simulator, then run. For a physical device,
-  choose your development team in Signing & Capabilities.
+  choose your development team in Signing & Capabilities, for the Trice target and for TriceShare,
+  its share extension. A free Apple ID's personal team will do: neither uses an App Group or any
+  other capability that needs a paid membership, though its builds stop opening after seven days
+  until Xcode installs them again.
 - **Mac:** choose the TriceMac scheme and My Mac, then run. It signs to run locally, so no team is
   needed; to sign with your team, choose it in Signing & Capabilities for the TriceMac target.
   Product > Archive makes a universal build.
@@ -146,7 +150,13 @@ Tests:
   item's menu and finds them in Info; another makes a playlist with Add to Playlist… in an item's
   menu, opens it, shows it as a grid and plays an item with a tap; another opens Settings from the
   gear above the folders, turns Play next video automatically off, finds it off again, and finds
-  Send to Another Device… in an item's menu. Imports in UI tests take a generated clip instead of the Files
+  Send to Another Device… in an item's menu; another plays a clip with a tap, at once, and on iPhone
+  turns to landscape, where the video fills the screen without the navigation bar or the transport
+  bar, which portrait brings back; another shares a YouTube link from Trice's own share sheet, a
+  stand-in for Safari's and YouTube's, to Trice's share extension, declines iOS's "Open in “Trice”?"
+  once, finds Open in Trice, accepts, and sees the download sheet with the link looked up; and
+  another opens the extension's link with Settings open, which gives way to the download sheet.
+  Imports in UI tests take a generated clip instead of the Files
   picker or the Open panel, and Add Subtitles… generated English subtitles
   (`TRICE_UI_TEST_IMPORTS=1`, debug builds only). A test on the simulators and the Mac imports a
   film with its SRT file, plays it and reads the subtitle's cue from the player.
@@ -217,7 +227,8 @@ a long list decodes nothing again.
 
 - **New Folder** takes a name and a kind. Names are unique, ignoring case, and up to 100
   characters. Edit Folder renames a folder or changes its kind.
-- **Move to** puts the selected items in a folder or in Unfiled. On the Mac you can also drag them
+- **Move to** puts the selected items in a folder or in Unfiled; on iPhone and iPad a swipe from a
+  row's trailing edge offers it too, in a playlist as well. On the Mac you can also drag them
   onto a folder in the sidebar, and drop files from Finder on a folder to import them there.
 - **Deleting a folder** asks first. Its items move to Unfiled, unless you choose to delete them
   too, which removes Trice's copies and their progress; your original files stay where they are.
@@ -487,7 +498,12 @@ waits. A double-click on the video goes full screen and back. The only controls 
 transport bar's, and they change the item; the player's own skip buttons show their seconds. On the
 Mac the player uses AVKit's inline controls, whose skips are 15 seconds (← and → skip as Settings says), as its
 floating controls' ◀◀ and ▶▶ only scan. The toolbar's Full Screen, or View > Enter Full Screen
-(⌃⌘F), shows the player alone, and Esc leaves. Other apps' audio stops only
+(⌃⌘F), shows the player alone, and Esc leaves. On iPhone and iPad the transport bar names the item
+(a song's panel does, with its artwork), so the navigation bar above holds only Back and the item's
+menu. On an iPhone in landscape the video fills the screen with the player's own controls, as in
+the TV app: the navigation bar, the status bar and the transport bar make way, Up Next still counts
+down over the video, and turning back to portrait brings them back. A song keeps its panel there,
+its artwork beside its title and position. Other apps' audio stops only
 when playback starts, and can resume when it ends. The volume, set with the player's slider or ⌘↑
 and ⌘↓, is kept for the next item and launch. Progress saves every five seconds, when the app leaves
 the foreground and when playback ends. Codec and track availability depend on the file and device;
@@ -549,6 +565,17 @@ Choose **Download from YouTube** in the toolbar (on the Mac also File > Download
 Download. On the Mac a link dropped on the window or pasted with ⌘V opens the sheet ready; on iPad
 a link dragged from Safari does. On iPhone and iPad, **Download over cellular**, in the same sheet
 and in Settings, is off at first, so downloads wait for Wi-Fi.
+
+**Share to Trice** (iPhone and iPad). In Safari, on a YouTube video's page, or in the YouTube app,
+tap Share and choose Trice. iOS asks "Open in “Trice”?", as it does whenever an extension opens an
+app; choose Open, and Trice opens with the download sheet, the link filled in and looked up, to save
+into the folder on screen. Choose Cancel, and the extension shows the link with Open in Trice, to
+ask again, and Copy Link, to paste in the sheet yourself. Any app that shares a link or text with
+links works the same way, several links at once too; a page that isn't a YouTube video says so and
+leaves you where you were. Trice's share extension (`Share/`) hands the links to the app in a link
+of Trice's own, `com.jobloom.trice://download?v=<video ID>`, so it needs no App Group or other paid
+capability, and it keeps nothing. The sheet downloads nothing until you choose Download, so a web
+page that opens such a link can only fill it in.
 
 - **Saved as.** The sheet shows the title and artist the item is saved with, to change before
   downloading. For music, the sound alone or a Music folder, Trice suggests them cleaned:
@@ -674,6 +701,18 @@ Simulators and the core tests do not cover these. Run them from Xcode on an iPho
     artists and artwork, and nothing is left in Files. Send the folder again: Trice asks about the
     songs it has, and Skip adds none. From the iPhone, Send to Another Device… a film with subtitles
     to the Mac: Trice there imports it into its folder, with its subtitles and where it was.
+25. In Safari, on a YouTube video's page, tap Share (in Safari's compact layout it is under ⋯) and
+    choose Trice, then Open when iOS asks "Open in “Trice”?": Trice opens with the download sheet,
+    the link filled in and looked up. Do the same from the YouTube app's Share button, with Trice not
+    running, and from a note with two links: both are queued. Choose Cancel once: the extension
+    offers Open in Trice and Copy Link. Share a page that isn't a YouTube video: Trice says so, and
+    you stay in Safari.
+26. Tap a film in a Video folder: it plays at once. Turn the iPhone to landscape: the video fills the
+    screen with the player's controls, and at its end Up Next counts down over it; turn back to
+    portrait: the transport bar and the navigation bar are back. Play a song in landscape: its
+    artwork is beside its title and position. Swipe a row from the trailing edge, also in a playlist:
+    Move is there. Try it on a Pro Max or Plus iPhone too, which has room for the lists beside the
+    player in landscape.
 
 ## Mac checklist before release
 

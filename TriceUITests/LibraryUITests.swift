@@ -258,6 +258,193 @@ final class LibraryUITests: XCTestCase {
                       "the item's menu offers Send to Another Device…")
     }
 
+    /// iPhone and iPad feel native (#9, P1-10): a tap plays at once, here a two-second clip to the end
+    /// of its list, and on an iPhone in landscape the video fills the screen, without the navigation
+    /// bar or the transport bar, which come back in portrait. A generated clip stands in for the Files
+    /// picker (debug builds only).
+    func testATapPlaysAtOnceAndLandscapeFillsTheScreenWithTheVideo() {
+        let app = XCUIApplication()
+        let isPhone = UIDevice.current.userInterfaceIdiom == .phone
+        XCUIDevice.shared.orientation = isPhone ? .portrait : .landscapeLeft
+        addTeardownBlock { XCUIDevice.shared.orientation = .portrait }
+        app.launchEnvironment["TRICE_UI_TEST_LIBRARY"] = "1"
+        app.launchEnvironment["TRICE_UI_TEST_IMPORTS"] = "1"
+        app.launch()
+
+        let add = app.buttons.matching(identifier: "import-video").firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 20))
+        add.tap()
+        let clip = row("Test clip", in: app)
+        XCTAssertTrue(clip.waitForExistence(timeout: 60))
+        XCTAssertFalse(app.staticTexts["Your own screen"].exists, "no banner takes the list's space")
+
+        clip.tap()
+        XCTAssertTrue(app.buttons["next-item"].waitForExistence(timeout: 30), "a tap opens the player")
+        XCTAssertTrue(element("end-of-queue", in: app).waitForExistence(timeout: 30),
+                      "and plays the clip at once, to the end of its list")
+        // A video has the player's own skip buttons only, and nothing explains where the controls are.
+        XCTAssertFalse(app.buttons["skip-back"].exists || app.buttons["skip-forward"].exists)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "are in the player controls")).firstMatch.exists)
+        guard isPhone else { return }
+        let actions = app.buttons["Video actions"]
+        XCTAssertTrue(actions.waitForExistence(timeout: 10), "in portrait the navigation bar has the item's menu")
+
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(app.buttons["next-item"].waitForNonExistence(timeout: 10), "the transport bar makes way")
+        XCTAssertTrue(actions.waitForNonExistence(timeout: 10), "and so does the navigation bar")
+        let player = element("video-player", in: app)
+        let fills = poll(timeout: 10) {
+            guard player.exists else { return false }
+            let video = player.frame, screen = app.windows.firstMatch.frame
+            return abs(max(video.width, video.height) - max(screen.width, screen.height)) < 1
+                && abs(min(video.width, video.height) - min(screen.width, screen.height)) < 1
+        }
+        if !fills { keepScreen(of: app, named: "Landscape player") }
+        XCTAssertTrue(fills, "the video fills the screen")
+        XCTAssertTrue(element("end-of-queue", in: app).exists, "with the end of the list over it")
+
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(app.buttons["next-item"].waitForExistence(timeout: 10), "portrait brings the transport bar back")
+        XCTAssertTrue(actions.waitForExistence(timeout: 10), "and the navigation bar")
+    }
+
+    /// Share to Trice (#9, P2-13): a YouTube link shared with another app's Share button goes through
+    /// Trice's share extension. iOS asks "Open in “Trice”?"; declined, the extension offers Open in
+    /// Trice, and accepted, Trice opens its download sheet with the link, looked up. Trice's own share
+    /// sheet, which lists its share extension too, stands in for Safari's and YouTube's, and the
+    /// stand-in YouTube answers (debug builds only).
+    func testSharingALinkToTriceOpensTheDownloadSheet() {
+        let app = XCUIApplication()
+        if UIDevice.current.userInterfaceIdiom == .pad { XCUIDevice.shared.orientation = .landscapeLeft }
+        app.launchEnvironment["TRICE_UI_TEST_LIBRARY"] = "1"
+        app.launchEnvironment["TRICE_UI_TEST_YOUTUBE"] = "1"
+        app.launchEnvironment["TRICE_UI_TEST_SHARE_LINK"] = "https://youtu.be/UiTestVideo?si=shared"
+        app.launch()
+
+        XCTAssertTrue(app.buttons.matching(identifier: "download-video").firstMatch.waitForExistence(timeout: 60),
+                      "downloads are ready")
+        let share = app.buttons["share-test-link"]
+        XCTAssertTrue(share.waitForExistence(timeout: 10))
+        share.tap()
+        guard let trice = shareSheetApp("Trice", in: app) else { return XCTFail("the share sheet lists Trice") }
+        trice.tap()
+
+        // iOS asks before an extension opens an app.
+        guard let decline = askedToOpenTrice(answer: "Cancel") else { return XCTFail("iOS asks to open Trice") }
+        decline.tap()
+        let openInTrice = app.buttons["share-open"]
+        XCTAssertTrue(openInTrice.waitForExistence(timeout: 10), "declined, the extension offers Open in Trice")
+        XCTAssertTrue(app.staticTexts["youtu.be/UiTestVideo"].exists, "with the link")
+        openInTrice.tap()
+        guard let accept = askedToOpenTrice(answer: "Open") else { return XCTFail("iOS asks again") }
+        accept.tap()
+
+        guard app.staticTexts["YouTube downloads are for personal use"].waitForExistence(timeout: 30) else {
+            keepScreen(of: app, named: "After sharing")
+            return XCTFail("Trice's download sheet opens, with the notice the first time")
+        }
+        app.buttons["accept-notice"].tap()
+        let link = app.textFields["youtube-link"]
+        XCTAssertTrue(link.waitForExistence(timeout: 10))
+        XCTAssertEqual(link.value as? String, "https://www.youtube.com/watch?v=UiTestVideo", "with the link shared")
+        XCTAssertTrue(app.buttons["quality-360p"].waitForExistence(timeout: 90), "which is looked up")
+        XCTAssertTrue(app.staticTexts["Sunrise over the bay"].exists)
+    }
+
+    /// The button `answer` of iOS's question "Open in “Trice”?", which SpringBoard shows when an
+    /// extension opens Trice; nil, with the screen in the log, when it doesn't ask.
+    private func askedToOpenTrice(answer: String) -> XCUIElement? {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let question = springboard.alerts.firstMatch
+        guard question.waitForExistence(timeout: 20) else {
+            keepScreen(of: springboard, named: "SpringBoard")
+            return nil
+        }
+        let button = question.buttons[answer]
+        guard button.exists else {
+            keepScreen(of: springboard, named: "The question")
+            return nil
+        }
+        return button
+    }
+
+    /// The link Trice's share extension opens Trice with (#9, P2-13), on its own: the download sheet
+    /// opens with the video, looked up, over the library's own sheet, which closes.
+    func testTheShareExtensionsLinkOpensTheDownloadSheet() {
+        let app = XCUIApplication()
+        if UIDevice.current.userInterfaceIdiom == .pad { XCUIDevice.shared.orientation = .landscapeLeft }
+        app.launchEnvironment["TRICE_UI_TEST_LIBRARY"] = "1"
+        app.launchEnvironment["TRICE_UI_TEST_YOUTUBE"] = "1"
+        app.launch()
+
+        XCTAssertTrue(app.buttons.matching(identifier: "download-video").firstMatch.waitForExistence(timeout: 60),
+                      "downloads are ready")
+        showFolders(app)
+        app.buttons["settings"].tap()
+        XCTAssertTrue(app.buttons["settings-done"].waitForExistence(timeout: 10), "Settings is open")
+        app.open(URL(string: "com.jobloom.trice://download?v=UiTestVideo")!)
+
+        guard app.staticTexts["YouTube downloads are for personal use"].waitForExistence(timeout: 30) else {
+            keepScreen(of: app, named: "After opening the link")
+            return XCTFail("the download sheet opens, with the notice the first time")
+        }
+        XCTAssertFalse(app.buttons["settings-done"].exists, "in place of Settings")
+        app.buttons["accept-notice"].tap()
+        let link = app.textFields["youtube-link"]
+        XCTAssertTrue(link.waitForExistence(timeout: 10))
+        XCTAssertEqual(link.value as? String, "https://www.youtube.com/watch?v=UiTestVideo")
+        XCTAssertTrue(app.buttons["quality-360p"].waitForExistence(timeout: 90), "which is looked up")
+    }
+
+    /// An app in the share sheet's row of apps, which is scrolled sideways until it shows. Nil when
+    /// the sheet doesn't list it, with what the screen holds attached to the test's result.
+    private func shareSheetApp(_ name: String, in app: XCUIApplication) -> XCUIElement? {
+        let named = NSPredicate(format: "label == %@", name)
+        let candidates = [app.collectionViews.cells.matching(named).firstMatch,
+                          app.collectionViews.buttons.matching(named).firstMatch]
+        var scrolls = 0
+        let found = poll(timeout: 30) {
+            guard let candidate = candidates.first(where: \.exists) else { return false }
+            if candidate.isHittable { return true }
+            guard scrolls < 6 else { return false }
+            // Drag the row from its last app in view to its first.
+            let rowY = candidate.frame.midY
+            let row = app.collectionViews.cells.allElementsBoundByIndex
+                .filter { $0.exists && abs($0.frame.midY - rowY) < 4 && $0.isHittable }
+            if let first = row.min(by: { $0.frame.minX < $1.frame.minX }),
+               let last = row.max(by: { $0.frame.minX < $1.frame.minX }), first != last {
+                last.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                    .press(forDuration: 0.1, thenDragTo: first.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+                scrolls += 1
+            }
+            return false
+        }
+        if found { return candidates.first(where: { $0.exists && $0.isHittable }) }
+        keepScreen(of: app, named: "Share sheet")
+        return nil
+    }
+
+    /// What the screen holds, for a failure: attached to the test's result, and in the log, which is
+    /// readable without Xcode.
+    private func keepScreen(of app: XCUIApplication, named name: String) {
+        let tree = app.debugDescription
+        print("== \(name):\n\(tree)")
+        let screen = XCTAttachment(string: tree)
+        screen.name = name
+        screen.lifetime = .keepAlways
+        add(screen)
+    }
+
+    /// Waits until `condition` holds, looking four times a second; whether it did.
+    private func poll(timeout: TimeInterval, until condition: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if condition() { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        }
+        return condition()
+    }
+
     /// The folders: one step back on iPhone, beside the list on iPad.
     private func showFolders(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         let newFolder = app.buttons["new-folder"]

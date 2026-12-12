@@ -69,8 +69,24 @@ jobs:
         run: |
           xcodebuild -version
           xcodebuild test -project Trice.xcodeproj -scheme Trice \
-            -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -derivedDataPath "$RUNNER_TEMP/derived" \
             -parallel-testing-enabled NO -resultBundlePath TestResults CODE_SIGNING_ALLOWED=NO
+      # Share to Trice (#9, P2-13): the app just tested holds its share extension, which is one, with
+      # the app's version, and the app opens the URLs the extension hands links over in.
+      - name: Check the share extension in the app
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator/Trice.app"
+          extension="$app/PlugIns/TriceShare.appex"
+          plutil -p "$extension/Info.plist"
+          value() { plutil -extract "$2" raw -o - "$1/Info.plist"; }
+          [ "$(value "$extension" NSExtension.NSExtensionPointIdentifier)" = com.apple.share-services ]
+          [ "$(value "$extension" NSExtension.NSExtensionPrincipalClass)" = TriceShare.ShareViewController ]
+          [ "$(value "$extension" CFBundleIdentifier)" = com.jobloom.trice.share ]
+          for key in CFBundleShortVersionString CFBundleVersion; do
+            [ "$(value "$extension" "$key")" = "$(value "$app" "$key")" ]
+          done
+          [ "$(value "$app" CFBundleURLTypes.0.CFBundleURLSchemes.0)" = com.jobloom.trice ]
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

@@ -183,13 +183,17 @@ Around the engine, TriceCore has what the app's screens decide with, each tested
   title or the same beginning, middle and end as the item's copy.
 - `YouTubeLink.all(in:)` and `Intake`: every video link in pasted or dropped text, each once, and
   what a drop or a paste brings, sorted into links, files and the rest.
+- `SharedLinks`: the video links in what another app shares with Trice's share extension (web
+  addresses, and links in text), and the `com.jobloom.trice://download?v=<video ID>` link the
+  extension opens the app with, which App/Info.plist declares.
 
 ## Screens
 
 The library's toolbar has **Download from YouTube** (on the Mac also File > Download from YouTube…,
 ⇧⌘D). A YouTube link dropped on the Mac window or a folder, or pasted with ⌘V outside a text
-field, and on iPad a link dragged from Safari, open it too, with the link filled in and looked up.
-It opens one sheet:
+field, on iPad a link dragged from Safari, and on iPhone and iPad a link shared with Trice from
+Safari's, YouTube's or another app's Share button open it too, with the link filled in and looked
+up. It opens one sheet:
 
 1. Until the notice is accepted, the sheet shows it, with Not Now and I Understand.
 2. Then it has a link field and Find Video, which asks YouTube. A refusal shows its plain message in
@@ -311,7 +315,8 @@ to the network.
   `player-bot-check.json` is the answer YouTube sent this project on 2026-12-06, with its
   identifiers replaced. The others follow the same answer shape with invented videos.
 - **Coverage:**
-  - link parsing, every link in pasted text and what a drop or a paste brings;
+  - link parsing, every link in pasted text, what a drop or a paste brings, and the links another
+    app shares, as the share extension receives them and as it hands them to the app;
   - the queue: order, one at a time, reordering, removing, Retry and keeping it between launches;
   - cleaned music titles, and the duplicates of a download or an import;
   - answer reading and every refusal;
@@ -337,7 +342,8 @@ to the network.
 
 **UI tests.** The iPhone, iPad and Mac UI tests accept the notice, paste a link, pick 360p,
 see the progress and find the video in the library; the Mac's also paste three links with ⌘V and
-see them download one after another. They launch the app with `TRICE_UI_TEST_YOUTUBE=1`. The
+see them download one after another. On iPhone and iPad, a link shared to Trice's share extension,
+from Trice's own share sheet as Safari and YouTube aren't at hand, opens the sheet looked up. They launch the app with `TRICE_UI_TEST_YOUTUBE=1`. The
 Mac app's unit tests download through the same stand-in: a queue reordered, cancelled, resumed and
 opened again, a refused video waiting for Retry, a music video saved with its cleaned title, and a
 video downloaded before.

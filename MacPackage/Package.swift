@@ -56,6 +56,7 @@ let package = Package(
                 "TriceMacTests/DockMenuTests.swift",
                 "TriceAppTests/MediaImportTests.swift", "TriceAppTests/BackupExclusion.swift",
                 "TriceAppTests/SubtitlePlaybackTests.swift", "TriceAppTests/TransferRoundTripTests.swift",
+                "TriceAppTests/RowTextTests.swift",
                 "Host/HostedTests.swift",
             ],
             swiftSettings: [.swiftLanguageMode(.v5)]

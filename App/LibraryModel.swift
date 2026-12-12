@@ -136,6 +136,9 @@ final class LibraryModel: ObservableObject {
     @Published var duplicateImport: DuplicateImport?
     /// An item to show in its list, asked for from outside it, such as a download's notification.
     @Published var revealRequest: UUID?
+    /// Links shared to Trice from another app's Share button (#9, P2-13), which the download sheet
+    /// opens with (LibraryIntake.swift).
+    @Published var downloadRequest: DownloadRequest?
     @Published var isAvailable = false
     /// The library was saved by a newer version of Trice: watch only, nothing is written.
     @Published private(set) var isReadOnly = false

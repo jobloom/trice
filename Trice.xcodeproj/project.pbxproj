@@ -5,6 +5,188 @@
 	objectVersion = 56;
 	archiveVersion = 1;
 	objects = {
+		5A68E10927AE4560A58C7139 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = RowTextTests.swift;
+			sourceTree = "<group>";
+		};
+		EB8AC0B4685AE9D5BBFE21C7 = {
+			isa = PBXBuildFile;
+			fileRef = 5A68E10927AE4560A58C7139;
+		};
+		FCFA02E73A83D49723244051 = {
+			isa = PBXBuildFile;
+			fileRef = 5A68E10927AE4560A58C7139;
+		};
+		42560C7F75FCFC414EE97A54 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ShareViewController.swift;
+			sourceTree = "<group>";
+		};
+		A0FE0F6419087693085687B7 = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.xml;
+			path = Info.plist;
+			sourceTree = "<group>";
+		};
+		04E2629BE1B8B76DDCCC358F = {
+			isa = PBXFileReference;
+			explicitFileType = "wrapper.app-extension";
+			includeInIndex = 0;
+			path = TriceShare.appex;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		6287764EA87267BDFA2530BC = {
+			isa = PBXGroup;
+			children = (
+				42560C7F75FCFC414EE97A54,
+				A0FE0F6419087693085687B7,
+			);
+			path = Share;
+			sourceTree = "<group>";
+		};
+		7BEE7C9F8A572CD9053E4489 = {
+			isa = PBXBuildFile;
+			fileRef = 42560C7F75FCFC414EE97A54;
+		};
+		0BF511509AEFF37D511F0039 = {
+			isa = PBXBuildFile;
+			productRef = 20A9A1D85CCA757974DEAD1A;
+		};
+		D33714721FBB8440F5BE09E9 = {
+			isa = PBXBuildFile;
+			fileRef = 04E2629BE1B8B76DDCCC358F;
+			settings = {
+				ATTRIBUTES = (
+					RemoveHeadersOnCopy,
+				);
+			};
+		};
+		20A9A1D85CCA757974DEAD1A = {
+			isa = XCSwiftPackageProductDependency;
+			package = 582681C2EAE02B3F3D399C0C;
+			productName = TriceCore;
+		};
+		03A86AFBE2397DFE60CB85B4 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7BEE7C9F8A572CD9053E4489,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		3F5058316125AEAB9D83372F = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0BF511509AEFF37D511F0039,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0DC01DA9B044119578703E6C = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		887E598ED0869D04271BBE3B = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				D33714721FBB8440F5BE09E9,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		786D3807DAAA0E16490116A6 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 8FDA0270497C52295327F84C;
+			buildPhases = (
+				03A86AFBE2397DFE60CB85B4,
+				3F5058316125AEAB9D83372F,
+				0DC01DA9B044119578703E6C,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = TriceShare;
+			packageProductDependencies = (
+				20A9A1D85CCA757974DEAD1A,
+			);
+			productName = TriceShare;
+			productReference = 04E2629BE1B8B76DDCCC358F;
+			productType = "com.apple.product-type.app-extension";
+		};
+		05E09313D361420B9796400E = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				INFOPLIST_FILE = Share/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jobloom.trice.share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		48E6C9E593D06B4D597F2FF4 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				INFOPLIST_FILE = Share/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.jobloom.trice.share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		8FDA0270497C52295327F84C = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				05E09313D361420B9796400E,
+				48E6C9E593D06B4D597F2FF4,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		844A88B287E85407F040F346 = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 98F54143AB4E86B28C3AFEE0;
+			proxyType = 1;
+			remoteGlobalIDString = 786D3807DAAA0E16490116A6;
+			remoteInfo = TriceShare;
+		};
+		FEDB82F98A56B49E65A8297F = {
+			isa = PBXTargetDependency;
+			target = 786D3807DAAA0E16490116A6;
+			targetProxy = 844A88B287E85407F040F346;
+		};
 		98F54143AB4E86B28C3AFEE0 = {
 			buildConfigurationList = FBD3510CED826C9DAA696E48;
 			packageReferences = (
@@ -19,6 +201,7 @@
 				6396DFF744A964DF844C007A,
 				5E27227BE68E836DCA1CA106,
 				57BEE1EBBBF72297F86C6D44,
+				786D3807DAAA0E16490116A6,
 			);
 			developmentRegion = en;
 			knownRegions = (
@@ -64,6 +247,9 @@
 						CreatedOnToolsVersion = 26.3;
 						TestTargetID = EC65C9C23F72B4368B507FD7;
 					};
+					786D3807DAAA0E16490116A6 = {
+						CreatedOnToolsVersion = 26.3;
+					};
 				};
 			};
 			hasScannedForEncodings = 0;
@@ -86,6 +272,7 @@
 				135C395EC098C95AE90DCC5E,
 				2EF12CE02B984369BFF1F2AB,
 				079C572408E01862FF6D09E2,
+				04E2629BE1B8B76DDCCC358F,
 			);
 			sourceTree = "<group>";
 		};
@@ -172,8 +359,10 @@
 				BCE16DD0260827ECF338C787,
 				7561BFB015D8F536760CB671,
 				0189424A5A60FED329FA868E,
+				887E598ED0869D04271BBE3B,
 			);
 			dependencies = (
+				FEDB82F98A56B49E65A8297F,
 			);
 			name = Trice;
 			buildRules = (
@@ -215,6 +404,7 @@
 			children = (
 				3A2A88DEEFF3D1D23E496597,
 				06E0915A8A14EF6441CF08AA,
+				6287764EA87267BDFA2530BC,
 				B552D7D7ED88248F50B8DDEF,
 				8B7A6DECC0651D269EA794C7,
 				4C1AC56C270AFA4086A7276C,
@@ -463,6 +653,7 @@
 			isa = PBXGroup;
 			children = (
 				D58DA766D72A0081D2FE62A5,
+				5A68E10927AE4560A58C7139,
 				17B479929624884183D2346D,
 				2115B0509D530CFF63E2E3BF,
 				F45B389744B73A0AC294BF24,
@@ -478,6 +669,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				EB8AC0B4685AE9D5BBFE21C7,
 				0B3E3DD87188AF31F5EBB2CC,
 				48140828A9168FD0E065AF34,
 				70177614C226B908E887AA57,
@@ -961,6 +1153,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				FCFA02E73A83D49723244051,
 				8F5D8243D3A62F3BAA35C497,
 				416A5061D18797F215BD2D56,
 				6E2102BA817EC5BA8FA68B53,
