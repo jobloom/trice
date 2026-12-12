@@ -54,7 +54,7 @@ struct LibraryView: View {
     }
 
     var body: some View {
-        withConfirmations(withDialogs(splitView))
+        withDuplicateImportDialog(withConfirmations(withDialogs(splitView)))
             .onChange(of: scope) { _, _ in
                 selection = []
                 editMode = .inactive
@@ -149,9 +149,9 @@ struct LibraryView: View {
             }
     }
 
-    /// The questions asked before a change, and the alert: apart from the sheets, so that each
-    /// chain is short enough for the compiler to type-check in reasonable time.
-    private func withConfirmations(_ content: some View) -> some View {
+    /// The question asked before importing files the library has already: on its own, as each of
+    /// these chains must be short enough for the compiler to type-check in reasonable time.
+    private func withDuplicateImportDialog(_ content: some View) -> some View {
         content
             .confirmationDialog(model.duplicateImport?.title ?? "",
                                 isPresented: Binding(get: { model.duplicateImport != nil },
@@ -161,6 +161,12 @@ struct LibraryView: View {
             } message: { duplicate in
                 Text(duplicate.message)
             }
+    }
+
+    /// The questions asked before a removal or a folder's deletion, and the alert: apart from the
+    /// sheets, so that each chain is short enough for the compiler to type-check in reasonable time.
+    private func withConfirmations(_ content: some View) -> some View {
+        content
             .confirmationDialog(removing.map { $0.ids.count == 1 ? "Remove this video?" : "Remove \($0.ids.count) items?" } ?? "",
                                 isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
                                 titleVisibility: .visible, presenting: removing) { request in
