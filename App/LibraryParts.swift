@@ -93,10 +93,7 @@ struct VideoRow: View {
                 if isMissing {
                     Text("Not on \(ThisDevice.name). Re-import or remove it.").font(.caption).foregroundStyle(.orange)
                 } else {
-                    Text(([video.channel, folderName, TimeSlider.time(video.duration),
-                           ByteCountFormatter.string(fromByteCount: video.byteCount, countStyle: .file)] as [String?])
-                        .compactMap { $0 }.joined(separator: " · "))
-                        .font(.caption).foregroundStyle(.secondary)
+                    Text(Self.caption(of: video, folderName: folderName)).font(.caption).foregroundStyle(.secondary)
                 }
                 if video.position > 0 {
                     ProgressView(value: video.progress).accessibilityLabel("Playback progress")
@@ -113,6 +110,14 @@ struct VideoRow: View {
 }
 
 extension VideoRow {
+    /// The line below the title: the artist or channel, the folder in lists that show several, the
+    /// length as "3:24", or "1:02:05" from an hour on, and the size of Trice's copy.
+    static func caption(of video: Video, folderName: String?) -> String {
+        ([video.channel, folderName, TimeSlider.time(video.duration),
+          ByteCountFormatter.string(fromByteCount: video.byteCount, countStyle: .file)] as [String?])
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+
     /// Read as a sentence, with times in words: "Midnight Hills, now playing, Unfiled, 5 minutes,
     /// 12 seconds, 222 KB, 62 percent watched, resume at 3 minutes, 13 seconds", or "Ocean Hours,
     /// watched, with subtitles, …".

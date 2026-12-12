@@ -25,6 +25,17 @@ extension LibraryModel {
         return environment[uiTestLibraryKey] == "1" && environment[standInImportsKey] == "1"
     }
 
+    static let shareLinkKey = "TRICE_UI_TEST_SHARE_LINK"
+
+    /// UI tests can't use Safari's or YouTube's Share button, so they share from Trice's own share
+    /// sheet, which lists Trice's share extension too (#9, P2-13): `TRICE_UI_TEST_SHARE_LINK=<link>`
+    /// next to `TRICE_UI_TEST_LIBRARY=1` puts a button below the iPhone and iPad list that shares it.
+    static var uiTestShareLink: URL? {
+        let environment = ProcessInfo.processInfo.environment
+        guard environment[uiTestLibraryKey] == "1", let link = environment[shareLinkKey] else { return nil }
+        return URL(string: link)
+    }
+
     /// Imports "Test clip", then "Test clip 2" and so on.
     func importStandInClip(into folderID: UUID?, replacing target: Video? = nil) {
         Self.standInClips += 1

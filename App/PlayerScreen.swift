@@ -3,12 +3,17 @@ import SwiftUI
 import TriceCore
 
 /// The player on iPhone and iPad: the video in AVKit's controller, or for an item without a picture
-/// its artwork and position, with Up Next over it and the transport bar below. The controller is
-/// the same for every item, so Picture in Picture carries over to the next one.
+/// its artwork and position, with Up Next over it and the transport bar below, which names the item.
+/// The controller is the same for every item, so Picture in Picture carries over to the next one.
+///
+/// With `fillsScreen`, on an iPhone in landscape, the video fills the screen with AVKit's own
+/// controls, as in TV and Photos: the navigation bar, the status bar and the transport bar make way,
+/// Up Next still counts down over the video, and turning back to portrait brings the bars back.
 struct PlayerScreen: View {
     @ObservedObject var model: LibraryModel
     @ObservedObject var playback: Playback
     let video: Video
+    var fillsScreen = false
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -16,6 +21,9 @@ struct PlayerScreen: View {
             ZStack {
                 NativePlayer(controller: playback.controller)
                     .background(.black)
+                    // Edge to edge while it fills the screen: AVKit keeps its own controls clear of
+                    // the screen's corners and the Dynamic Island.
+                    .ignoresSafeArea(edges: fillsScreen ? .all : [])
                     // An item without a picture keeps the controller, which plays it, out of sight.
                     .opacity(video.isAudio ? 0 : 1)
                 if video.isAudio { MusicPanel(model: model, playback: playback, video: video) }
@@ -28,16 +36,30 @@ struct PlayerScreen: View {
                     EndOfQueueCard(model: model)
                 }
             }
-            if let problem = playback.problem {
-                Label(problem, systemImage: "exclamationmark.triangle").font(.callout).padding()
+            .overlay(alignment: .top) {
+                if fillsScreen, let problem = playback.problem {
+                    Label(problem, systemImage: "exclamationmark.triangle").font(.callout)
+                        .padding(.horizontal, 14).padding(.vertical, 10)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+                        .padding(20)
+                }
             }
-            TransportBar(model: model, playback: playback, video: video)
+            if !fillsScreen {
+                if let problem = playback.problem {
+                    Label(problem, systemImage: "exclamationmark.triangle").font(.callout).padding()
+                }
+                TransportBar(model: model, playback: playback, video: video)
+            }
         }
-        .navigationTitle(video.title).navigationBarTitleDisplayMode(.inline)
+        // The transport bar names the item, so the navigation bar holds only Back and the item's menu.
+        .navigationTitle("").navigationBarTitleDisplayMode(.inline)
         // A video's black runs up under the status bar, so the bar is drawn for a dark background:
         // in light mode its clock and battery were black on black.
         .toolbarBackground(video.isAudio ? Color.clear : Color.black, for: .navigationBar)
         .toolbarColorScheme(video.isAudio ? nil : .dark, for: .navigationBar)
+        .toolbar(fillsScreen ? .hidden : .automatic, for: .navigationBar)
+        .statusBarHidden(fillsScreen)
+        .persistentSystemOverlays(fillsScreen ? .hidden : .automatic)
         .onChange(of: scenePhase) { _, phase in if phase != .active { playback.persist() } }
         .onAppear { playback.screenAppeared() }
         .onDisappear { playback.screenDisappeared() }
@@ -98,7 +120,11 @@ struct MiniPlayerBar: View {
 private struct NativePlayer: UIViewControllerRepresentable {
     let controller: AVPlayerViewController
 
-    func makeUIViewController(context: Context) -> AVPlayerViewController { controller }
+    func makeUIViewController(context: Context) -> AVPlayerViewController {
+        // Where UI tests find the video, to see it fill the screen.
+        controller.view.accessibilityIdentifier = "video-player"
+        return controller
+    }
 
     func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {}
 }

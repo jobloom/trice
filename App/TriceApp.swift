@@ -15,10 +15,16 @@ struct TriceApp: App {
                     guard !LibraryModel.isHostingUnitTests else { return }
                     await delegate.library.load()
                 }
-                // A Trice transfer from AirDrop, Files or another app: its items are imported.
+                // A Trice transfer from AirDrop, Files or another app: its items are imported. Links
+                // shared from another app's Share button, through Trice's share extension: the
+                // download sheet opens with them.
                 .onOpenURL { url in
-                    guard Transfer.isTransfer(url), !LibraryModel.isHostingUnitTests else { return }
-                    delegate.library.openTransfer(url)
+                    guard !LibraryModel.isHostingUnitTests else { return }
+                    if Transfer.isTransfer(url) {
+                        delegate.library.openTransfer(url)
+                    } else {
+                        delegate.library.openShared(url)
+                    }
                 }
         }
     }

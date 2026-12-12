@@ -101,8 +101,13 @@ struct TransportBar: View {
         #else
         VStack(spacing: 12) {
             VStack(spacing: 2) {
-                Text(video.title).font(.headline).lineLimit(1)
-                Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                if !video.isAudio {
+                    Text(video.title).font(.headline).lineLimit(1)
+                    Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                } else if let position = model.queuePosition {
+                    // The music panel above names the song and its artist.
+                    Text(position).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
             }
             HStack {
                 shuffle
@@ -352,17 +357,48 @@ struct SleepTimerChoices: View {
     }
 }
 
-/// An item without a picture: its artwork, title, channel and where it is.
+/// An item without a picture: its artwork, title, channel and where it is. On an iPhone in landscape
+/// the artwork goes beside the rest, which would leave it no height above.
 struct MusicPanel: View {
     @ObservedObject var model: LibraryModel
     @ObservedObject var playback: Playback
     let video: Video
+    #if os(iOS)
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    #endif
 
     var body: some View {
+        #if os(iOS)
+        if verticalSizeClass == .compact { wide } else { tall }
+        #else
+        tall
+        #endif
+    }
+
+    private var tall: some View {
         VStack(spacing: 18) {
             ItemPicture(model: model, video: video, placeholder: "music.note")
                 .frame(maxWidth: 320, maxHeight: 320)
                 .aspectRatio(1, contentMode: .fit)
+            details
+        }
+        .padding(30)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var wide: some View {
+        HStack(spacing: 28) {
+            ItemPicture(model: model, video: video, placeholder: "music.note")
+                .frame(maxWidth: 240, maxHeight: 240)
+                .aspectRatio(1, contentMode: .fit)
+            details
+        }
+        .padding(.horizontal, 30).padding(.vertical, 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var details: some View {
+        VStack(spacing: 18) {
             VStack(spacing: 4) {
                 Text(video.title).font(.title2.bold()).multilineTextAlignment(.center).lineLimit(3)
                 if let channel = video.channel { Text(channel).foregroundStyle(.secondary) }
@@ -385,8 +421,6 @@ struct MusicPanel: View {
             .font(.title2)
             .frame(maxWidth: 560)
         }
-        .padding(30)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

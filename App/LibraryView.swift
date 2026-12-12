@@ -1,14 +1,17 @@
 import SwiftUI
 import TriceCore
+import UIKit
 import UniformTypeIdentifiers
 
 /// The iPhone and iPad library: All, the smart views, Unfiled, the folders and the playlists, then
 /// the chosen list, as rows or as a grid, then the player. A tap plays an item; Select picks several
-/// to move, add to a playlist or remove. An iPhone opens on All, with the folders one step back. A
-/// change shows a banner with Undo for a few seconds.
+/// to move, add to a playlist or remove. An iPhone opens on All, with the folders one step back, and
+/// in landscape the video playing fills the screen. A change shows a banner with Undo for a few
+/// seconds.
 struct LibraryView: View {
     @ObservedObject var model: LibraryModel
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var scope: LibraryScope? = .all
     /// All three columns where they fit, so the folders are one tap away on an iPad.
     @State private var columns = NavigationSplitViewVisibility.all
@@ -48,6 +51,21 @@ struct LibraryView: View {
     private var currentPlaylist: Playlist? { model.playlist(currentScope.playlistID) }
     private var nowPlayingVideo: Video? { model.videos.first { $0.id == model.nowPlaying } }
     private var canChange: Bool { model.isAvailable && !model.isReadOnly }
+    /// One column at a time: an iPhone, in portrait or landscape, or an iPad in Slide Over. The player
+    /// is then a screen of its own, which a tap on an item opens. (A large iPhone in landscape has room
+    /// for the columns side by side, yet a tap there opens the player as in portrait.)
+    private var isCompact: Bool { sizeClass == .compact || verticalSizeClass == .compact }
+    /// On an iPhone in landscape the video in the player fills the screen, as in TV and Photos: the
+    /// lists, the bars and the transport bar make way, and turning back to portrait brings them back.
+    /// Music, and a video that isn't on this device, keep the player's screen as it is.
+    private var videoFillsScreen: Bool {
+        guard verticalSizeClass == .compact, compactColumn == .detail, let video = nowPlayingVideo else { return false }
+        return !video.isAudio && !model.missing.contains(video.id)
+    }
+    /// The columns on screen: all three where they fit, or the video alone while it fills the screen.
+    private var columnVisibility: Binding<NavigationSplitViewVisibility> {
+        Binding(get: { videoFillsScreen ? .detailOnly : columns }, set: { if !videoFillsScreen { columns = $0 } })
+    }
     /// On an iPhone the search field stays at the top of the list: at the bottom, where iOS puts it
     /// by default, the mini player of what plays covers it.
     private var searchPlacement: SearchFieldPlacement {
@@ -80,16 +98,17 @@ struct LibraryView: View {
             .onChange(of: model.nowPlaying) { _, id in
                 // Playing, also from Picture in Picture, shows the player on an iPhone; the queue opened
                 // again at launch waits in the mini player instead.
-                if id != nil, sizeClass == .compact, !model.queueRestoredAtLaunch { compactColumn = .detail }
+                if id != nil, isCompact, !model.queueRestoredAtLaunch { compactColumn = .detail }
             }
             // A download's notification, or Show, asks to show an item: when it asks, and when the
             // window appears for it.
             .task(id: model.revealRequest) { revealIfAsked() }
-
+            // Links shared from another app open the download sheet.
+            .task(id: model.downloadRequest?.id) { await openRequestedDownload() }
     }
 
     private var splitView: some View {
-        NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: $compactColumn) {
+        NavigationSplitView(columnVisibility: columnVisibility, preferredCompactColumn: $compactColumn) {
             sidebar
         } content: {
             itemList
@@ -394,6 +413,14 @@ struct LibraryView: View {
                 ImportProgressBar(status: status) { model.cancelImport() }
             }
             if let downloads = model.downloads { DownloadsBar(downloads: downloads) }
+            #if DEBUG
+            // UI tests share a link to Trice's share extension from here (SampleVideos.swift).
+            if let link = LibraryModel.uiTestShareLink {
+                ShareLink(item: link) { Label("Share Test Link", systemImage: "square.and.arrow.up") }
+                    .accessibilityIdentifier("share-test-link")
+                    .padding(.vertical, 8)
+            }
+            #endif
         }
         // On iPad, a link dragged from Safari opens the download sheet filled in, and files dragged
         // from Files are imported into the list on screen.
@@ -490,7 +517,7 @@ struct LibraryView: View {
     }
 
     /// A row of the list, with its swipe actions: Watched or Unwatched from the leading edge, Remove
-    /// and Move from the trailing one.
+    /// and Move from the trailing one; in a playlist, Remove takes the item out of it.
     private func row(_ video: Video) -> some View {
         VideoRow(video: video, thumbnails: model.thumbnails,
                  isMissing: model.missing.contains(video.id), isPlaying: model.nowPlaying == video.id,
@@ -513,6 +540,8 @@ struct LibraryView: View {
                         Task { await model.removeFromPlaylist([video.id], playlist: playlist.id) }
                     }
                     .tint(.red)
+                    // Into another folder; it stays in the playlist.
+                    Button("Move", systemImage: "folder") { moving = ItemSet([video.id]) }.tint(.indigo)
                 } else if canChange {
                     // Not .destructive: that role animates the row away before Remove is confirmed.
                     Button("Remove", systemImage: "trash") { removing = ItemSet([video.id]) }.tint(.red)
@@ -623,7 +652,7 @@ struct LibraryView: View {
                                      reimport: { reimport(video) }, remove: { removing = ItemSet([video.id]) })
                 } else {
                     // Not rebuilt for the next item, so Picture in Picture carries over.
-                    PlayerScreen(model: model, playback: model.playback, video: video)
+                    PlayerScreen(model: model, playback: model.playback, video: video, fillsScreen: videoFillsScreen)
                 }
             }
             .toolbar {
@@ -669,7 +698,7 @@ struct LibraryView: View {
         let items = visible
         guard let first = items.first(where: { ids.contains($0.id) }) else { return }
         model.play(first.id, in: currentScope, visible: items)
-        if sizeClass == .compact { compactColumn = .detail }
+        if isCompact { compactColumn = .detail }
     }
 
     private func importFiles(into folderID: UUID?) {
@@ -720,6 +749,54 @@ struct LibraryView: View {
         showDownload = true
     }
 
+    /// Opens the download sheet with the links shared from another app's Share button (#9, P2-13),
+    /// into the folder on screen, as the toolbar's Download button does. The library's own sheets and
+    /// questions close first, and whatever else shows over the library, such as the share sheet the
+    /// links came from, is waited for: a sheet asked for meanwhile wouldn't show.
+    private func openRequestedDownload() async {
+        guard let request = model.downloadRequest else { return }
+        if !showDownload {
+            closeSheets()
+            await untilNothingShowsOverTheLibrary()
+            // A newer request takes over.
+            guard !Task.isCancelled else { return }
+        }
+        model.downloadRequest = nil
+        openDownload(into: currentScope.folderID, links: request.links)
+    }
+
+    /// Closes the library's sheets and questions as Cancel would: what Info or an editor holds unsaved
+    /// goes.
+    private func closeSheets() {
+        newFolderItems = nil
+        newPlaylistItems = nil
+        info = nil
+        folderDraft = nil
+        moving = nil
+        playlistDraft = nil
+        addingToPlaylist = nil
+        showSettings = false
+        showImporter = false
+        removing = nil
+        removingWatched = nil
+        deletingFolder = nil
+    }
+
+    /// Waits until nothing shows over the library, for a few seconds at most.
+    private func untilNothingShowsOverTheLibrary() async {
+        var waited = 0
+        while Self.somethingShowsOverTheLibrary, waited < 20, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(250))
+            waited += 1
+        }
+    }
+
+    /// Whether a sheet, a question or a share sheet shows over the library's window.
+    @MainActor private static var somethingShowsOverTheLibrary: Bool {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+            .contains { $0.isKeyWindow && $0.rootViewController?.presentedViewController != nil }
+    }
+
     /// Show, for an item the library has already: its list, with the item selected.
     private func showInList(_ video: Video) { model.reveal(video.id) }
 
@@ -730,7 +807,7 @@ struct LibraryView: View {
         guard let list = model.scope(showing: id) else { return }
         scope = list
         search = ""
-        if sizeClass == .compact { compactColumn = .content }
+        if isCompact { compactColumn = .content }
         // After the list has changed to that scope, which clears the selection.
         Task { @MainActor in selection = [id] }
     }
