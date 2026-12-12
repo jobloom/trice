@@ -205,7 +205,9 @@ public struct Transfer: Codable, Equatable, Sendable {
         let root = package.resolvingSymlinksInPath().standardizedFileURL
         var resolved: [Resolved] = []
         var skipped = transfer.unreadable
-        for item in transfer.items {
+        for var item in transfer.items {
+            // Only a web page can be where an item came from.
+            if let scheme = item.source?.scheme?.lowercased(), scheme != "https", scheme != "http" { item.source = nil }
             guard let media = file(item.media, in: root),
                   VideoLibrary.mediaExtensions.contains(media.pathExtension.lowercased()),
                   !item.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {

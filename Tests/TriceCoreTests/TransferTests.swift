@@ -116,6 +116,20 @@ import Testing
         #expect(opened.skipped == 8)
     }
 
+    /// Where an item came from is a web page, or nothing: another link a transfer brings is dropped.
+    @Test func onlyAWebPageIsKeptAsWhereAnItemCameFrom() throws {
+        var web = item("Web", "mp4")
+        web.sourceURL = URL(string: "https://www.youtube.com/watch?v=UiTestVideo")
+        var other = item("Other", "mp4")
+        other.sourceURL = URL(string: "file:///etc/hosts")
+        let package = try Transfer.write([
+            Transfer.Source(video: web, media: try file("web.mp4"), folder: nil, artwork: nil, subtitles: []),
+            Transfer.Source(video: other, media: try file("other.mp4"), folder: nil, artwork: nil, subtitles: []),
+        ], named: "Links", in: temporary)
+        let opened = try Transfer.open(package)
+        #expect(opened.items.map(\.item.source) == [web.sourceURL, nil])
+    }
+
     @Test func aNewerDamagedOrEmptyTransferIsRefused() throws {
         let package = temporary.appendingPathComponent("Sent.trice")
         try FileManager.default.createDirectory(at: package, withIntermediateDirectories: true)

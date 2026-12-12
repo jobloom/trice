@@ -54,8 +54,8 @@ struct SettingsView: View {
 
     @ViewBuilder private var playback: some View {
         SettingsRow(title: "Up Next", note: "A finished video counts down five seconds, then the next one plays; off, "
-                    + "the next one waits for Play. Music always plays on. A list whose Play Next Automatically "
-                    + "you turned on or off in the player keeps that.") {
+                    + "the next one waits for Play. Music always plays on. A list keeps its own Play Next "
+                    + "Automatically once you change it for that list while it plays.") {
             Toggle("Play next video automatically", isOn: Binding(get: { model.playsNextVideoAutomatically },
                                                                    set: { model.setPlaysNextVideoAutomatically($0) }))
                 .accessibilityIdentifier("settings-play-next-video")

@@ -1352,9 +1352,11 @@ final class LibraryModel: ObservableObject {
             let sent = target == nil ? request.transfer?.item(for: url) : nil
             var destination = target == nil ? folderID : nil
             if let sent { destination = await folder(for: sent.item.folder, in: library, made: &transferFolders) }
+            // A folder the transfer just made isn't listed yet: its name is the transfer's.
+            let destinationName = sent == nil ? folderName
+                : destination.flatMap { folder($0)?.name ?? sent?.item.folder?.name }
             importing = ImportStatus(name: sent?.item.title ?? url.lastPathComponent, index: index, count: urls.count,
-                                     fraction: 0, folderName: sent == nil ? folderName : folder(destination)?.name,
-                                     waiting: waitingImportFiles)
+                                     fraction: 0, folderName: destinationName, waiting: waitingImportFiles)
             let access = url.startAccessingSecurityScopedResource()
             defer { if access { url.stopAccessingSecurityScopedResource() } }
             do {
