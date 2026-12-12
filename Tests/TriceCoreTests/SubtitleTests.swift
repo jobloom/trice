@@ -317,10 +317,10 @@ import Testing
         #expect(videos.first { $0.title == "Half watched" }?.position == 293.32824066)
         #expect(videos.first { $0.title == "A download" }?.channel == "A channel")
 
-        // Written as version 5. Each item is as it was: nothing is added for an item without
-        // subtitles or loudness.
+        // Written as the current version. Each item is as it was: nothing is added for an item
+        // without subtitles or loudness.
         let after = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: catalogFile)) as? [String: Any])
-        #expect(after["version"] as? Int == 5)
+        #expect(after["version"] as? Int == VideoLibrary.catalogVersion)
         let entries = { (catalog: [String: Any]?) in
             ((catalog?["videos"] as? [[String: Any]]) ?? []).map { NSDictionary(dictionary: $0) }
         }
