@@ -2,7 +2,8 @@ import SwiftUI
 import TriceCore
 
 /// Folder views the iPhone, iPad and Mac libraries share: the folder sheet, Move to, the folder
-/// picker of imports and downloads, the empty lists, the sort menu and the upgrade's hint.
+/// picker of imports and downloads, the empty lists, the sort menu, the list's status line and the
+/// upgrade's hint.
 extension Folder {
     var systemImage: String { kind == .music ? "music.note" : "film" }
 }
@@ -11,15 +12,20 @@ extension Folder.Kind {
     var title: String { self == .music ? "Music" : "Videos" }
 }
 
-extension ItemOrder {
+extension ItemOrder.Key {
     var title: String {
         switch self {
         case .title: "Title"
-        case .oldestFirst: "Date Added, Oldest First"
-        case .newestFirst: "Date Added, Newest First"
+        case .dateAdded: "Date Added"
+        case .length: "Length"
         case .lastPlayed: "Last Played"
         }
     }
+}
+
+extension ItemOrder {
+    /// "Title, Ascending", for the sort menu's help and VoiceOver.
+    var title: String { key.title + (ascending ? ", Ascending" : ", Descending") }
 }
 
 extension LibraryModel {
@@ -28,6 +34,9 @@ extension LibraryModel {
         switch scope {
         case .all: "All"
         case .continueWatching: "Continue Watching"
+        case .recentlyAdded: "Recently Added"
+        case .recentlyPlayed: "Recently Played"
+        case .unwatched: "Unwatched"
         case .unfiled: "Unfiled"
         case let .folder(id): folder(id)?.name ?? "Folder"
         }
@@ -37,9 +46,28 @@ extension LibraryModel {
         switch scope {
         case .all: "rectangle.stack"
         case .continueWatching: "play.circle"
+        case .recentlyAdded: "calendar.badge.plus"
+        case .recentlyPlayed: "clock.arrow.circlepath"
+        case .unwatched: "eye.slash"
         case .unfiled: "tray"
         case let .folder(id): folder(id)?.systemImage ?? "folder"
         }
+    }
+
+    /// For a Video folder, its videos not watched yet, which its sidebar badge shows; nil for any
+    /// other list, whose badge shows how many items it holds.
+    func unwatchedBadge(of scope: LibraryScope) -> Int? {
+        guard let id = scope.folderID, folder(id)?.kind == .video else { return nil }
+        return summary(of: scope).unwatched
+    }
+
+    /// A sidebar row's tooltip: "14 items, 1.2 GB, 3 unwatched".
+    func help(of scope: LibraryScope) -> String {
+        let summary = summary(of: scope)
+        var parts = [summary.count == 1 ? "1 item" : "\(summary.count) items",
+                     ByteCountFormatter.string(fromByteCount: summary.bytes, countStyle: .file)]
+        if scope.folderID != nil, folder(scope.folderID)?.kind == .video { parts.append("\(summary.unwatched) unwatched") }
+        return parts.joined(separator: ", ")
     }
 
     /// How UI tests find a list in the sidebar: all, continue, unfiled, or folder-<name>.
@@ -62,18 +90,76 @@ struct ItemSet: Identifiable {
     init(_ ids: Set<UUID>) { self.ids = ids }
 }
 
-/// A sidebar row: a list's name and symbol, and how many items it holds.
+/// A sidebar row: a list's name and symbol, and how many items it holds; for a Video folder, how
+/// many of its videos are not watched yet, as Mail counts unread messages.
 struct ScopeLabel: View {
     let title: String
     let systemImage: String
     let count: Int
+    /// A Video folder's unwatched videos, which the badge shows in place of the count.
+    var unwatched: Int? = nil
 
     var body: some View {
         Label(title, systemImage: systemImage)
-            .badge(count)
+            .badge(unwatched ?? count)
             // One element, so its identifier and label are where a tap or VoiceOver lands.
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(title), \(count == 1 ? "1 item" : "\(count) items")")
+            .accessibilityLabel(spokenDescription)
+    }
+
+    var spokenDescription: String {
+        "\(title), \(count == 1 ? "1 item" : "\(count) items")" + (unwatched.map { ", \($0) unwatched" } ?? "")
+    }
+}
+
+/// The list's status line: how many items it holds and the space their copies take, and its watched
+/// videos, which Remove Watched… takes out in one step.
+struct ListStatus: View {
+    let summary: ListSummary
+    /// Asks to remove the watched videos; nil where nothing may be removed.
+    let removeWatched: (() -> Void)?
+
+    var text: String {
+        var parts = [summary.count == 1 ? "1 item" : "\(summary.count) items",
+                     ByteCountFormatter.string(fromByteCount: summary.bytes, countStyle: .file)]
+        if !summary.watched.isEmpty {
+            parts.append("\(summary.watched.count) watched, "
+                         + ByteCountFormatter.string(fromByteCount: summary.watchedBytes, countStyle: .file))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(text).foregroundStyle(.secondary).accessibilityIdentifier("list-status")
+            Spacer(minLength: 8)
+            if let removeWatched, !summary.watched.isEmpty {
+                Button("Remove Watched…", action: removeWatched)
+                    .accessibilityIdentifier("remove-watched")
+            }
+        }
+        .font(.footnote)
+        .lineLimit(1)
+    }
+}
+
+/// Asks before Remove Watched Videos: how many, and the space it frees.
+struct WatchedRemoval: Identifiable {
+    let scope: LibraryScope
+    let summary: ListSummary
+    var id: String { scope.key }
+
+    var title: String {
+        summary.watched.count == 1 ? "Remove 1 watched video?" : "Remove \(summary.watched.count) watched videos?"
+    }
+
+    var button: String {
+        summary.watched.count == 1 ? "Remove 1 Video" : "Remove \(summary.watched.count) Videos"
+    }
+
+    func message(undo: String) -> String {
+        "This frees \(ByteCountFormatter.string(fromByteCount: summary.watchedBytes, countStyle: .file)). "
+            + "It removes Trice’s copies and their progress; your original files stay where they are. " + undo
     }
 }
 
@@ -277,16 +363,41 @@ struct SortMenu: View {
 
     var body: some View {
         Menu {
-            Picker("Sort By", selection: Binding(get: { model.order(for: scope) },
-                                                 set: { model.setOrder($0, for: scope) })) {
-                ForEach(ItemOrder.allCases, id: \.self) { order in Text(order.title).tag(order) }
-            }
-            .pickerStyle(.inline)
+            SortChoices(order: Binding(get: { model.order(for: scope) }, set: { model.setOrder($0, for: scope) }))
         } label: {
             Label("Sort By", systemImage: "arrow.up.arrow.down")
         }
-        .help("Sort this list")
+        .help("Sort this list: \(model.order(for: scope).title)")
         .accessibilityIdentifier("sort-menu")
+    }
+}
+
+/// Title, Date Added, Length or Last Played, then Ascending or Descending, as in Finder and Music.
+/// A new key starts in its own direction: titles A to Z, lengths shortest first, dates newest first.
+/// In a menu already called Sort By, as View > Sort By, the two groups have no headings.
+struct SortChoices: View {
+    @Binding var order: ItemOrder
+    var showsHeadings = true
+
+    var body: some View {
+        Picker("Sort By", selection: Binding(get: { order.key }, set: { order = ItemOrder($0) })) {
+            ForEach(ItemOrder.Key.allCases, id: \.self) { key in Text(key.title).tag(key) }
+        }
+        .pickerStyle(.inline)
+        .labelsHidden(!showsHeadings)
+        Picker("Direction", selection: Binding(get: { order.ascending }, set: { order.ascending = $0 })) {
+            Text("Ascending").tag(true)
+            Text("Descending").tag(false)
+        }
+        .pickerStyle(.inline)
+        .labelsHidden(!showsHeadings)
+    }
+}
+
+private extension View {
+    /// Hides the label where `hidden`.
+    @ViewBuilder func labelsHidden(_ hidden: Bool) -> some View {
+        if hidden { labelsHidden() } else { self }
     }
 }
 
@@ -326,6 +437,15 @@ struct ScopeEmptyView: View {
             case .continueWatching:
                 ContentUnavailableView("All caught up", systemImage: "checkmark.circle",
                                        description: Text("Videos you start will appear here."))
+            case .recentlyAdded:
+                ContentUnavailableView("Nothing added lately", systemImage: "calendar.badge.plus",
+                                       description: Text("What you import or download appears here for 30 days."))
+            case .recentlyPlayed:
+                ContentUnavailableView("Nothing played lately", systemImage: "clock.arrow.circlepath",
+                                       description: Text("What you play appears here for 30 days."))
+            case .unwatched:
+                ContentUnavailableView("All watched", systemImage: "checkmark.circle",
+                                       description: Text("Videos you haven’t watched to the end appear here."))
             case .unfiled:
                 ContentUnavailableView {
                     Label("Nothing unfiled", systemImage: "tray")

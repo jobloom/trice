@@ -22,9 +22,12 @@ extension Video {
         return min(position, duration)
     }
 
-    /// An item counts as finished in its last two seconds, or in its last tenth when that is shorter.
+    /// The share of an item that counts as watching it all, so that the end credits needn't play.
+    public static let watchedFraction = 0.95
+
+    /// An item counts as finished once played past 95%: a video is then watched.
     static func isFinished(at seconds: Double, duration: Double) -> Bool {
-        seconds >= duration - min(2, duration / 10)
+        seconds >= duration * watchedFraction
     }
 }
 
@@ -73,8 +76,9 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
 
 /// What plays after what, from the list playback started in.
 ///
-/// - Started in a folder, the queue is that folder's items. Started in All, Unfiled or Continue
-///   Watching, it is that list's items of the started item's kind. So music never rolls into a
+/// - Started in a folder, the queue is that folder's items. Started in All, Unfiled or a smart view
+///   (Continue Watching, Recently Added, Recently Played, Unwatched), it is that list's items of the
+///   started item's kind. So music never rolls into a
 ///   film, a film never rolls into music, and a folder never plays another folder's items.
 /// - The queue is fixed when playback starts: the list's order then, or shuffled with the started
 ///   item first. Sorting or searching the list afterwards changes nothing; `update` only drops the
@@ -272,16 +276,16 @@ public struct PlaybackQueue: Equatable, Sendable {
 
     /// Whether `video` belongs in a queue of `kind` started in `scope`. In a folder, an item stays
     /// while it is in that folder; elsewhere while it is in the list and of the queue's kind. To
-    /// join, an item must also be one the list shows, so Continue Watching takes in only started
-    /// videos but keeps the ones finished while it plays.
+    /// join, an item must also be one the list shows, so Continue Watching and Unwatched take in
+    /// only the videos they list but keep the ones watched while they play.
     private static func holds(_ video: Video, scope: LibraryScope, kind: Folder.Kind, folders: [Folder],
                               joining: Bool) -> Bool {
         switch scope {
         case let .folder(id):
             video.folderID == id
-        case .continueWatching:
+        case .continueWatching, .unwatched:
             video.playbackKind(among: folders) == kind && (!joining || scope.contains(video, folders: folders))
-        case .all, .unfiled:
+        case .all, .unfiled, .recentlyAdded, .recentlyPlayed:
             scope.contains(video, folders: folders) && video.playbackKind(among: folders) == kind
         }
     }

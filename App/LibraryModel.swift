@@ -25,6 +25,20 @@ struct UpNext: Equatable {
     var startsAt: Date?
 }
 
+/// What playback changes of an item, as it was when playback started: while something plays, the
+/// lists place the item by these.
+struct HeldPlayState: Equatable {
+    var position: Double
+    var lastPlayedAt: Date?
+    var watchedAt: Date?
+
+    init(_ video: Video) {
+        position = video.position
+        lastPlayedAt = video.lastPlayedAt
+        watchedAt = video.watchedAt
+    }
+}
+
 @MainActor
 final class LibraryModel: ObservableObject {
     @Published var videos: [Video] = []
@@ -59,6 +73,28 @@ final class LibraryModel: ObservableObject {
     @Published private(set) var isReadOnly = false
     /// YouTube downloads, available once the library is open and can be written.
     @Published private(set) var downloads: DownloadsModel?
+    /// While something plays, the lists place each item playback changed as it was when playback
+    /// started, so rows neither reorder nor come and go under the pointer: the item playing doesn't
+    /// jump to the top of Last Played, join Continue Watching or leave Unwatched until it stops.
+    @Published private var heldForLists: [UUID: HeldPlayState] = [:]
+    /// Set while something plays; the lists settle when it is paused or stopped.
+    private var listsHeld = false
+    private var wasPlaying = false
+    /// The write of the progress kept in memory, at most 30 seconds after the first save.
+    private var progressWrite: Task<Void, Never>?
+    #if os(iOS)
+    /// Writes the progress kept in memory when Trice goes to the background, where iOS may end it.
+    private var backgroundObserver: NSObjectProtocol?
+    #endif
+    /// Where changes are registered for Undo: the library window's on the Mac (Edit > Undo, ⌘Z),
+    /// the model's own on iPhone and iPad, for the Undo banner.
+    var undoManager: UndoManager?
+    /// The change the iPhone and iPad's Undo banner offers to take back (LibraryUndo.swift).
+    @Published var undoBanner: LibraryChange?
+    /// The undo and redo running, each after the one before.
+    var lastChange: Task<Void, Never>?
+    /// Changes whose removed copies are kept for Undo, until their time is up.
+    var changesKeepingCopies: [LibraryChange] = []
     private var library: VideoLibrary?
     private var opening: Task<Void, Never>?
     private var countdown: Task<Void, Never>?
@@ -74,6 +110,12 @@ final class LibraryModel: ObservableObject {
 
     init(directory: URL? = nil) {
         suppliedDirectory = directory
+        #if os(iOS)
+        // The banner's: each change is a group of its own (LibraryUndo.swift).
+        let banner = UndoManager()
+        banner.groupsByEvent = false
+        undoManager = banner
+        #endif
         if directory == nil, ProcessInfo.processInfo.environment[Self.uiTestLibraryKey] == "1" {
             let suite = "TriceUITests"
             UserDefaults.standard.removePersistentDomain(forName: suite)
@@ -86,7 +128,7 @@ final class LibraryModel: ObservableObject {
         isMuted = preferences.bool(forKey: Self.mutedKey)
         sortingHintFolder = preferences.string(forKey: Self.sortingHintKey).flatMap(UUID.init(uuidString:))
         playback.setVolume(volume, muted: isMuted)
-        playback.onSave = { [weak self] id, seconds in self?.queueSave(id: id, seconds: seconds) }
+        playback.onSave = { [weak self] id, seconds, checkpoint in self?.queueSave(id: id, seconds: seconds, checkpoint: checkpoint) }
         playback.onFinished = { [weak self] id in self?.itemFinished(id) }
         playback.onVolumeChange = { [weak self] volume, muted in self?.remember(volume: volume, muted: muted) }
         playback.onStateChange = { [weak self] in self?.playbackChanged() }
@@ -104,6 +146,12 @@ final class LibraryModel: ObservableObject {
             guard let self, self.nowPlaying == nil else { return }
             self.playback.unload()
         }
+        #if os(iOS)
+        backgroundObserver = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification,
+                                                                    object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.writeProgressNow() }
+        }
+        #endif
     }
 
     static let volumeKey = "volume"
@@ -135,7 +183,7 @@ final class LibraryModel: ObservableObject {
                 sortingHintFolder = videos.id
                 preferences.set(videos.id.uuidString, forKey: Self.sortingHintKey)
             }
-            await refresh()
+            await refresh(checkingFiles: true)
             isAvailable = true
             let recovered = await adoptUnlistedMedia(of: library)
             if let summary = Self.summary(of: library.health, recovered: recovered) { problem = summary }
@@ -156,7 +204,7 @@ final class LibraryModel: ObservableObject {
             let downloads = try await DownloadsModel.make(
                 library: library,
                 folderName: { [weak self] id in self?.folder(id)?.name },
-                finished: { [weak self] _ in await self?.refresh() },
+                finished: { [weak self] _ in await self?.refresh(checkingFiles: true) },
                 report: { [weak self] message in self?.problem = message })
             self.downloads = downloads
             await downloads.refreshInterrupted()
@@ -178,6 +226,9 @@ final class LibraryModel: ObservableObject {
 
     func localURL(for video: Video) -> URL? { library?.mediaURL(for: video) }
 
+    /// The library, for the Undo changes in LibraryUndo.swift.
+    var openLibrary: VideoLibrary? { library }
+
     /// The item's picture as it is now: its artwork, such as a download's thumbnail, or else the
     /// frame made from its video earlier. Nil until there is one; `picture(for:)` makes the frame.
     func artworkURL(for video: Video) -> URL? {
@@ -194,13 +245,45 @@ final class LibraryModel: ObservableObject {
 
     // MARK: Lists
 
-    /// The items a list shows for `scope` and `search`, in the list's order.
+    /// The items a list shows for `scope` and `search`, in the list's order. While something plays,
+    /// each item playback changed keeps its place (see `heldForLists`); the rows show it as it is.
     func items(in scope: LibraryScope, search: String = "") -> [Video] {
-        scope.items(videos, folders: folders, search: search, order: order(for: scope))
+        let order = order(for: scope)
+        guard !heldForLists.isEmpty else { return scope.items(videos, folders: folders, search: search, order: order) }
+        let live = Dictionary(uniqueKeysWithValues: videos.map { ($0.id, $0) })
+        return scope.items(videos.map(listed), folders: folders, search: search, order: order).compactMap { live[$0.id] }
     }
 
     func count(in scope: LibraryScope) -> Int {
-        videos.reduce(0) { $0 + (scope.contains($1, folders: folders) ? 1 : 0) }
+        videos.reduce(0) { $0 + (scope.contains(listed($1), folders: folders) ? 1 : 0) }
+    }
+
+    /// How many items `scope` holds, the space their copies take and its watched videos.
+    func summary(of scope: LibraryScope) -> ListSummary {
+        scope.summary(videos.map(listed), folders: folders, missing: missing)
+    }
+
+    /// `video` as the lists place it: while something plays, with the position, last-played date
+    /// and watched mark it had when playback started.
+    private func listed(_ video: Video) -> Video {
+        guard let held = heldForLists[video.id] else { return video }
+        var placed = video
+        placed.position = held.position
+        placed.lastPlayedAt = held.lastPlayedAt
+        placed.watchedAt = held.watchedAt
+        return placed
+    }
+
+    /// The lists show every item as it is now.
+    private func settleLists() {
+        listsHeld = false
+        if !heldForLists.isEmpty { heldForLists = [:] }
+    }
+
+    /// An item the person changed is shown as it is at once, also while something plays.
+    func showAsItIs(_ ids: Set<UUID>) {
+        guard !heldForLists.isEmpty, !ids.isDisjoint(with: heldForLists.keys) else { return }
+        for id in ids { heldForLists[id] = nil }
     }
 
     func folder(_ id: UUID?) -> Folder? { folders.first { $0.id == id } }
@@ -271,6 +354,7 @@ final class LibraryModel: ObservableObject {
             return
         }
         if upNext != nil || reachedEnd { clearUpNext() }
+        listsHeld = true
         playback.play()
     }
 
@@ -281,6 +365,7 @@ final class LibraryModel: ObservableObject {
             return
         }
         playback.pause()
+        settleLists()
     }
 
     /// Moves the item playing to `seconds`: a position slider or Now Playing.
@@ -338,12 +423,16 @@ final class LibraryModel: ObservableObject {
     func cancelUpNext() {
         countdown?.cancel()
         countdown = nil
-        if let upNext, upNext.startsAt != nil { self.upNext = UpNext(video: upNext.video, startsAt: nil) }
+        if let upNext, upNext.startsAt != nil {
+            self.upNext = UpNext(video: upNext.video, startsAt: nil)
+            settleLists()
+        }
     }
 
     /// Closes the player. An item in Picture in Picture keeps playing there until it is closed.
     func stop() {
         clearUpNext()
+        settleLists()
         nowPlaying = nil
         guard !playback.isInPictureInPicture else { return }
         queue = nil
@@ -384,6 +473,8 @@ final class LibraryModel: ObservableObject {
     /// Remove instead.
     private func start(_ id: UUID, autoplay: Bool) {
         clearUpNext()
+        // Held from the start, before the first save can move the item.
+        if autoplay { listsHeld = true }
         nowPlaying = id
         guard let video = videos.first(where: { $0.id == id }), !missing.contains(id), let library else {
             playback.unload()
@@ -414,8 +505,10 @@ final class LibraryModel: ObservableObject {
             }
         case let .offerNext(next):
             upNext = videos.first { $0.id == next }.map { UpNext(video: $0, startsAt: nil) }
+            settleLists()
         case .stop:
             reachedEnd = true
+            settleLists()
         }
     }
 
@@ -428,7 +521,18 @@ final class LibraryModel: ObservableObject {
 
     /// Keeps Now Playing up to date. Up Next's countdown is not touched here: the player reports
     /// playing a moment after an item ended, so only the person's own actions stop it.
+    ///
+    /// While something plays the lists are held. Paused before its end, also with the player's own
+    /// controls, they settle and the position is written.
     private func playbackChanged() {
+        let playing = playback.isPlaying
+        if playing {
+            listsHeld = true
+        } else if wasPlaying, playback.isReady, upNext == nil, !reachedEnd, playback.secondsLeft > 1 {
+            settleLists()
+            writeProgressNow()
+        }
+        wasPlaying = playing
         if nowPlayingCenter == nil {
             nowPlayingCenter = NowPlaying(commands: .init(
                 play: { [weak self] in self?.play() },
@@ -490,31 +594,37 @@ final class LibraryModel: ObservableObject {
         }
     }
 
-    /// Renames a folder or changes its kind. Returns a message to show next to the name, or nil.
+    /// Renames a folder or changes its kind, which Undo takes back. Returns a message to show next
+    /// to the name, or nil.
     func updateFolder(_ folder: Folder, name: String, kind: Folder.Kind) async -> String? {
         do {
-            _ = try await library?.updateFolder(folder.id, name: name, kind: kind)
+            guard let updated = try await library?.updateFolder(folder.id, name: name, kind: kind) else { return nil }
             await refresh()
+            if updated != folder { record(.editFolder(before: folder, after: updated)) }
             return nil
         } catch { return error.localizedDescription }
     }
 
-    /// Deletes a folder; its items become Unfiled, or with `deletingItems` leave the library.
+    /// Deletes a folder; its items become Unfiled, or with `deletingItems` leave the library. Undo
+    /// brings it back with its items.
     func deleteFolder(_ folder: Folder, deletingItems: Bool) async {
-        let contained = Set(videos.filter { $0.folderID == folder.id }.map(\.id))
+        guard let library else { return }
         do {
-            try await library?.deleteFolder(folder.id, deletingItems: deletingItems)
-            if deletingItems, let nowPlaying, contained.contains(nowPlaying) { stop() }
-            await refresh()
+            let deleted = try await library.deleteFolderKeepingCopies(folder.id, deletingItems: deletingItems)
+            if let nowPlaying, deleted.removed.ids.contains(nowPlaying) { stop() }
+            await refresh(checkingFiles: !deleted.removed.isEmpty)
+            record(.deleteFolder(deleted, deletingItems: deletingItems))
         } catch { problem = error.localizedDescription }
     }
 
-    /// Moves items into a folder, or with nil to Unfiled.
+    /// Moves items into a folder, or with nil to Unfiled. Undo puts each back where it was.
     func move(_ ids: Set<UUID>, to folderID: UUID?) async {
-        guard !ids.isEmpty else { return }
+        guard !ids.isEmpty, let library else { return }
+        let before = Dictionary(uniqueKeysWithValues: videos.filter { ids.contains($0.id) }.map { ($0.id, $0.folderID) })
         do {
-            try await library?.move(ids, to: folderID)
+            try await library.move(ids, to: folderID)
             await refresh()
+            record(.move(before: before, to: folderID))
         } catch { problem = error.localizedDescription }
     }
 
@@ -587,7 +697,7 @@ final class LibraryModel: ObservableObject {
                     throw error
                 }
                 imported += 1
-                await refresh()
+                await refresh(checkingFiles: true)
             } catch is CancellationError {
                 cancelled = true
                 break
@@ -602,30 +712,74 @@ final class LibraryModel: ObservableObject {
 
     /// Returns a message to show next to the name field, or nil once the name is saved.
     func rename(_ video: Video, to title: String) async -> String? {
+        await editDetails(of: video, title: title, artist: video.channel ?? "", folderID: video.folderID)
+    }
+
+    /// The Info sheet's edits: the title, the artist or channel and the folder, in one change that
+    /// Undo takes back. Returns a message to show in the sheet, or nil once they are saved.
+    func editDetails(of video: Video, title: String, artist: String, folderID: UUID?) async -> String? {
+        guard let library else { return LibraryError.invalidCatalog.localizedDescription }
+        let before = videos.first { $0.id == video.id } ?? video
         do {
-            try await library?.rename(video.id, to: title)
+            let after = try await library.editDetails(video.id, title: title, channel: artist, folderID: folderID)
             await refresh()
+            if after.title != before.title || after.channel != before.channel || after.folderID != before.folderID {
+                record(.editDetails(before: before, after: after))
+            }
             return nil
         } catch { return error.localizedDescription }
     }
 
     func remove(_ video: Video) async { await remove([video.id]) }
 
-    /// Removes items with Trice's copies and their progress, all or none.
-    func remove(_ ids: Set<UUID>) async {
-        guard !ids.isEmpty else { return }
+    /// Removes items with Trice's copies and their progress, all or none. Undo brings them back;
+    /// their copies are deleted once it no longer can.
+    func remove(_ ids: Set<UUID>, removingWatched: Bool = false) async {
+        guard !ids.isEmpty, let library else { return }
         do {
-            try await library?.remove(ids)
+            let removed = try await library.removeKeepingCopies(ids)
             // Otherwise an iPhone stays on an empty page for the removed video.
             if let nowPlaying, ids.contains(nowPlaying) { stop() }
-            await refresh()
+            await refresh(checkingFiles: true)
+            record(.remove(removed, watched: removingWatched))
         } catch { problem = error.localizedDescription }
+    }
+
+    // MARK: Watched
+
+    /// Whether `video`'s row has the watched check mark: a video watched to the end or marked so.
+    func showsWatched(_ video: Video) -> Bool {
+        video.isWatched && video.playbackKind(among: folders) == .video
+    }
+
+    /// The videos among `ids`: only videos are watched, music never.
+    func videosToMark(_ ids: Set<UUID>) -> [Video] {
+        videos.filter { ids.contains($0.id) && $0.playbackKind(among: folders) == .video }
+    }
+
+    /// Marks videos as watched or unwatched; either way each starts from the beginning next time.
+    /// Undo puts back where they were.
+    func setWatched(_ ids: Set<UUID>, _ watched: Bool) async {
+        let marked = Set(videosToMark(ids).filter { $0.isWatched != watched }.map(\.id))
+        guard !marked.isEmpty, let library else { return }
+        do {
+            let before = try await library.setWatched(marked, watched)
+            showAsItIs(marked)
+            await refresh()
+            record(.setWatched(marked, watched, before: before))
+        } catch { problem = error.localizedDescription }
+    }
+
+    /// Removes the watched videos `scope` shows, after the person confirmed; Undo brings them back.
+    func removeWatched(in scope: LibraryScope) async {
+        await remove(summary(of: scope).watched, removingWatched: true)
     }
 
     func saveProgress(_ video: Video, seconds: Double) async { await queueSave(id: video.id, seconds: seconds).value }
 
     /// Before the app quits: pauses the video that is playing, in the window or in Picture in
-    /// Picture, saves where it is, cancels a running import and waits for all of it.
+    /// Picture, saves where it is, cancels a running import and waits for all of it. Copies kept
+    /// for Undo are deleted: Undo ends with the app.
     ///
     /// The video comes from `playback`, which the model owns, not from a player view. Choosing
     /// another video ends the previous playback (saving its position) before the next player view
@@ -634,32 +788,87 @@ final class LibraryModel: ObservableObject {
         playback.pause()
         cancelImport()
         await lastSave?.value
+        await writeKeptProgress()
         await importTask?.value
+        await lastChange?.value
+        await endUndoForRemovals()
     }
 
+    /// How long progress saved while something plays stays in memory before the catalog is written.
+    static let progressWriteDelay: Duration = .seconds(30)
+
     /// Saves run one after another in the order they were asked for, so an older position never
-    /// replaces a newer one and quitting can wait for all of them.
+    /// replaces a newer one and quitting can wait for all of them. A `checkpoint` (a pause, a switch
+    /// to another item, the end of one, the app leaving the screen) writes the catalog; the saves
+    /// every five seconds of playback stay in memory, and the catalog is written within 30 seconds.
     @discardableResult
-    func queueSave(id: UUID, seconds: Double) -> Task<Void, Never> {
+    func queueSave(id: UUID, seconds: Double, checkpoint: Bool = true) -> Task<Void, Never> {
         let previous = lastSave
         let save = Task { [weak self] in
             await previous?.value
-            await self?.writeProgress(id: id, seconds: seconds)
+            await self?.writeProgress(id: id, seconds: seconds, checkpoint: checkpoint)
         }
         lastSave = save
         return save
     }
 
-    private func writeProgress(id: UUID, seconds: Double) async {
-        do { try await library?.recordPlayback(id, at: seconds); await refresh() }
+    /// A save changes the one item in memory, in place: the lists aren't reloaded, and no file is
+    /// checked.
+    private func writeProgress(id: UUID, seconds: Double, checkpoint: Bool) async {
+        do {
+            guard let saved = try await library?.recordPlayback(id, at: seconds, saving: checkpoint) else { return }
+            replaceAfterPlayback(saved)
+            if checkpoint {
+                progressWrite?.cancel()
+                progressWrite = nil
+            } else if progressWrite == nil {
+                progressWrite = Task { [weak self] in
+                    try? await Task.sleep(for: Self.progressWriteDelay)
+                    guard !Task.isCancelled, let self else { return }
+                    self.progressWrite = nil
+                    await self.writeKeptProgress()
+                }
+            }
+        }
         catch LibraryError.missingVideo { /* The user may have just removed the playing item. */ }
         catch { problem = "Playback progress could not be saved. \(error.localizedDescription)" }
     }
 
-    private func refresh() async {
+    /// Writes the progress kept in memory once the saves asked for so far are done.
+    private func writeProgressNow() {
+        let previous = lastSave
+        lastSave = Task { [weak self] in
+            await previous?.value
+            await self?.writeKeptProgress()
+        }
+    }
+
+    func writeKeptProgress() async {
+        progressWrite?.cancel()
+        progressWrite = nil
+        do { try await library?.saveProgress() }
+        catch { problem = "Playback progress could not be saved. \(error.localizedDescription)" }
+    }
+
+    /// Puts the item as a save left it in its place in `videos`. While the lists are held, they
+    /// keep placing it as it was.
+    private func replaceAfterPlayback(_ video: Video) {
+        guard let index = videos.firstIndex(where: { $0.id == video.id }) else { return }
+        if listsHeld, heldForLists[video.id] == nil { heldForLists[video.id] = HeldPlayState(videos[index]) }
+        videos[index] = video
+    }
+
+    /// Reloads the lists from the library. Whether each copy is on this device is checked only
+    /// with `checkingFiles`: at launch and after imports, removals and restores.
+    func refresh(checkingFiles: Bool = false) async {
         videos = await library?.allVideos() ?? []
         folders = await library?.allFolders() ?? []
-        missing = await library?.missingVideoIDs() ?? []
+        if checkingFiles {
+            missing = await library?.missingVideoIDs() ?? []
+        } else {
+            let listed = Set(videos.map(\.id))
+            if !missing.isSubset(of: listed) { missing.formIntersection(listed) }
+        }
         if let hint = sortingHintFolder, library != nil, !folders.contains(where: { $0.id == hint }) { dismissSortingHint() }
         if var queue {
             queue.update(library: videos, folders: folders)
@@ -681,7 +890,7 @@ final class LibraryModel: ObservableObject {
                   (try? await library.adopt(file, duration: duration, title: "Recovered video")) != nil else { continue }
             recovered += 1
         }
-        if recovered > 0 { await refresh() }
+        if recovered > 0 { await refresh(checkingFiles: true) }
         return recovered
     }
 
@@ -723,7 +932,7 @@ final class LibraryModel: ObservableObject {
     }
 
     /// Says `text` with VoiceOver.
-    private func announce(_ text: String) {
+    func announce(_ text: String) {
         #if os(macOS)
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
                              userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])

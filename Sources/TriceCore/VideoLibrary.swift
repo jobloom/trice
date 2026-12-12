@@ -16,8 +16,44 @@ public struct Video: Codable, Identifiable, Equatable, Sendable {
     /// The YouTube channel a downloaded item came from, which also stands as its artist. Nil for
     /// imported files.
     public var channel: String? = nil
+    /// When the video was last played past 95% or marked as watched; nil while it is unwatched.
+    /// Music is never watched.
+    public var watchedAt: Date? = nil
 
     public var progress: Double { min(1, max(0, position / duration)) }
+    public var isWatched: Bool { watchedAt != nil }
+}
+
+/// Where an item is in its playback: its saved position and whether it was watched. Undo puts it
+/// back after Mark as Watched or Unwatched.
+public struct PlayState: Sendable, Hashable {
+    public let id: UUID
+    public let position: Double
+    public let watchedAt: Date?
+
+    public init(id: UUID, position: Double, watchedAt: Date?) {
+        self.id = id
+        self.position = position
+        self.watchedAt = watchedAt
+    }
+}
+
+/// Items taken out of the library, as they were, with their copies, artwork and frames kept aside
+/// so that `VideoLibrary.restore(_:)` can bring them back for Undo. `VideoLibrary.discard(_:)`
+/// deletes what was kept, and a launch deletes anything still kept from an earlier run.
+public struct RemovedItems: Sendable, Equatable {
+    public let videos: [Video]
+
+    public var isEmpty: Bool { videos.isEmpty }
+    public var ids: Set<UUID> { Set(videos.map(\.id)) }
+}
+
+/// A deleted folder, for Undo: the folder, the items it held that are Unfiled now, and the items
+/// deleted with it.
+public struct DeletedFolder: Sendable, Equatable {
+    public let folder: Folder
+    public let unfiled: Set<UUID>
+    public let removed: RemovedItems
 }
 
 public enum LibraryError: LocalizedError, Equatable {
@@ -180,9 +216,9 @@ public actor VideoLibrary {
     }
 
     /// 1: the items. 2: folders, and the folder of each item. 3: sound files, and the channel of a
-    /// download. An older Trice would drop both if it rewrote the catalog, so it opens a newer one
-    /// read-only.
-    static let catalogVersion = 3
+    /// download. 4: the date each video was watched. An older Trice would drop what it doesn't know
+    /// if it rewrote the catalog, so it opens a newer one read-only.
+    static let catalogVersion = 4
 
     /// Test seams. The defaults are what the app uses.
     struct Options: Sendable {
@@ -203,8 +239,13 @@ public actor VideoLibrary {
 
     public nonisolated let directory: URL
     public nonisolated let health: LibraryHealth
+    /// How many backup flags opening the library had to set again: none, unless files were
+    /// restored or moved since the last launch.
+    nonisolated let backupFlagsSet: Int
     private nonisolated let options: Options
     private var contents: Contents
+    /// Playback progress kept in memory since the catalog was last written (`saveProgress()`).
+    private var hasUnsavedProgress = false
     private nonisolated var catalogURL: URL { directory.appendingPathComponent("library.json") }
     public nonisolated var mediaDirectory: URL { directory.appendingPathComponent("Media", isDirectory: true) }
     public nonisolated var artworkDirectory: URL { directory.appendingPathComponent("Artwork", isDirectory: true) }
@@ -268,15 +309,15 @@ public actor VideoLibrary {
                 Self.sweepFrames(Self.framesDirectory(in: artwork), listing: contents.videos)
             }
         }
-        // Re-applied at every launch: the flag can be lost when files are restored or moved.
-        Self.excludeFromBackup(media)
-        Self.excludeFromBackup(artwork)
+        // Checked at every launch: the flag can be lost when files are restored or moved.
+        var kept = [media, artwork]
         for video in contents.videos {
             let file = media.appendingPathComponent(video.fileName)
-            if fileManager.fileExists(atPath: file.path) { Self.excludeFromBackup(file) }
+            if fileManager.fileExists(atPath: file.path) { kept.append(file) }
             let picture = artwork.appendingPathComponent(Self.artworkName(video.id))
-            if fileManager.fileExists(atPath: picture.path) { Self.excludeFromBackup(picture) }
+            if fileManager.fileExists(atPath: picture.path) { kept.append(picture) }
         }
+        backupFlagsSet = kept.filter { Self.setBackupFlag($0) == .set }.count
         if needsWrite { try Self.write(contents, to: catalog) }
         self.health = health
         self.contents = contents
@@ -405,27 +446,96 @@ public actor VideoLibrary {
     }
 
     public func rename(_ id: UUID, to name: String) throws {
-        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty, title.count <= 200 else { throw LibraryError.emptyTitle }
+        let title = try Self.validatedTitle(name)
         guard let index = contents.videos.firstIndex(where: { $0.id == id }) else { throw LibraryError.missingVideo }
         var next = contents
         next.videos[index].title = title
         try commit(next)
     }
 
-    /// Saves where playback is and when the item was last played. Music keeps no position, so a
-    /// song always starts from the beginning and never shows progress; a finished video starts from
-    /// the beginning next time. Does nothing in a read-only library, so playback never fails over a
-    /// newer catalog.
-    public func recordPlayback(_ id: UUID, at seconds: Double) throws {
-        guard !health.isReadOnly, seconds.isFinite, seconds >= 0 else { return }
+    /// What the Info sheet edits, in one commit: the title (trimmed, 1 to 200 characters), the
+    /// artist or channel (trimmed; empty removes it) and the folder, nil for Unfiled. Returns the
+    /// item as saved.
+    @discardableResult
+    public func editDetails(_ id: UUID, title: String, channel: String?, folderID: UUID?) throws -> Video {
+        guard !health.isReadOnly else { throw LibraryError.newerLibrary }
+        let title = try Self.validatedTitle(title)
+        guard let index = contents.videos.firstIndex(where: { $0.id == id }) else { throw LibraryError.missingVideo }
+        if let folderID, !contents.folders.contains(where: { $0.id == folderID }) { throw LibraryError.missingFolder }
+        var next = contents
+        next.videos[index].title = title
+        next.videos[index].channel = Self.cleanedChannel(channel)
+        next.videos[index].folderID = folderID
+        try commit(next)
+        return next.videos[index]
+    }
+
+    /// Saves where playback is and when the item was last played, and returns the item as it is
+    /// now; nil, with nothing saved, in a read-only library, so playback never fails over a newer
+    /// catalog.
+    /// - Music keeps no position, so a song always starts from the beginning and never shows
+    ///   progress, and it is never watched.
+    /// - A video played past 95% is watched: it is marked with the date and starts from the
+    ///   beginning next time.
+    ///
+    /// With `saving` false the change stays in memory, and the catalog is written by
+    /// `saveProgress()` or the next change, so a save every few seconds of playback doesn't
+    /// rewrite it each time.
+    @discardableResult
+    public func recordPlayback(_ id: UUID, at seconds: Double, saving: Bool = true) throws -> Video? {
+        guard !health.isReadOnly, seconds.isFinite, seconds >= 0 else { return nil }
         guard let index = contents.videos.firstIndex(where: { $0.id == id }) else { throw LibraryError.missingVideo }
         var next = contents
         let video = next.videos[index]
-        let restarts = video.playbackKind(among: next.folders) == .music
-            || Video.isFinished(at: seconds, duration: video.duration)
-        next.videos[index].position = restarts ? 0 : min(seconds, video.duration)
+        let isMusic = video.playbackKind(among: next.folders) == .music
+        let finished = !isMusic && Video.isFinished(at: seconds, duration: video.duration)
+        next.videos[index].position = isMusic || finished ? 0 : min(seconds, video.duration)
         next.videos[index].lastPlayedAt = Date()
+        if finished { next.videos[index].watchedAt = Date() }
+        if saving {
+            try commit(next)
+        } else {
+            contents = next
+            hasUnsavedProgress = true
+        }
+        return next.videos[index]
+    }
+
+    /// Writes the progress `recordPlayback(_:at:saving:)` kept in memory, if there is any.
+    public func saveProgress() throws {
+        guard hasUnsavedProgress, !health.isReadOnly else { return }
+        try commit(contents)
+    }
+
+    /// Marks videos as watched, now, or as unwatched. Either way each starts from the beginning
+    /// next time; a video already watched keeps its date. Returns how they were, for Undo.
+    @discardableResult
+    public func setWatched(_ ids: Set<UUID>, _ watched: Bool) throws -> [PlayState] {
+        guard !health.isReadOnly else { throw LibraryError.newerLibrary }
+        guard !ids.isEmpty, ids.isSubset(of: Set(contents.videos.map(\.id))) else { throw LibraryError.missingVideo }
+        var next = contents
+        var before: [PlayState] = []
+        let now = Date()
+        for index in next.videos.indices where ids.contains(next.videos[index].id) {
+            let video = next.videos[index]
+            before.append(PlayState(id: video.id, position: video.position, watchedAt: video.watchedAt))
+            next.videos[index].position = 0
+            next.videos[index].watchedAt = watched ? video.watchedAt ?? now : nil
+        }
+        try commit(next)
+        return before
+    }
+
+    /// Puts back the positions and watched dates `states` hold, for the items still in the
+    /// library.
+    public func restore(_ states: [PlayState]) throws {
+        guard !health.isReadOnly else { throw LibraryError.newerLibrary }
+        var next = contents
+        for state in states {
+            guard let index = next.videos.firstIndex(where: { $0.id == state.id }) else { continue }
+            next.videos[index].position = min(max(0, state.position), next.videos[index].duration)
+            next.videos[index].watchedAt = state.watchedAt
+        }
         try commit(next)
     }
 
@@ -436,12 +546,55 @@ public actor VideoLibrary {
     /// Removes items with their copies and progress, in one commit. Nothing is removed if one of
     /// them is no longer in the library.
     public func remove(_ ids: Set<UUID>) throws {
+        discard(try removeKeepingCopies(ids))
+    }
+
+    /// Removes items with their progress, in one commit, and keeps their copies, artwork and
+    /// frames aside for Undo: `restore(_:)` brings the items back as they were, `discard(_:)`
+    /// deletes what was kept. Nothing is removed if one of them is no longer in the library.
+    public func removeKeepingCopies(_ ids: Set<UUID>) throws -> RemovedItems {
         guard !health.isReadOnly else { throw LibraryError.newerLibrary }
         let removed = contents.videos.filter { ids.contains($0.id) }
         guard !ids.isEmpty, removed.count == ids.count else { throw LibraryError.missingVideo }
         var next = contents
         next.videos.removeAll { ids.contains($0.id) }
-        try commit(next, removingCopiesOf: removed)
+        try commit(next, settingAside: removed)
+        return RemovedItems(videos: removed)
+    }
+
+    /// Brings removed items back as they were: title, progress, dates, channel and folder (or
+    /// Unfiled if the folder is gone), with their copies, artwork and frames. Items already back
+    /// are left as they are. Returns the items restored.
+    @discardableResult
+    public func restore(_ removed: RemovedItems) throws -> [Video] {
+        guard !health.isReadOnly else { throw LibraryError.newerLibrary }
+        let listed = Set(contents.videos.map(\.id))
+        var returning = removed.videos.filter { !listed.contains($0.id) }
+        guard !returning.isEmpty else { return [] }
+        for index in returning.indices { returning[index].folderID = existingFolder(returning[index].folderID) }
+        var next = contents
+        next.videos += returning
+        // The catalog first: a launch completes a restore cut off before its copies are back.
+        try commit(next)
+        for video in returning {
+            let kept = mediaDirectory.appendingPathComponent(Self.removingPrefix + video.id.uuidString)
+            let file = mediaURL(for: video)
+            if FileManager.default.fileExists(atPath: kept.path), !FileManager.default.fileExists(atPath: file.path) {
+                try? FileManager.default.moveItem(at: kept, to: file)
+            }
+        }
+        return returning
+    }
+
+    /// Deletes the copies, artwork and frames `removeKeepingCopies(_:)` kept aside, once the items
+    /// can no longer be restored. An item that is back in the library keeps them.
+    public func discard(_ removed: RemovedItems) {
+        let listed = Set(contents.videos.map(\.id))
+        for video in removed.videos where !listed.contains(video.id) {
+            try? FileManager.default.removeItem(at: mediaDirectory.appendingPathComponent(Self.removingPrefix + video.id.uuidString))
+            try? FileManager.default.removeItem(at: artworkFile(for: video.id))
+            try? FileManager.default.removeItem(at: frameFile(for: video.id))
+        }
     }
 
     // MARK: Folders
@@ -470,18 +623,49 @@ public actor VideoLibrary {
     /// Deletes a folder. Its items become Unfiled; with `deletingItems` they are removed from the
     /// library instead, with their copies, in the same commit.
     public func deleteFolder(_ id: UUID, deletingItems: Bool) throws {
+        discard(try deleteFolderKeepingCopies(id, deletingItems: deletingItems).removed)
+    }
+
+    /// Deletes a folder as `deleteFolder(_:deletingItems:)` does, but keeps the copies of the items
+    /// deleted with it aside for Undo (see `removeKeepingCopies(_:)`), and returns what
+    /// `restore(_:)` needs to put it all back.
+    public func deleteFolderKeepingCopies(_ id: UUID, deletingItems: Bool) throws -> DeletedFolder {
         guard !health.isReadOnly else { throw LibraryError.newerLibrary }
-        guard contents.folders.contains(where: { $0.id == id }) else { throw LibraryError.missingFolder }
+        guard let folder = contents.folders.first(where: { $0.id == id }) else { throw LibraryError.missingFolder }
         var next = contents
         next.folders.removeAll { $0.id == id }
         if deletingItems {
             let removed = next.videos.filter { $0.folderID == id }
             next.videos.removeAll { $0.folderID == id }
-            try commit(next, removingCopiesOf: removed)
-        } else {
-            for index in next.videos.indices where next.videos[index].folderID == id { next.videos[index].folderID = nil }
+            try commit(next, settingAside: removed)
+            return DeletedFolder(folder: folder, unfiled: [], removed: RemovedItems(videos: removed))
+        }
+        var unfiled = Set<UUID>()
+        for index in next.videos.indices where next.videos[index].folderID == id {
+            next.videos[index].folderID = nil
+            unfiled.insert(next.videos[index].id)
+        }
+        try commit(next)
+        return DeletedFolder(folder: folder, unfiled: unfiled, removed: RemovedItems(videos: []))
+    }
+
+    /// Puts a deleted folder back, with the same identity, kind and name (numbered if another
+    /// folder has taken the name meanwhile), moves back the items it held that are still Unfiled,
+    /// and restores the items deleted with it.
+    public func restore(_ deleted: DeletedFolder) throws {
+        guard !health.isReadOnly else { throw LibraryError.newerLibrary }
+        if !contents.folders.contains(where: { $0.id == deleted.folder.id }) {
+            var folder = deleted.folder
+            folder.name = Self.repairedName(folder.name, among: contents.folders)
+            var next = contents
+            next.folders.append(folder)
+            for index in next.videos.indices
+            where deleted.unfiled.contains(next.videos[index].id) && next.videos[index].folderID == nil {
+                next.videos[index].folderID = folder.id
+            }
             try commit(next)
         }
+        try restore(deleted.removed)
     }
 
     /// Moves items into a folder, or with nil out of any folder (Unfiled). Nothing moves if one of
@@ -493,6 +677,18 @@ public actor VideoLibrary {
         var next = contents
         for index in next.videos.indices where ids.contains(next.videos[index].id) {
             next.videos[index].folderID = folderID
+        }
+        try commit(next)
+    }
+
+    /// Puts each item into its own folder, or Unfiled for nil, as Undo of a move does. Items no
+    /// longer in the library are skipped, and an item whose folder is gone becomes Unfiled.
+    public func place(_ folders: [UUID: UUID?]) throws {
+        guard !health.isReadOnly else { throw LibraryError.newerLibrary }
+        var next = contents
+        for index in next.videos.indices {
+            guard let folder = folders[next.videos[index].id] else { continue }
+            next.videos[index].folderID = existingFolder(folder)
         }
         try commit(next)
     }
@@ -536,18 +732,20 @@ public actor VideoLibrary {
         return video
     }
 
+    /// Writes `next`, which also writes any playback progress kept in memory.
     private func commit(_ next: Contents) throws {
         guard !health.isReadOnly else { throw LibraryError.newerLibrary }
         try Self.write(next, to: catalogURL)
         contents = next
+        hasUnsavedProgress = false
     }
 
-    /// Commits `next` and deletes the copies of `removed`, and their artwork. The copies are moved
-    /// aside first and put back if the catalog can't be written; a launch finishes or undoes a
-    /// removal that was cut off in between. Artwork is deleted once the commit is written, and a
-    /// launch deletes what an interruption left. Only the library's own copies are deleted, never
-    /// an imported original.
-    private func commit(_ next: Contents, removingCopiesOf removed: [Video]) throws {
+    /// Commits `next` and sets the copies of `removed` aside as `Media/.removing-<id>`, where
+    /// `discard(_:)` deletes them or `restore(_:)` takes them back. The copies are moved first and
+    /// put back if the catalog can't be written; a launch puts back a copy whose removal was cut off
+    /// before the commit, and deletes the copies of items no longer listed, with their artwork and
+    /// frames. Only the library's own copies are touched, never an imported original.
+    private func commit(_ next: Contents, settingAside removed: [Video]) throws {
         var moved: [(file: URL, staging: URL)] = []
         do {
             for video in removed {
@@ -562,11 +760,12 @@ public actor VideoLibrary {
             for copy in moved { try? FileManager.default.moveItem(at: copy.staging, to: copy.file) }
             throw error
         }
-        for copy in moved { try? FileManager.default.removeItem(at: copy.staging) }
-        for video in removed {
-            try? FileManager.default.removeItem(at: artworkFile(for: video.id))
-            try? FileManager.default.removeItem(at: frameFile(for: video.id))
-        }
+    }
+
+    private static func validatedTitle(_ name: String) throws -> String {
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, title.count <= 200 else { throw LibraryError.emptyTitle }
+        return title
     }
 
     /// Puts staged artwork in place once its import is committed. Without one, a re-imported item
@@ -859,12 +1058,34 @@ public actor VideoLibrary {
         Int64((try? URL(fileURLWithPath: url.path).resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
     }
 
+    /// Keeps `url` out of iCloud and computer backups, and returns whether it is.
     @discardableResult
-    static func excludeFromBackup(_ url: URL) -> Bool {
+    static func excludeFromBackup(_ url: URL) -> Bool { setBackupFlag(url) != .failed }
+
+    enum BackupFlag { case alreadySet, set, failed }
+
+    /// Sets the flag that keeps `url` out of backups, only where it is missing: setting it reaches
+    /// the backup service each time, and a launch that set it again on every copy of a library of
+    /// 14 items posted about 20,000 notifications a second.
+    static func setBackupFlag(_ url: URL) -> BackupFlag {
+        if isExcludedFromBackup(url) { return .alreadySet }
         var url = url
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
-        return (try? url.setResourceValues(values)) != nil
+        return (try? url.setResourceValues(values)) != nil ? .set : .failed
+    }
+
+    /// Whether `url` is already kept out of backups, read from the file itself. On the Mac that is
+    /// Time Machine's exclusion attribute, which `isExcludedFromBackup` writes: inside the App
+    /// Sandbox the resource value asks Time Machine's service instead, which can be slow or say
+    /// no while the attribute is set.
+    static func isExcludedFromBackup(_ url: URL) -> Bool {
+        #if os(macOS)
+        return getxattr(url.path, "com.apple.metadata:com_apple_backup_excludeItem", nil, 0, 0, 0) > 0
+        #else
+        let values = try? URL(fileURLWithPath: url.path).resourceValues(forKeys: [.isExcludedFromBackupKey])
+        return values?.isExcludedFromBackup == true
+        #endif
     }
 
     static func importantCapacity(_ url: URL) throws -> Int64? {

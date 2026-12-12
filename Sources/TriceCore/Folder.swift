@@ -22,7 +22,7 @@ public struct Folder: Codable, Identifiable, Equatable, Hashable, Sendable {
     public static let maximumNameLength = 100
 
     /// The names of the library's own sidebar entries, which a folder can't take.
-    public static let reservedNames = ["All", "Continue Watching", "Unfiled"]
+    public static let reservedNames = ["All", "Continue Watching", "Recently Added", "Recently Played", "Unwatched", "Unfiled"]
 
     /// The name a folder is saved with: `name` without leading or trailing spaces. It must not be
     /// empty, longer than `maximumNameLength`, one of `reservedNames` or the name of another

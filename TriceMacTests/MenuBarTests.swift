@@ -40,6 +40,26 @@ struct MenuBarTests {
         #expect(remove.keyEquivalent == "\u{8}")
     }
 
+    /// The library's commands without a key: Mark as Watched and Unwatched and Remove Watched Videos
+    /// in Item, the four orders and two directions in View > Sort By, and Edit's Undo and Redo, which
+    /// take the library's changes back and put them back.
+    @Test func theLibrarysOtherCommandsAreInTheirMenus() async throws {
+        let menu = try await mainMenu()
+        let itemMenu = try #require(menu.items.first { $0.title == "Item" }?.submenu)
+        for title in ["Get Info", "Mark as Watched", "Mark as Unwatched", "Remove Watched Videos…"] {
+            #expect(!items(titled: title, in: itemMenu).isEmpty, "Item > \(title)")
+        }
+        let view = try #require(menu.items.first { $0.title == "View" }?.submenu)
+        let sortBy = try #require(items(titled: "Sort By", in: view).first?.submenu, "View > Sort By")
+        for title in ["Title", "Date Added", "Length", "Last Played", "Ascending", "Descending"] {
+            #expect(!items(titled: title, in: sortBy).isEmpty, "Sort By > \(title)")
+        }
+        let edit = try #require(menu.items.first { $0.title == "Edit" }?.submenu)
+        let undo = try #require(edit.items.first { $0.title.hasPrefix("Undo") }, "Edit > Undo")
+        #expect(undo.keyEquivalent == "z" && undo.keyEquivalentModifierMask == .command)
+        #expect(edit.items.contains { $0.title.hasPrefix("Redo") && $0.keyEquivalent.lowercased() == "z" })
+    }
+
     /// The menu bar once SwiftUI has added the app's own menus to it.
     private func mainMenu() async throws -> NSMenu {
         let deadline = Date().addingTimeInterval(10)

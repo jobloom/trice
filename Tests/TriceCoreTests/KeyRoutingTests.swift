@@ -26,6 +26,7 @@ import Testing
         #expect(Shortcuts.volumeUp.press.symbols == "⌘↑" && Shortcuts.volumeDown.press.symbols == "⌘↓")
         #expect(Shortcuts.mute.press.symbols == "⌥⌘↓")
         #expect(Shortcuts.newFolder.press.symbols == "⇧⌘N" && Shortcuts.rename.press.symbols == "⇧⌘R")
+        #expect(Shortcuts.info.press.symbols == "⌘I" && Shortcuts.info.menu == "Item")
         #expect(Shortcuts.find.press.symbols == "⌘F" && Shortcuts.importFiles.press.symbols == "⌘O")
         #expect(Shortcuts.download.press.symbols == "⇧⌘D" && Shortcuts.showLibrary.press.symbols == "⌘0")
         // Previous and next item are ⌘← and ⌘→, as in IINA and VLC; plain ← and → skip.

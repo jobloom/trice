@@ -221,6 +221,86 @@ final class MacLibraryUITests: XCTestCase {
         XCTAssertTrue(waitForLabel(first, "now playing"), "⌘← goes back within the first 3 seconds")
     }
 
+    /// The library's own changes, as a Mac user makes and takes them back: ⌘I opens Get Info, whose
+    /// edits ⌘Z undoes; Item > Mark as Watched gives the row its check mark and the status line
+    /// counts it; ⌘⌫ removes after asking and ⌘Z brings the item back; View > Sort By reverses the
+    /// list. A generated clip stands in for the Open panel (debug builds only).
+    func testGetInfoWatchedUndoAndSort() {
+        let app = XCUIApplication()
+        app.launchEnvironment["TRICE_UI_TEST_LIBRARY"] = "1"
+        app.launchEnvironment["TRICE_UI_TEST_IMPORTS"] = "1"
+        app.launchArguments += ["-ApplePersistenceIgnoreState", "YES"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Make room for your favorites"].waitForExistence(timeout: 20))
+        app.typeKey("o", modifierFlags: .command)
+        let clip = row("Test clip", in: app)
+        XCTAssertTrue(clip.waitForExistence(timeout: 60))
+        app.typeKey("o", modifierFlags: .command)
+        let second = row("Test clip 2", in: app)
+        XCTAssertTrue(second.waitForExistence(timeout: 60))
+
+        // Get Info: a new title and an artist, in one change that ⌘Z takes back.
+        clip.click()
+        app.typeKey("i", modifierFlags: .command)
+        let title = app.textFields["info-title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5), "⌘I opens Get Info")
+        title.click()
+        title.typeKey("a", modifierFlags: .command)
+        title.typeText("Renamed clip")
+        let artist = app.textFields["info-artist"]
+        artist.click()
+        artist.typeText("An artist")
+        app.buttons["save-info"].click()
+        let renamed = row("Renamed clip", in: app)
+        XCTAssertTrue(renamed.waitForExistence(timeout: 10), "Save renames it")
+        XCTAssertTrue(renamed.label.contains("An artist"), renamed.label)
+        app.typeKey("z", modifierFlags: .command)
+        XCTAssertTrue(clip.waitForExistence(timeout: 10), "⌘Z undoes Get Info's changes")
+
+        // Watched: a check mark, and the status line counts it.
+        clip.click()
+        app.menuBars.menuBarItems["Item"].click()
+        app.menuBars.menuItems["Mark as Watched"].click()
+        XCTAssertTrue(waitForLabel(clip, "watched"), "the row says it is watched")
+        let status = element("list-status", in: app)
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        XCTAssertTrue(waitForValueOrLabel(status, "1 watched"), "the status line counts it")
+
+        // Remove asks first; ⌘Z brings the item back.
+        clip.click()
+        app.typeKey(.delete, modifierFlags: .command)
+        let remove = app.sheets.firstMatch.buttons["Remove “Test clip”"].firstMatch
+        XCTAssertTrue(remove.waitForExistence(timeout: 5), "⌘⌫ asks first")
+        remove.click()
+        XCTAssertTrue(clip.waitForNonExistence(timeout: 10), "removed")
+        app.typeKey("z", modifierFlags: .command)
+        XCTAssertTrue(clip.waitForExistence(timeout: 10), "⌘Z brings it back")
+
+        // View > Sort By: Title, then Descending.
+        app.menuBars.menuBarItems["View"].click()
+        app.menuBars.menuItems["Sort By"].firstMatch.click()
+        app.menuBars.menuItems["Title"].firstMatch.click()
+        XCTAssertTrue(waitUntil { clip.frame.minY < second.frame.minY }, "Title, A to Z")
+        app.menuBars.menuBarItems["View"].click()
+        app.menuBars.menuItems["Sort By"].firstMatch.click()
+        app.menuBars.menuItems["Descending"].firstMatch.click()
+        XCTAssertTrue(waitUntil { second.frame.minY < clip.frame.minY }, "Title, Z to A")
+    }
+
+    /// Waits until `element`'s label or value contains `text`.
+    private func waitForValueOrLabel(_ element: XCUIElement, _ text: String, timeout: TimeInterval = 10) -> Bool {
+        waitUntil(timeout: timeout) { element.label.contains(text) || (element.value as? String)?.contains(text) == true }
+    }
+
+    private func waitUntil(timeout: TimeInterval = 10, _ condition: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if condition() { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        return condition()
+    }
+
     /// The Open panel shows as a sheet on the window; Escape cancels it.
     private func assertImporterOpensAndCancels(in app: XCUIApplication,
                                                file: StaticString = #filePath, line: UInt = #line) {

@@ -131,6 +131,8 @@
 				C56818484E70BD550C26CBE3,
 				0E6B65ADB2159BFE5EDB0EB0,
 				C1AE12214DBDD99C8A4E7768,
+				7269636CE7B48C5CCF04D209,
+				84F078FF835599FBCFCE522C,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -285,6 +287,8 @@
 				E4BCC76B2B24E025C8EA5A09,
 				57DDC0FE979DE7AC34149325,
 				D613CE7ED37D14CB0B7DA6D6,
+				3ADFE81DCB2D423E05FC1821,
+				063D71B7150F85CE2F62739C,
 			);
 			sourceTree = "<group>";
 		};
@@ -740,6 +744,8 @@
 				C7F8EDDA9D25F047C2E4D229,
 				FE34B41D68AA7160EB21061B,
 				399DEA93B404123D2742EA0D,
+				1F75D277214537EF42F4B701,
+				D619F0B241934EDBA68C6315,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -877,6 +883,7 @@
 				F6D379C42912A77BEDC959A8,
 				B5F80881A96E66E1FF7A5FAB,
 				928E95EC2CC7CCE4A3B1651B,
+				C48BE9F60D0F4BD784377DE0,
 			);
 			path = TriceMacTests;
 			sourceTree = "<group>";
@@ -928,6 +935,7 @@
 				E3163FD947AC7D5A3EC545F6,
 				54AB00681389FB4CE53B1BE7,
 				D5214139F78F803A1BA7C672,
+				F5AD36D05EEE513519C0380F,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1527,6 +1535,44 @@
 		D5214139F78F803A1BA7C672 = {
 			isa = PBXBuildFile;
 			fileRef = 928E95EC2CC7CCE4A3B1651B;
+		};
+		3ADFE81DCB2D423E05FC1821 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = LibraryUndo.swift;
+			sourceTree = "<group>";
+		};
+		7269636CE7B48C5CCF04D209 = {
+			isa = PBXBuildFile;
+			fileRef = 3ADFE81DCB2D423E05FC1821;
+		};
+		1F75D277214537EF42F4B701 = {
+			isa = PBXBuildFile;
+			fileRef = 3ADFE81DCB2D423E05FC1821;
+		};
+		063D71B7150F85CE2F62739C = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = InfoSheet.swift;
+			sourceTree = "<group>";
+		};
+		84F078FF835599FBCFCE522C = {
+			isa = PBXBuildFile;
+			fileRef = 063D71B7150F85CE2F62739C;
+		};
+		D619F0B241934EDBA68C6315 = {
+			isa = PBXBuildFile;
+			fileRef = 063D71B7150F85CE2F62739C;
+		};
+		C48BE9F60D0F4BD784377DE0 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = LibraryChangesTests.swift;
+			sourceTree = "<group>";
+		};
+		F5AD36D05EEE513519C0380F = {
+			isa = PBXBuildFile;
+			fileRef = C48BE9F60D0F4BD784377DE0;
 		};
 	};
 	rootObject = 98F54143AB4E86B28C3AFEE0;

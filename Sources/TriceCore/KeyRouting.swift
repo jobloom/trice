@@ -96,6 +96,8 @@ public enum Shortcuts {
     public static let download = Shortcut("Download from YouTube…", in: "File", .character("d"), [.shift, .command])
     public static let find = Shortcut("Find…", in: "Edit", .character("f"), .command)
     public static let play = Shortcut("Play", in: "Item", .returnKey)
+    /// The Info sheet: title, artist or channel, folder, and what Trice knows of the item.
+    public static let info = Shortcut("Get Info", in: "Item", .character("i"), .command)
     public static let rename = Shortcut("Rename…", in: "Item", .character("r"), [.shift, .command])
     public static let remove = Shortcut("Remove from Library…", in: "Item", .delete, .command)
     public static let playPause = Shortcut("Play/Pause", in: "Controls", .character(" "))
@@ -118,7 +120,7 @@ public enum Shortcuts {
 
     /// In the order the menus show them.
     public static let all: [Shortcut] = [
-        newFolder, importFiles, download, find, play, rename, remove,
+        newFolder, importFiles, download, find, play, info, rename, remove,
         playPause, stop, previous, next, skipBack, skipForward, repeatMode, faster, slower,
         volumeUp, volumeDown, mute, goToCurrent, escape, showLibrary, miniPlayer,
     ]

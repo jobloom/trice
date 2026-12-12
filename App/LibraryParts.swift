@@ -48,6 +48,8 @@ struct VideoRow: View {
     let isMissing: Bool
     /// The item in the player: marked, so it can be found while browsing.
     var isPlaying = false
+    /// A video watched to the end, or marked as watched: it has a check mark.
+    var isWatched = false
     /// The item's folder, in lists that show several folders.
     var folderName: String? = nil
     @ViewState private var thumbnail: CGImage?
@@ -79,6 +81,10 @@ struct VideoRow: View {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(video.title).font(titleFont).lineLimit(2)
+                    if isWatched {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.secondary).imageScale(.small)
+                            .help("Watched")
+                    }
                     if isPlaying {
                         Image(systemName: "speaker.wave.2.fill").foregroundStyle(.tint).imageScale(.small)
                             .accessibilityLabel("Now playing")
@@ -119,11 +125,12 @@ struct VideoRow: View {
 
 extension VideoRow {
     /// For example "Midnight Hills, now playing, Unfiled, 5 minutes 12 seconds, 222 KB, 62 percent
-    /// watched, resume at 3:13".
+    /// watched, resume at 3:13", or "Ocean Hours, watched, …".
     var spokenDescription: String {
         let length = Duration.seconds(video.duration).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide))
         var parts = [video.title]
         if isPlaying { parts.append("now playing") }
+        if isWatched { parts.append("watched") }
         if isMissing {
             parts.append("not on \(ThisDevice.name)")
         } else {
