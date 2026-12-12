@@ -225,7 +225,9 @@ private struct LookupResult: View {
                         .accessibilityIdentifier("already-downloading")
                 }
             }
+            #if os(macOS)
             names
+            #endif
             container {
                 Picker("Download", selection: $downloads.audioOnly) {
                     Text("Video").tag(false)
@@ -240,6 +242,10 @@ private struct LookupResult: View {
             } else {
                 qualities(of: video)
             }
+            #if os(iOS)
+            // Below the qualities on iPhone and iPad: what to download first, then its name.
+            names
+            #endif
         }
     }
 
