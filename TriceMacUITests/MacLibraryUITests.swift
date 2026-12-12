@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 
 final class MacLibraryUITests: XCTestCase {
@@ -59,6 +60,42 @@ final class MacLibraryUITests: XCTestCase {
         XCTAssertTrue(progress.waitForExistence(timeout: 10), "the download's progress shows")
         XCTAssertTrue(row("Sunrise over the bay", in: app).waitForExistence(timeout: 60), "the video is in the library")
         XCTAssertTrue(progress.waitForNonExistence(timeout: 30))
+    }
+
+    /// Links pasted with ⌘V outside a text field open the download sheet filled in (#9, P1-7). They
+    /// download one after another, the ones waiting listed below the list with Move Up and Move Down
+    /// (P1-6). The app talks to its stand-in YouTube (debug builds only), never to the real site.
+    func testPastedLinksDownloadOneAfterAnother() {
+        let app = XCUIApplication()
+        app.launchEnvironment["TRICE_UI_TEST_LIBRARY"] = "1"
+        app.launchEnvironment["TRICE_UI_TEST_YOUTUBE"] = "1"
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Make room for your favorites"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons.matching(identifier: "download-video").firstMatch.waitForExistence(timeout: 60))
+
+        let videos = ["UiTestVid31", "UiTestVid32", "UiTestVid33"]
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(videos.map { "https://youtu.be/" + $0 }.joined(separator: "\n"), forType: .string)
+        // The focus in the sidebar, where ⌘V is Edit > Paste for the window.
+        element("all", in: app).click()
+        app.typeKey("v", modifierFlags: .command)
+        XCTAssertTrue(app.staticTexts["YouTube downloads are for personal use"].waitForExistence(timeout: 10),
+                      "the download sheet opens with the links")
+        app.buttons["accept-notice"].click()
+        XCTAssertTrue(element("several-links", in: app).waitForExistence(timeout: 10), "it lists the three videos")
+        let start = app.buttons["start-download"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        XCTAssertTrue(waitForValueOrLabel(start, "Download 3 Videos"), start.label)
+        start.click()
+
+        XCTAssertTrue(element("download-progress", in: app).waitForExistence(timeout: 10), "one downloads")
+        let waiting = app.descendants(matching: .any).matching(identifier: "waiting-download")
+        XCTAssertTrue(waiting.firstMatch.waitForExistence(timeout: 10), "the others wait their turn below the list")
+        for video in videos {
+            XCTAssertTrue(row("Stand-in video " + video, in: app).waitForExistence(timeout: 120), "\(video) is in the library")
+        }
+        XCTAssertTrue(waiting.firstMatch.waitForNonExistence(timeout: 30), "nothing waits any more")
+        XCTAssertTrue(element("download-progress", in: app).waitForNonExistence(timeout: 30))
     }
 
     /// Folders: ⇧⌘N makes one, ⌘O imports into it, Move to and a drag move the item between it and

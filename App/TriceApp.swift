@@ -27,7 +27,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     /// Set before launching ends, so a finished download's notification that launches Trice
     /// shows its item.
     func application(_ application: UIApplication,
-                     willFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+                     willFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         if DownloadNotices.shared.isEnabled { UNUserNotificationCenter.current().delegate = DownloadNotices.shared }
         DownloadNotices.shared.open = { [weak self] id in self?.library.reveal(id) }
         return true
