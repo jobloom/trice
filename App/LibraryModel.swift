@@ -787,29 +787,47 @@ final class LibraryModel: ObservableObject {
         }
         loudnessPriority = first
         loudnessTask = Task { [weak self] in
+            // Written together, every ten items or seconds and at the end, not once per item.
+            var measured: [UUID: Double] = [:]
+            var lastWrite = Date()
             while let self, let video = self.nextToMeasure() {
                 self.loudnessAsked.insert(video.id)
-                guard let measured = try? await Loudness.measure(library.mediaURL(for: video)),
-                      let saved = try? await library.setLoudness([video.id: measured]).first else { continue }
-                if let index = self.videos.firstIndex(where: { $0.id == saved.id }) { self.videos[index].loudness = saved.loudness }
-                if self.playback.videoID == saved.id, self.playback.currentTime < 15 {
-                    self.playback.setGain(self.gain(for: saved))
+                if let value = try? await Loudness.measure(library.mediaURL(for: video)).flatMap(Loudness.validated),
+                   let index = self.videos.firstIndex(where: { $0.id == video.id }) {
+                    measured[video.id] = value
+                    self.videos[index].loudness = value
+                    if self.playback.videoID == video.id, self.playback.currentTime < 15 {
+                        self.playback.setGain(self.gain(for: self.videos[index]))
+                    }
+                }
+                if !measured.isEmpty, measured.count >= 10 || Date().timeIntervalSince(lastWrite) >= 10 || !self.hasWaitingToMeasure {
+                    _ = try? await library.setLoudness(measured)
+                    measured = [:]
+                    lastWrite = Date()
                 }
             }
+            if !measured.isEmpty { _ = try? await library.setLoudness(measured) }
             self?.loudnessTask = nil
         }
     }
 
+    /// Waits until the items waiting are measured and their loudness is written.
+    func loudnessSettled() async { await loudnessTask?.value }
+
+    /// Whether `video` still waits to be measured.
+    private func waitsToBeMeasured(_ video: Video) -> Bool {
+        video.loudness == nil && !loudnessAsked.contains(video.id) && !missing.contains(video.id)
+    }
+
+    private var hasWaitingToMeasure: Bool { videos.contains(where: waitsToBeMeasured) }
+
     /// The item measured next: one about to play, else the shortest without a loudness.
     private func nextToMeasure() -> Video? {
-        let waiting = { (video: Video) in
-            video.loudness == nil && !self.loudnessAsked.contains(video.id) && !self.missing.contains(video.id)
-        }
         if let id = loudnessPriority {
             loudnessPriority = nil
-            if let video = videos.first(where: { $0.id == id }), waiting(video) { return video }
+            if let video = videos.first(where: { $0.id == id }), waitsToBeMeasured(video) { return video }
         }
-        return videos.filter(waiting).min { ($0.duration, $0.id.uuidString) < ($1.duration, $1.id.uuidString) }
+        return videos.filter(waitsToBeMeasured).min { ($0.duration, $0.id.uuidString) < ($1.duration, $1.id.uuidString) }
     }
 
     // MARK: Own subtitles

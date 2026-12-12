@@ -168,6 +168,7 @@ final class PlaybackTurnsTests {
         let loudness = try #require(model.videos.first { $0.id == song.id }?.loudness)
         // A 997 Hz sine at 0.9 of full scale in both channels: 20 log10(0.9) = -0.92 LUFS.
         #expect(abs(loudness - -0.92) < 0.6, "\(loudness)")
+        await model.loudnessSettled()
         let reopened = LibraryModel(directory: root.appendingPathComponent("Library"))
         await reopened.load()
         #expect(reopened.videos.first { $0.id == song.id }?.loudness == loudness, "kept in the catalog")

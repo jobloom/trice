@@ -378,13 +378,13 @@ final class Playback: NSObject, ObservableObject {
     }
 
     /// Gives every sound track of `item` the volume `gain` through its audio mix; at full volume
-    /// the item has none.
+    /// the item has none. A fade that started meanwhile is left alone.
     private func applyGain(_ gain: Float, to item: AVPlayerItem) async {
         guard gain < 1 else {
-            if item.audioMix != nil { item.audioMix = nil }
+            if !fading, item.audioMix != nil { item.audioMix = nil }
             return
         }
-        guard let tracks = try? await item.asset.loadTracks(withMediaType: .audio), !tracks.isEmpty else { return }
+        guard let tracks = try? await item.asset.loadTracks(withMediaType: .audio), !tracks.isEmpty, !fading else { return }
         let mix = AVMutableAudioMix()
         mix.inputParameters = tracks.map { track in
             let parameters = AVMutableAudioMixInputParameters(track: track)
