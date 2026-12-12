@@ -182,7 +182,7 @@ sidebar. An item can be in as many playlists as you like, once in each, and stay
   menu) adds the selected items at the end, or makes a new playlist with them; on the Mac you can also
   drag items onto a playlist in the sidebar, and files dropped on it are imported and join it.
 - In a playlist, drag items into another order (on iPhone and iPad in Select), or use Move Up and
-  Move Down in their menu. **Remove from Playlist** (⌘⌫ and ⌫ there on the Mac, as Delete in Music,
+  Move Down in their menu (on the Mac also the Item menu). **Remove from Playlist** (⌘⌫ and ⌫ there on the Mac, as Delete in Music,
   a swipe on iPhone and iPad) takes items out; they stay in the library. A playlist has no Sort By:
   its order is yours.
 - Rename Playlist… and Delete Playlist are in a playlist's menu in the sidebar. Deleting one keeps

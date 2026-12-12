@@ -36,6 +36,10 @@ struct LibraryActions {
     /// Takes the selected items out of the playlist on screen: ⌘⌫ there, in place of removing them
     /// from the library, as in Music.
     var removeSelectedFromPlaylist: (() -> Void)?
+    /// Moves the selected items up or down one place in the playlist on screen; each nil while none
+    /// can move that way.
+    var moveSelectedUp: (() -> Void)?
+    var moveSelectedDown: (() -> Void)?
     /// The selected items, in the list's order, for Add to Playlist.
     var selectionItems: [UUID] = []
     var playlists: [Playlist] = []
@@ -135,6 +139,12 @@ struct LibraryCommands: Commands {
                                        newPlaylist: { actions?.addSelectedToNewPlaylist?() })
             }
             .disabled(actions?.addSelectedToPlaylist == nil)
+            if actions?.removeSelectedFromPlaylist != nil {
+                Button("Move Up") { actions?.moveSelectedUp?() }
+                    .disabled(actions?.moveSelectedUp == nil)
+                Button("Move Down") { actions?.moveSelectedDown?() }
+                    .disabled(actions?.moveSelectedDown == nil)
+            }
             Divider()
             Button("Mark as Watched") { actions?.markSelectedWatched?() }
                 .disabled(actions?.markSelectedWatched == nil)

@@ -581,6 +581,12 @@ struct MacLibraryView: View {
                     state.selection.subtract(ids)
                     Task { await model.removeFromPlaylist(ids, playlist: playlist.id) }
                 }
+                if model.canShift(ids, in: playlist.id, by: -1) {
+                    actions.moveSelectedUp = { Task { await model.shiftPlaylistItems(ids, in: playlist.id, by: -1) } }
+                }
+                if model.canShift(ids, in: playlist.id, by: 1) {
+                    actions.moveSelectedDown = { Task { await model.shiftPlaylistItems(ids, in: playlist.id, by: 1) } }
+                }
             }
             actions.moveSelected = { target in Task { await model.move(ids, to: target) } }
             actions.moveSelectedToNewFolder = { state.folderSheet = FolderDraft(.create(moving: ids)) }
