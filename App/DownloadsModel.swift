@@ -15,16 +15,22 @@ struct ActiveDownload: Equatable {
     var progress: DownloadProgress?
 }
 
-/// Where the notice's acceptance, the cellular choice and the queue are kept: the app's
-/// preferences, or only memory while UI tests run, so that every test starts like a first launch.
+/// Where the notice's acceptance, the cellular choice, what a download saves by default and the
+/// queue are kept: the app's preferences, or only memory while UI tests run, so that every test
+/// starts like a first launch.
 final class DownloadSettings: @unchecked Sendable {
     static let cellularKey = "downloadOverCellular"
     static let queueKey = "downloadQueue"
+    /// The video quality chosen last in the download sheet or in Settings, as its label ("1080p").
+    static let qualityKey = "downloadQuality"
+    static let musicAudioOnlyKey = "musicFoldersDownloadAudioOnly"
+    static let videoAudioOnlyKey = "videoFoldersDownloadAudioOnly"
     private let isPersistent: Bool
     private let lock = NSLock()
     private var noticeAccepted = false
     private var cellular = false
     private var savedQueue = DownloadQueue()
+    private var savedDefaults = DownloadDefaults()
 
     init(persistent: Bool) { isPersistent = persistent }
 
@@ -42,6 +48,26 @@ final class DownloadSettings: @unchecked Sendable {
         set {
             if isPersistent { UserDefaults.standard.set(newValue, forKey: Self.cellularKey) }
             else { lock.withLock { cellular = newValue } }
+        }
+    }
+
+    /// What a download saves unless the sheet changes it: Settings' choice for each kind of folder,
+    /// and the video quality chosen last, there or in the sheet.
+    var defaults: DownloadDefaults {
+        get {
+            guard isPersistent else { return lock.withLock { savedDefaults } }
+            let stored = UserDefaults.standard
+            return DownloadDefaults(musicAudioOnly: stored.object(forKey: Self.musicAudioOnlyKey) as? Bool ?? true,
+                                    videoAudioOnly: stored.object(forKey: Self.videoAudioOnlyKey) as? Bool ?? false,
+                                    quality: stored.string(forKey: Self.qualityKey))
+        }
+        set {
+            guard isPersistent else { return lock.withLock { savedDefaults = newValue } }
+            let stored = UserDefaults.standard
+            stored.set(newValue.musicAudioOnly, forKey: Self.musicAudioOnlyKey)
+            stored.set(newValue.videoAudioOnly, forKey: Self.videoAudioOnlyKey)
+            if let quality = newValue.quality { stored.set(quality, forKey: Self.qualityKey) }
+            else { stored.removeObject(forKey: Self.qualityKey) }
         }
     }
 
@@ -128,6 +154,11 @@ final class DownloadsModel: ObservableObject {
             engine.setAllowsCellular(allowsCellular)
         }
     }
+    /// What a download saves unless the sheet changes it, as Settings shows it: the sound alone or the
+    /// video for each kind of folder, and the video quality chosen last, in the sheet or in Settings.
+    @Published var defaults: DownloadDefaults {
+        didSet { settings.defaults = defaults }
+    }
 
     let engine: DownloadEngine
     let notices: DownloadNotices
@@ -153,6 +184,7 @@ final class DownloadsModel: ObservableObject {
         self.finished = finished
         isNoticeAccepted = settings.isNoticeAccepted
         allowsCellular = settings.allowsCellular
+        defaults = settings.defaults
         queue = settings.queue
         engine.setAllowsCellular(settings.allowsCellular)
     }
@@ -200,15 +232,12 @@ final class DownloadsModel: ObservableObject {
     /// Whether what is being downloaded is music: the sound alone, or into a Music folder.
     var isMusic: Bool { audioOnly || destination.flatMap(library.folderKind) == .music }
 
-    /// The video quality chosen last, kept as its label ("1080p"): the next video starts with it,
-    /// or with the best one when it doesn't have it.
-    static let lastQualityKey = "downloadQuality"
-
-    /// Sets the sheet up for a folder: where the download goes, and sound only for a Music folder.
-    /// With `links`, from a drop or a paste, the link field is filled in, and one link is looked up.
+    /// Sets the sheet up for a folder: where the download goes, and the sound alone or the video as
+    /// Settings has it for the folder's kind, at first the sound alone for a Music folder. With
+    /// `links`, from a drop or a paste, the link field is filled in, and one link is looked up.
     func prepare(destination folderID: UUID?, kind: Folder.Kind?, links: [YouTubeLink] = []) {
         destination = folderID
-        audioOnly = kind == .music
+        audioOnly = defaults.audioOnly(for: kind)
         guard !links.isEmpty else { return }
         clearLookup()
         link = links.map { $0.watchURL.absoluteString }.joined(separator: "\n")
@@ -234,8 +263,8 @@ final class DownloadsModel: ObservableObject {
                 let video = try await engine.resolve(text)
                 guard !Task.isCancelled, let self else { return }
                 self.found = video
-                let last = UserDefaults.standard.string(forKey: Self.lastQualityKey)
-                self.chosenQualityID = (video.qualities.first { $0.label == last } ?? video.qualities.first)?.id
+                // The quality chosen last, or in Settings, else the best below it (#9, P1-9).
+                self.chosenQualityID = DownloadQuality.preferred(in: video.qualities, label: self.defaults.quality)?.id
                 // Without an AAC stream there is no sound-only choice.
                 if video.audioOnly == nil { self.audioOnly = false }
                 self.alreadyInLibrary = self.library.downloads(video.videoID)
@@ -310,7 +339,8 @@ final class DownloadsModel: ObservableObject {
         let artist = artist.trimmingCharacters(in: .whitespacesAndNewlines)
         named.author = artist.isEmpty ? nil : artist
         let quality = audioOnly ? nil : chosenQuality
-        if let quality { UserDefaults.standard.set(quality.label, forKey: Self.lastQualityKey) }
+        // The next video starts with it, and Settings shows it.
+        if let quality, defaults.quality != quality.label { defaults.quality = quality.label }
         let entry = DownloadQueue.Entry(videoID: video.videoID, title: named.title, artist: named.author, keepsTitle: true,
                                         choice: audioOnly ? .audioOnly : .video(quality: quality?.label),
                                         folderID: destination)
@@ -322,8 +352,7 @@ final class DownloadsModel: ObservableObject {
     /// Queues each of the field's links that isn't here already, as the sound alone or in the
     /// quality chosen last. Each is looked up when its turn comes; music gets a cleaned title.
     private func queueLinks() {
-        let choice: DownloadQueue.Entry.Choice = audioOnly
-            ? .audioOnly : .video(quality: UserDefaults.standard.string(forKey: Self.lastQualityKey))
+        let choice: DownloadQueue.Entry.Choice = audioOnly ? .audioOnly : .video(quality: defaults.quality)
         for link in links where !isHere(link) {
             queue.add(DownloadQueue.Entry(videoID: link.videoID, title: link.shortText, choice: choice, folderID: destination))
         }
@@ -413,7 +442,7 @@ final class DownloadsModel: ObservableObject {
                 case .audioOnly:
                     video = try await engine.downloadAudio(found, into: entry.folderID, progress: progress)
                 case let .video(label):
-                    let chosen = quality ?? found.qualities.first { $0.label == label } ?? found.qualities.first
+                    let chosen = quality ?? DownloadQuality.preferred(in: found.qualities, label: label)
                     guard let chosen else { throw DownloadError.noPlayableFormat }
                     // The bar names the quality the video has, once it is known.
                     active?.qualityLabel = chosen.label

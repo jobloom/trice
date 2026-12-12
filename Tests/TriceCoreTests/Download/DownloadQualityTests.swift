@@ -95,3 +95,51 @@ import Testing
         #expect(!PlaybackSupport(av1: false).canPlay(format))
     }
 }
+
+/// The quality a download starts with, and what Settings chooses for downloads.
+@Suite struct DownloadDefaultsTests {
+    private func qualities(_ labels: [String]) -> [DownloadQuality] {
+        labels.enumerated().map { index, label in
+            let resolution = DownloadQuality.resolution(ofLabel: label) ?? 0
+            let fps = label.contains("p60") ? 60 : 30
+            let format = MediaFormat(itag: 100 + index, kind: .muxed, mimeType: "video/mp4", codecs: ["avc1.640028"],
+                                     videoCodec: .h264, audioCodec: .aac, width: resolution * 16 / 9, height: resolution,
+                                     fps: fps, bitrate: 1_000_000, contentLength: 1000, duration: 10,
+                                     isHDR: label.hasSuffix("HDR"), audioTrack: nil, url: URL(string: "https://example.invalid")!)
+            return DownloadQuality(video: format, audio: nil, duration: 10)
+        }
+    }
+
+    @Test func labelsNameTheirResolution() {
+        #expect(DownloadQuality.resolution(ofLabel: "1080p") == 1080)
+        #expect(DownloadQuality.resolution(ofLabel: "2160p60 HDR") == 2160)
+        #expect(DownloadQuality.resolution(ofLabel: "720p60") == 720)
+        #expect(DownloadQuality.resolution(ofLabel: "Audio only") == nil)
+        #expect(DownloadQuality.resolution(ofLabel: "1080") == nil)
+        #expect(DownloadQuality.resolutionChoices == [2160, 1440, 1080, 720, 480, 360])
+    }
+
+    /// The quality chosen last, or in Settings, when the video has it; else the best one below it,
+    /// never a higher one unless there is nothing else; with none chosen, the best.
+    @Test func aDownloadStartsWithTheChosenQualityOrTheBestBelowIt() {
+        let menu = qualities(["2160p60 HDR", "2160p", "1080p60", "1080p", "720p", "360p"])
+        #expect(menu.map(\.label) == ["2160p60 HDR", "2160p", "1080p60", "1080p", "720p", "360p"])
+        #expect(DownloadQuality.preferred(in: menu, label: nil)?.label == "2160p60 HDR", "the best")
+        #expect(DownloadQuality.preferred(in: menu, label: "1080p")?.label == "1080p", "the one chosen")
+        #expect(DownloadQuality.preferred(in: menu, label: "1440p")?.label == "1080p60", "the best below it")
+        #expect(DownloadQuality.preferred(in: menu, label: "720p60")?.label == "720p")
+        #expect(DownloadQuality.preferred(in: menu, label: "240p")?.label == "360p", "only higher ones: the lowest")
+        #expect(DownloadQuality.preferred(in: menu, label: "best")?.label == "2160p60 HDR", "no resolution: the best")
+        #expect(DownloadQuality.preferred(in: [], label: "1080p") == nil)
+    }
+
+    /// A Music folder starts with the sound alone and a Video folder or Unfiled with the video, until
+    /// Settings says otherwise; the video quality starts as the best.
+    @Test func eachKindOfFolderHasItsDefault() {
+        let defaults = DownloadDefaults()
+        #expect(defaults.audioOnly(for: .music) && !defaults.audioOnly(for: .video) && !defaults.audioOnly(for: nil))
+        #expect(defaults.quality == nil)
+        let changed = DownloadDefaults(musicAudioOnly: false, videoAudioOnly: true, quality: "720p")
+        #expect(!changed.audioOnly(for: .music) && changed.audioOnly(for: .video) && changed.audioOnly(for: nil))
+    }
+}

@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import TriceCore
 import UserNotifications
@@ -26,6 +27,11 @@ struct TriceMacApp: App {
         .windowResizability(.contentSize)
         // LibraryCommands has Window > Mini Player (⇧⌘M) in place of the scene's own item.
         .commandsRemoved()
+        // Trice > Settings… (⌘,).
+        Settings {
+            SettingsView(model: delegate.library)
+                .tint(.indigo)
+        }
     }
 }
 
@@ -36,6 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let library = LibraryModel()
     let window = LibraryWindowState()
     private var keyMonitor: Any?
+    private var revealObserver: AnyCancellable?
     private var isQuitting = false
     private var hasReplied = false
 
@@ -50,8 +57,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Shows an item in the library window, from a finished download's notification: the window
     /// opens if it was closed, as Window > Trice (⌘0) opens it.
     private func show(_ id: UUID) {
-        NSApp.activate()
         library.reveal(id)
+        showLibraryWindow()
+    }
+
+    /// Brings Trice to the front with its library window, which opens if it was closed.
+    private func showLibraryWindow() {
+        NSApp.activate()
         let isOpen = NSApp.windows.contains { $0.identifier == LibraryWindowState.windowIdentifier && $0.isVisible }
         if !isOpen, let (menu, index) = Self.showLibraryItem(in: NSApp.mainMenu) { menu.performActionForItem(at: index) }
     }
@@ -84,6 +96,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // An item to show, such as the first of a transfer opened from Finder or AirDrop, brings the
+        // library window back if it was closed.
+        revealObserver = library.$revealRequest.compactMap { $0 }.receive(on: RunLoop.main).sink { [weak self] _ in
+            MainActor.assumeIsolated { self?.showLibraryWindow() }
+        }
         // Local monitors run on the main thread, before the menus look for a key equivalent.
         let window = window
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
@@ -94,6 +111,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Closing the window keeps Trice running, as Music and TV do; the Dock icon, Window > Trice or
     /// ⌘0 bring it back. A video in the window pauses and saves where it is; ⌘Q quits.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    /// The Dock icon's menu: what plays, with Play or Pause, Next and Previous (DockMenu.swift).
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        DockMenu.make(model: library, playSelected: selectedItemPlayer())
+    }
+
+    /// Plays the first item selected in the library window, with its list as the queue, as Return
+    /// does there; nil while none is selected.
+    private func selectedItemPlayer() -> (() -> Void)? {
+        let scope = window.scope ?? .all
+        let visible = library.items(in: scope, search: window.search)
+        guard let first = visible.first(where: { window.selection.contains($0.id) }) else { return nil }
+        let library = library
+        return { library.play(first.id, in: scope, visible: visible) }
+    }
 
     /// ⌘Q, closing the window and logging out wait until the playing video's position is saved
     /// and a running import has stopped, for five seconds at most.

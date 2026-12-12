@@ -225,9 +225,10 @@ import Testing
         defer { defaults.removePersistentDomain(forName: suite) }
         let music = LibraryScope.folder(UUID())
         let films = LibraryScope.folder(UUID())
-        // Until changed: no repeat, no shuffle, and the next item plays automatically.
-        #expect(PlaybackSettings.saved(for: music, in: defaults)
-            == PlaybackSettings(repeatMode: .off, shuffle: false, playsNextAutomatically: true))
+        // Until changed: no repeat, no shuffle, and the next item plays automatically, as Settings has it.
+        let fresh = PlaybackSettings.saved(for: music, in: defaults)
+        #expect(fresh == PlaybackSettings(repeatMode: .off, shuffle: false))
+        #expect(fresh.playsNextAutomatically && fresh.ownPlaysNextAutomatically == nil)
         let chosen = PlaybackSettings(repeatMode: .all, shuffle: true, playsNextAutomatically: false)
         chosen.save(for: music, in: defaults)
         PlaybackSettings(repeatMode: .one).save(for: .all, in: defaults)
@@ -240,6 +241,52 @@ import Testing
         #expect(PlaybackSettings.saved(for: films, in: defaults) == PlaybackSettings(shuffle: true))
         defaults.set("not settings", forKey: "playback." + films.key)
         #expect(PlaybackSettings.saved(for: films, in: defaults) == PlaybackSettings())
+    }
+
+    /// "Play next automatically" follows Settings until it is chosen for the list: Settings'
+    /// "Play next video automatically" for videos, on for music. A choice made is the list's own,
+    /// saved with it; the default never is.
+    @Test func playNextAutomaticallyFollowsSettingsUntilTheListChoosesItsOwn() throws {
+        let suite = "trice.tests." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let films = LibraryScope.folder(UUID())
+        var settings = PlaybackSettings.saved(for: films, in: defaults)
+        settings.playsNextByDefault = false
+        #expect(!settings.playsNextAutomatically, "Settings turned it off for videos")
+        settings.save(for: films, in: defaults)
+        #expect(PlaybackSettings.saved(for: films, in: defaults).ownPlaysNextAutomatically == nil,
+                "the default isn't saved as the list's choice")
+        settings.playsNextAutomatically = true
+        #expect(settings.ownPlaysNextAutomatically == true && settings.playsNextAutomatically)
+        settings.save(for: films, in: defaults)
+        var read = PlaybackSettings.saved(for: films, in: defaults)
+        read.playsNextByDefault = false
+        #expect(read.playsNextAutomatically, "the list's own choice outlasts Settings")
+        let data = try #require(defaults.data(forKey: "playback." + films.key))
+        #expect(String(decoding: data, as: UTF8.self).contains(#""playsNext":true"#))
+    }
+
+    /// Lists saved before Settings had "Play next automatically" with every change to Repeat or
+    /// Shuffle, on unless it was turned off. Off stays the list's own choice; on follows Settings,
+    /// which is on until it is changed, so each list plays on as it did.
+    @Test func listsSavedBeforeSettingsReadAsBefore() throws {
+        let suite = "trice.tests." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let off = LibraryScope.folder(UUID()), on = LibraryScope.folder(UUID())
+        defaults.set(Data(#"{"repeatMode":"all","shuffle":true,"playsNextAutomatically":false}"#.utf8),
+                     forKey: "playback." + off.key)
+        defaults.set(Data(#"{"repeatMode":"one","shuffle":false,"playsNextAutomatically":true}"#.utf8),
+                     forKey: "playback." + on.key)
+        let turnedOff = PlaybackSettings.saved(for: off, in: defaults)
+        #expect(turnedOff.repeatMode == .all && turnedOff.shuffle)
+        #expect(turnedOff.ownPlaysNextAutomatically == false && !turnedOff.playsNextAutomatically)
+        var followed = PlaybackSettings.saved(for: on, in: defaults)
+        #expect(followed.repeatMode == .one && !followed.shuffle)
+        #expect(followed.ownPlaysNextAutomatically == nil && followed.playsNextAutomatically, "as before")
+        followed.playsNextByDefault = false
+        #expect(!followed.playsNextAutomatically, "and from now on as Settings says")
     }
 
     // MARK: Changes while playing

@@ -134,4 +134,32 @@ import Testing
             #expect(KeyRouting.route(press, editingText: false, inSheet: false) == .usual, "\(press.symbols)")
         }
     }
+
+    /// Controls' skips say the skip interval Settings chose; Settings offers the intervals that have
+    /// symbols, and reads any other as the default.
+    @Test func theSkipTitlesSayTheInterval() {
+        #expect(Shortcuts.skipBack.title == "Skip Back 10 Seconds" && Shortcuts.skipForward.title == "Skip Forward 10 Seconds")
+        #expect(Shortcuts.skipBackTitle(seconds: 30) == "Skip Back 30 Seconds")
+        #expect(Shortcuts.skipForwardTitle(seconds: 5) == "Skip Forward 5 Seconds")
+        #expect(SkipInterval.choices.contains(SkipInterval.defaultSeconds) && SkipInterval.defaultSeconds == 10)
+        #expect(SkipInterval.validated(15) == 15 && SkipInterval.validated(7) == 10 && SkipInterval.validated(0) == 10)
+    }
+
+    /// In the Settings window a control with the focus (Full Keyboard Access) takes Space, the arrows
+    /// and Return, as a Mac app's controls do; ⌘ shortcuts still reach the menus, and so do the skips
+    /// that are also typed in text fields.
+    @Test func aFocusedControlInSettingsTakesItsKeys() {
+        for press in [KeyPress(.character(" ")), KeyPress(.leftArrow), KeyPress(.rightArrow), KeyPress(.downArrow),
+                      KeyPress(.returnKey), KeyPress(.rightArrow, .shift)] {
+            #expect(KeyRouting.route(press, editingText: false, inSheet: false, onControl: true) == .focusedView,
+                    "\(press.symbols)")
+        }
+        #expect(KeyRouting.route(KeyPress(.character(" ")), editingText: false, inSheet: false) == .menusFirst,
+                "elsewhere Space plays or pauses")
+        #expect(KeyRouting.route(Shortcuts.next.press, editingText: false, inSheet: false, onControl: true) == .menusFirst)
+        #expect(KeyRouting.route(KeyPress(.rightArrow, [.option, .command]), editingText: false, inSheet: false,
+                                 onControl: true) == .menus(as: Shortcuts.skipForward.press))
+        #expect(KeyRouting.route(KeyPress(.character("w"), .command), editingText: false, inSheet: false,
+                                 onControl: true) == .usual)
+    }
 }

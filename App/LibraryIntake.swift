@@ -22,6 +22,9 @@ struct ImportRequest {
     /// The playlist the imported items join, at its end: the one on screen when they were dropped,
     /// pasted or picked.
     var playlistID: UUID? = nil
+    /// The Trice transfer the files come from (LibraryTransfer.swift): each goes into its own folder,
+    /// with what the transfer says of it, and `folderID` doesn't count.
+    var transfer: TransferImport? = nil
     /// Called once the request is done, imported or not, for whoever waits for it.
     var done: (@MainActor () -> Void)? = nil
 }
@@ -99,6 +102,10 @@ extension LibraryModel {
         if let target {
             return enqueueImport(ImportRequest(urls: Array(urls.prefix(1)), folderID: nil, target: target))
         }
+        // A Trice transfer, from another device, brings its items with their own folders.
+        for package in urls where Transfer.isTransfer(package) { importTransfer(at: package) }
+        let urls = urls.filter { !Transfer.isTransfer($0) }
+        guard !urls.isEmpty else { return }
         let queued = Set(importQueue.flatMap(\.urls).map(\.standardizedFileURL))
         let files = urls.filter { !queued.contains($0.standardizedFileURL) }
         guard !files.isEmpty, let library = openLibrary else { return }
@@ -119,10 +126,12 @@ extension LibraryModel {
         if duplicateImport?.id == duplicate.id { duplicateImport = nil }
         switch choice {
         case .skip?:
-            enqueueImport(ImportRequest(urls: duplicate.others, folderID: duplicate.request.folderID,
-                                        subtitlesFor: duplicate.request.subtitlesFor, playlistID: duplicate.request.playlistID))
+            let others = ImportRequest(urls: duplicate.others, folderID: duplicate.request.folderID,
+                                       subtitlesFor: duplicate.request.subtitlesFor, playlistID: duplicate.request.playlistID,
+                                       transfer: duplicate.request.transfer)
+            enqueueImport(others)
         case .importAll?: enqueueImport(duplicate.request)
-        case nil: break
+        case nil: duplicate.request.transfer?.finish()
         }
     }
 
@@ -141,6 +150,7 @@ extension LibraryModel {
     /// Adds an import to the queue, and starts the queue unless it runs.
     func enqueueImport(_ request: ImportRequest) {
         guard !request.urls.isEmpty else {
+            request.transfer?.finish()
             request.done?()
             return
         }
@@ -153,8 +163,9 @@ extension LibraryModel {
     /// Imports the queue's requests one after another; the one at the front runs.
     private func runImports() async {
         while !Task.isCancelled, let request = importQueue.first {
-            await runImport(request)
+            let imported = await runImport(request)
             if !importQueue.isEmpty { importQueue.removeFirst() }
+            if let transfer = request.transfer { transferImported(transfer, imported: imported, of: request.urls.count) }
             request.done?()
         }
         importTask = nil
@@ -167,7 +178,10 @@ extension LibraryModel {
         let dropped = importQueue.dropFirst()
         importQueue = Array(importQueue.prefix(1))
         importing?.waiting = 0
-        dropped.forEach { $0.done?() }
+        dropped.forEach {
+            $0.transfer?.finish()
+            $0.done?()
+        }
         importTask?.cancel()
     }
 
@@ -210,7 +224,8 @@ extension LibraryModel {
         }
         let details: [String] = lines.count == 1 ? [] : lines
         var retry: (@MainActor () -> Void)?
-        if !retryable.isEmpty {
+        // A transfer is let go of once imported: to try again, open it again.
+        if !retryable.isEmpty, request.transfer == nil {
             let again = ImportRequest(urls: retryable, folderID: request.folderID, target: request.target,
                                       subtitlesFor: request.subtitlesFor, playlistID: request.playlistID)
             retry = { [weak self] in

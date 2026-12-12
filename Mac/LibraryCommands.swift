@@ -40,6 +40,10 @@ struct LibraryActions {
     /// can move that way.
     var moveSelectedUp: (() -> Void)?
     var moveSelectedDown: (() -> Void)?
+    /// Send to iPhone or iPad… (AirDrop) and Export… for the selected items (SendToDevice.swift); nil
+    /// while none of them has its copy on this Mac.
+    var sendSelected: (() -> Void)?
+    var exportSelected: (() -> Void)?
     /// The selected items, in the list's order, for Add to Playlist.
     var selectionItems: [UUID] = []
     var playlists: [Playlist] = []
@@ -151,6 +155,11 @@ struct LibraryCommands: Commands {
             Button("Mark as Unwatched") { actions?.markSelectedUnwatched?() }
                 .disabled(actions?.markSelectedUnwatched == nil)
             Divider()
+            Button("Send to iPhone or iPad…") { actions?.sendSelected?() }
+                .disabled(actions?.sendSelected == nil)
+            Button("Export…") { actions?.exportSelected?() }
+                .disabled(actions?.exportSelected == nil)
+            Divider()
             if let removeFromPlaylist = actions?.removeSelectedFromPlaylist {
                 // In a playlist ⌘⌫ takes items out of it, as Delete does in Music; Undo puts them back.
                 Button("Remove from Playlist", action: removeFromPlaylist)
@@ -242,8 +251,11 @@ private struct PlaybackControls: View {
         control(Shortcuts.previous) { model.previous() }
         control(Shortcuts.next) { model.next() }
             .disabled(!model.canGoNext)
-        control(Shortcuts.skipBack) { model.skip(-10) }
-        control(Shortcuts.skipForward) { model.skip(10) }
+        // Titled with Settings' skip interval: "Skip Back 10 Seconds".
+        control(Shortcuts.skipBack, title: Shortcuts.skipBackTitle(seconds: model.skipInterval)) { model.skipBack() }
+        control(Shortcuts.skipForward, title: Shortcuts.skipForwardTitle(seconds: model.skipInterval)) {
+            model.skipForward()
+        }
         Divider()
         Toggle("Shuffle", isOn: Binding(get: { model.playbackSettings.shuffle }, set: { model.setShuffle($0) }))
             .disabled(!isLoaded)
@@ -287,8 +299,8 @@ private struct PlaybackControls: View {
     }
 
     /// A command on the item in the player, disabled while there is none.
-    private func control(_ shortcut: Shortcut, _ action: @escaping () -> Void) -> some View {
-        Button(shortcut.title, action: action)
+    private func control(_ shortcut: Shortcut, title: String? = nil, _ action: @escaping () -> Void) -> some View {
+        Button(title ?? shortcut.title, action: action)
             .keyboardShortcut(shortcut.keyboardShortcut)
             .disabled(!isLoaded)
     }

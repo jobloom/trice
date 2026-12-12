@@ -15,7 +15,9 @@ import TriceCore
 ///   does the same with the focus in the sidebar, the list or the video;
 /// - a few keys do what a shortcut does: ⌥⌘← and ⌥⌘→ skip like ← and →, also while typing, and on
 ///   the video ↑ and ↓ change the volume like ⌘↑ and ⌘↓ (`Shortcuts.aliases`);
-/// - with the focus in the grid, the arrows go to it, which moves its selection as Finder does.
+/// - with the focus in the grid, the arrows go to it, which moves its selection as Finder does;
+/// - in the Settings window, a control with the focus (Full Keyboard Access) takes Space, the arrows
+///   and Return, as controls do in any Mac app.
 @MainActor
 enum TextEditingKeys {
     /// Returns true when the event was handled here; otherwise it is dispatched as usual.
@@ -25,8 +27,9 @@ enum TextEditingKeys {
         let inSheet = window.sheetParent != nil || window.isSheet || window is NSPanel
         let onPlayer = isOnPlayer(window.firstResponder) || window.styleMask.contains(.fullScreen)
         let inGrid = gridFocused && window.identifier == LibraryWindowState.windowIdentifier && !onPlayer
+        let onControl = window === SettingsWindow.current && window.firstResponder is NSControl
         switch KeyRouting.route(press, editingText: isEditingText(window.firstResponder), inSheet: inSheet,
-                                onPlayer: onPlayer, inGrid: inGrid) {
+                                onPlayer: onPlayer, inGrid: inGrid, onControl: onControl) {
         case .textField, .focusedView:
             window.sendEvent(event)
             return true

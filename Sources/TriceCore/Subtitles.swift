@@ -378,6 +378,15 @@ public enum SubtitleMovie {
         try movie.writeHeader(to: destination, fileType: .mov, options: .addMovieHeaderToDestination)
     }
 
+    /// Whether `url` is a subtitle movie: a movie with a text track, as `write(from:to:)` makes them.
+    static func isSubtitleMovie(_ url: URL) async -> Bool {
+        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+        guard size > 0, size <= SubtitleFile.maximumBytes * 4 else { return false }
+        // AVFoundation's own `load(.tracks)`, not the imported `loadTracks(withMediaType:)`: see Loudness.measureHere.
+        let tracks = (try? await AVURLAsset(url: url).load(.tracks)) ?? []
+        return tracks.contains { $0.mediaType == .text }
+    }
+
     /// A subtitle to lay over a video: its movie, its language and the name its file had.
     public struct Track: Sendable, Equatable {
         public let id: UUID

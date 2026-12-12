@@ -38,25 +38,62 @@ public enum RepeatMode: String, Codable, CaseIterable, Sendable {
 
 /// The playback choices of one list: repeat, shuffle and "Play next automatically". Each list keeps
 /// its own, as it keeps its order.
+///
+/// "Play next automatically" follows Settings until it is chosen for the list itself, in the
+/// Controls menu or the transport bar: Settings' "Play next video automatically" for a list that
+/// plays videos, and always on for music, which goes straight on.
 public struct PlaybackSettings: Codable, Equatable, Sendable {
     public var repeatMode = RepeatMode.off
     public var shuffle = false
-    /// When an item ends, music goes straight on and a video counts down to the next one. Off,
-    /// playback stops there and offers the next item.
-    public var playsNextAutomatically = true
+    /// "Play next automatically" as chosen for this list; nil while it follows `playsNextByDefault`.
+    public var ownPlaysNextAutomatically: Bool?
+    /// What a list without a choice of its own does when an item ends. Set from Settings when the
+    /// list's choices are read for a queue (`LibraryModel`); never saved with them.
+    public var playsNextByDefault = true
 
-    public init(repeatMode: RepeatMode = .off, shuffle: Bool = false, playsNextAutomatically: Bool = true) {
-        self.repeatMode = repeatMode
-        self.shuffle = shuffle
-        self.playsNextAutomatically = playsNextAutomatically
+    /// When an item ends, music goes straight on and a video counts down to the next one. Off,
+    /// playback stops there and offers the next item. Setting it makes it the list's own choice.
+    public var playsNextAutomatically: Bool {
+        get { ownPlaysNextAutomatically ?? playsNextByDefault }
+        set { ownPlaysNextAutomatically = newValue }
     }
 
-    /// Reads what it can: a choice that is missing or can't be read keeps its default.
+    public init(repeatMode: RepeatMode = .off, shuffle: Bool = false, playsNextAutomatically: Bool? = nil,
+                playsNextByDefault: Bool = true) {
+        self.repeatMode = repeatMode
+        self.shuffle = shuffle
+        ownPlaysNextAutomatically = playsNextAutomatically
+        self.playsNextByDefault = playsNextByDefault
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case repeatMode, shuffle
+        /// The list's own choice, saved only once it is made.
+        case ownPlaysNextAutomatically = "playsNext"
+        /// How versions before Settings saved the choice: with every change to Repeat or Shuffle, as
+        /// on (the default) unless it was turned off. So only off was surely chosen.
+        case savedBeforeSettings = "playsNextAutomatically"
+    }
+
+    /// Reads what it can: a choice that is missing or can't be read keeps its default. A list saved
+    /// before Settings keeps "Play next automatically" off as its own choice, and otherwise follows
+    /// Settings, which is on at first, as that version was.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         repeatMode = (try? container.decodeIfPresent(RepeatMode.self, forKey: .repeatMode)) ?? .off
         shuffle = (try? container.decodeIfPresent(Bool.self, forKey: .shuffle)) ?? false
-        playsNextAutomatically = (try? container.decodeIfPresent(Bool.self, forKey: .playsNextAutomatically)) ?? true
+        if let own = try? container.decodeIfPresent(Bool.self, forKey: .ownPlaysNextAutomatically) {
+            ownPlaysNextAutomatically = own
+        } else if (try? container.decodeIfPresent(Bool.self, forKey: .savedBeforeSettings)) == false {
+            ownPlaysNextAutomatically = false
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(repeatMode, forKey: .repeatMode)
+        try container.encode(shuffle, forKey: .shuffle)
+        try container.encodeIfPresent(ownPlaysNextAutomatically, forKey: .ownPlaysNextAutomatically)
     }
 
     /// The choices kept for `scope` in `UserDefaults`, under one key per scope, or the defaults

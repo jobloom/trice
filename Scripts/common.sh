@@ -51,8 +51,8 @@ if [[ "$developer_dir" == *CommandLineTools* ]]; then
 fi
 
 # Checks an app bundle built by package-app.sh: it has Trice's bundle ID and is signed ad hoc as
-# that identifier, with the hardened runtime and the App Sandbox entitlements. macOS gives Trice's
-# container, where the library is, to builds signed that way.
+# that identifier, with the hardened runtime and the App Sandbox entitlements, and declares the Trice
+# transfer type. macOS gives Trice's container, where the library is, to builds signed that way.
 check_app() {
     local app="$1" details entitlements key
     codesign --verify --strict "$app" || fail "$app: its signature does not verify."
@@ -61,7 +61,7 @@ check_app() {
     grep -qx "Signature=adhoc" <<<"$details" || fail "$app is not signed ad hoc."
     grep -q "^CodeDirectory .*flags=.*runtime" <<<"$details" || fail "$app has no hardened runtime."
     entitlements="$(codesign --display --entitlements - --xml "$app" 2>/dev/null)"
-    for key in com.apple.security.app-sandbox com.apple.security.files.user-selected.read-only \
+    for key in com.apple.security.app-sandbox com.apple.security.files.user-selected.read-write \
                com.apple.security.network.client; do
         # plutil reads a dot as a key path separator, so the dots in the key are escaped.
         [[ "$(plutil -extract "${key//./\\.}" raw -o - - <<<"$entitlements" 2>/dev/null)" == true ]] \
@@ -70,4 +70,7 @@ check_app() {
     plutil -lint -s "$app/Contents/Info.plist" || fail "$app has an invalid Info.plist."
     [[ "$(plutil -extract CFBundleIdentifier raw -o - "$app/Contents/Info.plist")" == "$bundle_id" ]] \
         || fail "$app's Info.plist is not $bundle_id's."
+    # The type of the transfers Send to iPhone or iPad… makes, which Trice opens (Mac/Info.plist).
+    [[ "$(plutil -extract UTExportedTypeDeclarations.0.UTTypeIdentifier raw -o - "$app/Contents/Info.plist")" \
+        == com.jobloom.trice.transfer ]] || fail "$app doesn't declare the Trice transfer type."
 }
