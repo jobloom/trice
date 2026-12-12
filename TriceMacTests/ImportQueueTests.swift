@@ -1,4 +1,6 @@
+import AppKit
 import Foundation
+import SwiftUI
 import Testing
 import TriceCore
 @testable import Trice
@@ -140,6 +142,47 @@ final class ImportQueueTests {
         #expect(model.problem?.hasPrefix("Trice adds video and music files, and links to YouTube videos.") == true)
     }
 
+    /// Edit > Paste (⌘V) reaches the window's paste handler from the list, as the library window's
+    /// does; with a text field being edited, such as the search field, it pastes into the field as
+    /// everywhere else, and the handler never sees it.
+    @Test func aPasteInATextFieldStaysInTheField() async throws {
+        let pastes = PasteCounter()
+        let host = NSHostingView(rootView: PasteTestView(pastes: pastes))
+        let window = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 420, height: 300), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        try await until("the view is laid out") { Self.find(NSTextField.self, in: host) != nil
+            && Self.find(NSTableView.self, in: host) != nil }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(" world", forType: .string)
+
+        let field = try #require(Self.find(NSTextField.self, in: host))
+        try #require(window.makeFirstResponder(field))
+        let editor = try #require(window.firstResponder as? NSTextView)
+        editor.setSelectedRange(NSRange(location: 5, length: 0))
+        #expect(editor.tryToPerform(#selector(NSText.paste(_:)), with: nil))
+        #expect(editor.string == "hello world")
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(pastes.count == 0, "the field took it")
+
+        let table = try #require(Self.find(NSTableView.self, in: host))
+        try #require(window.makeFirstResponder(table))
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(table.tryToPerform(#selector(NSText.paste(_:)), with: nil))
+        try await until("the window's handler got it") { pastes.count == 1 }
+    }
+
+    private static func find<View: NSView>(_ type: View.Type, in view: NSView) -> View? {
+        if let found = view as? View { return found }
+        for subview in view.subviews {
+            if let found = find(type, in: subview) { return found }
+        }
+        return nil
+    }
+
     @Test func anItemIsShownInItsList() async throws {
         let model = await library()
         let films = try #require(try? await model.createFolder(named: "Films", kind: .video).get())
@@ -159,5 +202,29 @@ final class ImportQueueTests {
             try #require(Date() < deadline, what)
             try await Task.sleep(for: .milliseconds(50))
         }
+    }
+}
+
+/// Counts what reaches a paste handler.
+@MainActor
+private final class PasteCounter {
+    var count = 0
+}
+
+/// A text field and a list under one paste handler, as the library window has them.
+private struct PasteTestView: View {
+    let pastes: PasteCounter
+    @ViewState private var text = "hello"
+    @ViewState private var selection: Int?
+
+    var body: some View {
+        VStack {
+            TextField("Search", text: $text)
+            List(selection: $selection) {
+                Text("One").tag(1)
+                Text("Two").tag(2)
+            }
+        }
+        .onPasteCommand(of: [.fileURL, .url, .plainText]) { _ in pastes.count += 1 }
     }
 }
