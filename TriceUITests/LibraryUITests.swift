@@ -276,11 +276,15 @@ final class LibraryUITests: XCTestCase {
         add.tap()
         let clip = row("Test clip", in: app)
         XCTAssertTrue(clip.waitForExistence(timeout: 60))
+        XCTAssertFalse(app.staticTexts["Your own screen"].exists, "no banner takes the list's space")
 
         clip.tap()
         XCTAssertTrue(app.buttons["next-item"].waitForExistence(timeout: 30), "a tap opens the player")
         XCTAssertTrue(element("end-of-queue", in: app).waitForExistence(timeout: 30),
                       "and plays the clip at once, to the end of its list")
+        // A video has the player's own skip buttons only, and nothing explains where the controls are.
+        XCTAssertFalse(app.buttons["skip-back"].exists || app.buttons["skip-forward"].exists)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "are in the player controls")).firstMatch.exists)
         guard isPhone else { return }
         let actions = app.buttons["Video actions"]
         XCTAssertTrue(actions.waitForExistence(timeout: 10), "in portrait the navigation bar has the item's menu")
