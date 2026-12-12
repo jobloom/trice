@@ -20,8 +20,8 @@ final class TransferImport {
     let package: URL
     /// Each item by its media file in the package.
     private let items: [URL: Transfer.Resolved]
-    /// The package was copied into Trice's inbox, as iPhone and iPad do with a file opened from
-    /// AirDrop or another app, so it is deleted afterwards.
+    /// The package is iOS's copy in Trice's own inbox (`LibraryModel.isInInbox`), so it is deleted
+    /// afterwards. Any other is the person's, and stays.
     let removesPackage: Bool
     private let accessing: Bool
     private var isFinished = false
@@ -113,27 +113,39 @@ extension LibraryModel {
         Task {
             await load()
             guard isAvailable, !isReadOnly else { return }
-            importTransfer(at: url, removingAfterwards: Self.isInInbox(url))
+            importTransfer(at: url)
         }
     }
 
-    /// Whether iOS copied `url` into the app's inbox, as it does with a file opened in Trice.
+    /// Whether `url` is iOS's copy of a file opened in Trice from AirDrop or another app: a file in the
+    /// app's own inbox, `Documents/Inbox` in its container. Only such a copy is Trice's to delete once
+    /// it is imported; a folder of the person's own named Inbox never counts. A Mac opens a file where
+    /// it is, so there nothing is.
     static func isInInbox(_ url: URL) -> Bool {
-        url.standardizedFileURL.path.contains("/Documents/Inbox/")
+        #if os(iOS)
+        guard url.isFileURL, let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+        else { return false }
+        let inbox = documents.resolvingSymlinksInPath().standardizedFileURL.appendingPathComponent("Inbox").path
+        return url.resolvingSymlinksInPath().standardizedFileURL.path.hasPrefix(inbox + "/")
+        #else
+        return false
+        #endif
     }
 
     /// Imports a transfer's items: each into its folder, the library's folder of that name or a new one
     /// of its kind, or Unfiled, with its title, artist, YouTube link, artwork, subtitles, loudness and a
     /// video's place. Items the library has already are asked about first, as with any import. The
-    /// import waits for one running, and says what it did when it is done.
-    func importTransfer(at package: URL, removingAfterwards: Bool = false) {
+    /// import waits for one running, and says what it did when it is done. Only iOS's copy in Trice's
+    /// inbox is deleted afterwards (`isInInbox`); any other transfer stays where it is.
+    func importTransfer(at package: URL) {
         guard let library = openLibrary, !isReadOnly else { return }
+        let removesPackage = Self.isInInbox(package)
         let accessing = package.startAccessingSecurityScopedResource()
         let videos = videos
         Task {
             do {
                 let opened = try await Task.detached(priority: .userInitiated) { try Self.coordinatedOpen(package) }.value
-                let transfer = TransferImport(package: package, items: opened.items, removesPackage: removingAfterwards,
+                let transfer = TransferImport(package: package, items: opened.items, removesPackage: removesPackage,
                                               accessing: accessing)
                 let media = opened.items.map(\.media)
                 let found = await Task.detached(priority: .userInitiated) {
@@ -145,7 +157,7 @@ extension LibraryModel {
                                                   matches: found.map { (file: $0.0, video: $0.1, place: place(of: $0.1)) })
             } catch {
                 if accessing { package.stopAccessingSecurityScopedResource() }
-                if removingAfterwards { try? FileManager.default.removeItem(at: package) }
+                if removesPackage { try? FileManager.default.removeItem(at: package) }
                 let message = "“\(package.deletingPathExtension().lastPathComponent)” couldn't be imported. "
                     + error.localizedDescription
                 backgroundProblem = BackgroundProblem(message: message)

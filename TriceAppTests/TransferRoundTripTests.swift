@@ -73,17 +73,54 @@ final class TransferRoundTripTests {
         try await until("nothing more is imported") { receiver.importTask == nil }
         #expect(receiver.videos.count == 2 && receiver.folders.count == 2, "and no folder is made twice")
 
-        // From iOS's inbox, where a file opened in Trice is copied, the transfer goes once imported.
-        let inbox = root.appendingPathComponent("Documents/Inbox", isDirectory: true)
-        try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
-        let received = inbox.appendingPathComponent("Weekend.trice")
-        try FileManager.default.copyItem(at: package, to: received)
-        #expect(LibraryModel.isInInbox(received))
+        // A folder of the person's own named Documents/Inbox is no inbox of Trice's: a transfer opened
+        // from there is imported and stays where it is, as every file of theirs does.
+        let ownInbox = root.appendingPathComponent("Documents/Inbox", isDirectory: true)
+        try FileManager.default.createDirectory(at: ownInbox, withIntermediateDirectories: true)
+        let kept = ownInbox.appendingPathComponent("Weekend.trice")
+        try FileManager.default.copyItem(at: package, to: kept)
+        #expect(!LibraryModel.isInInbox(kept))
         let third = LibraryModel(directory: root.appendingPathComponent("Third"))
         await third.load()
-        third.importTransfer(at: received, removingAfterwards: true)
+        third.openTransfer(kept)
         try await until("the items arrive") { third.videos.count == 2 && third.importTask == nil }
-        try await until("the inbox's copy goes") { !FileManager.default.fileExists(atPath: received.path) }
+        #expect(FileManager.default.fileExists(atPath: kept.appendingPathComponent("Contents.json").path),
+                "the person's own transfer stays")
+    }
+
+    /// iOS hands Trice a copy of a file opened in it from AirDrop or another app, in the app's own
+    /// inbox: that copy goes once it is imported. A Mac opens files where they are and keeps them all.
+    @Test func onlyIOSCopyInTheAppsOwnInboxGoesOnceImported() async throws {
+        let documents = try #require(FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first)
+        let inbox = documents.appendingPathComponent("Inbox", isDirectory: true)
+        let copy = inbox.appendingPathComponent("Clip \(UUID().uuidString).trice")
+        #if os(iOS)
+        let package = try await sentClip()
+        let madeInbox = !FileManager.default.fileExists(atPath: inbox.path)
+        try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: madeInbox ? inbox : copy) }
+        try FileManager.default.copyItem(at: package, to: copy)
+        #expect(LibraryModel.isInInbox(copy))
+        let model = LibraryModel(directory: root.appendingPathComponent("Receiver"))
+        await model.load()
+        model.openTransfer(copy)
+        try await until("the clip arrives") { model.videos.count == 1 && model.importTask == nil }
+        try await until("iOS's copy goes") { !FileManager.default.fileExists(atPath: copy.path) }
+        #expect(FileManager.default.fileExists(atPath: package.path), "the transfer it was copied from stays")
+        #else
+        #expect(!LibraryModel.isInInbox(copy), "the Mac gets no inbox copies")
+        #endif
+    }
+
+    /// A transfer of one generated clip, from a library of its own.
+    private func sentClip() async throws -> URL {
+        let sender = LibraryModel(directory: root.appendingPathComponent("Sender"))
+        await sender.load()
+        let clip = root.appendingPathComponent("Clip.mp4")
+        try await makeTestMovie(at: clip, seconds: 2)
+        await sender.importFiles([clip])
+        let video = try #require(sender.videos.first)
+        return try await sender.makeTransfer(of: [video.id], named: "Clip")
     }
 
     /// A transfer that can't be read says so in the banner below the list, and imports nothing.

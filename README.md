@@ -530,8 +530,9 @@ Items or a whole folder go to an iPhone, iPad or Mac with Trice as a **Trice tra
   and, for a video, where it was and whether it was watched. Items the library has already are
   asked about first, as for any import, so sending a folder again adds only what is new. Then the
   first item shows in its list; on the Mac the library window opens for it if it was closed. On
-  iPhone and iPad the copy iOS hands Trice is deleted once it is imported; a transfer opened from
-  Files or Finder stays where it is.
+  iPhone and iPad the copy iOS puts in Trice's own inbox, for a transfer opened from AirDrop or
+  another app, is deleted once it is imported; any other transfer, one opened from Files or Finder
+  too, stays where it is.
 - A transfer holds Trice's own copies: on the same disk each file is a clone, so making one takes no
   time and no space. It is packed in Trice's temporary folder, which the next launch empties.
   `Contents.json` inside lists the items; Trice reads only regular files inside the package.
