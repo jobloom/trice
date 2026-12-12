@@ -37,6 +37,29 @@ import Testing
         #expect(!Shortcuts.all.contains { $0.press == KeyPress(.upArrow) || $0.press == KeyPress(.downArrow) })
     }
 
+    /// ⌥⌘← and ⌥⌘→ skip as ← and → do, also while text is edited; on the video ↑ and ↓ turn the volume
+    /// up and down as ⌘↑ and ⌘↓ do, and elsewhere move through lists. A sheet keeps them all.
+    @Test func someKeysDoWhatAShortcutDoes() {
+        let back = KeyPress(.leftArrow, [.option, .command]), forward = KeyPress(.rightArrow, [.option, .command])
+        for editing in [false, true] {
+            #expect(KeyRouting.route(back, editingText: editing, inSheet: false) == .menus(as: Shortcuts.skipBack.press))
+            #expect(KeyRouting.route(forward, editingText: editing, inSheet: false, onPlayer: true)
+                    == .menus(as: Shortcuts.skipForward.press))
+            #expect(KeyRouting.route(back, editingText: editing, inSheet: true) == .usual)
+        }
+        #expect(KeyRouting.route(KeyPress(.upArrow), editingText: false, inSheet: false, onPlayer: true)
+                == .menus(as: Shortcuts.volumeUp.press))
+        #expect(KeyRouting.route(KeyPress(.downArrow), editingText: false, inSheet: false, onPlayer: true)
+                == .menus(as: Shortcuts.volumeDown.press))
+        #expect(KeyRouting.route(KeyPress(.upArrow), editingText: false, inSheet: false) == .usual, "a list's")
+        #expect(KeyRouting.route(KeyPress(.upArrow), editingText: true, inSheet: false, onPlayer: true) == .textField)
+        // None is a shortcut of its own, and each stands for one that is.
+        for (press, shortcut) in Shortcuts.aliases.merging(Shortcuts.playerAliases, uniquingKeysWith: { first, _ in first }) {
+            #expect(!Shortcuts.all.contains { $0.press == press }, "\(press.symbols)")
+            #expect(Shortcuts.all.contains(shortcut))
+        }
+    }
+
     @Test func whileTextIsEditedItsKeysStayWithTheField() {
         let typed: [KeyPress] = [
             KeyPress(.character(" ")), KeyPress(.character("m")), KeyPress(.character("F"), .shift),

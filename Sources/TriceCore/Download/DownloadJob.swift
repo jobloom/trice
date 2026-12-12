@@ -48,13 +48,15 @@ struct DownloadJob: Codable, Sendable, Equatable {
     /// The thumbnail to fetch into `thumbnail.jpg`, which becomes the item's artwork. Nil when
     /// YouTube's answer had none.
     var thumbnailURL: URL? = nil
+    /// The loudness YouTube states for the chosen sound, in LUFS, which the library keeps.
+    var loudness: Double? = nil
 
     var totalBytes: Int64 { streams.reduce(0) { $0 + $1.contentLength } }
 }
 
 extension DownloadJob {
     /// Reads version 1 records too, which have no kind, channel or thumbnail: they are video
-    /// downloads.
+    /// downloads. A record from before the loudness was kept has none.
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         version = try container.decode(Int.self, forKey: .version)
@@ -71,6 +73,7 @@ extension DownloadJob {
         kind = try container.decodeIfPresent(Kind.self, forKey: .kind) ?? .video
         channel = try container.decodeIfPresent(String.self, forKey: .channel)
         thumbnailURL = try container.decodeIfPresent(URL.self, forKey: .thumbnailURL)
+        loudness = try? container.decodeIfPresent(Double.self, forKey: .loudness)
     }
 }
 

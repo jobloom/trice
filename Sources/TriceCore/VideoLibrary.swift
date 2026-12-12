@@ -19,9 +19,60 @@ public struct Video: Codable, Identifiable, Equatable, Sendable {
     /// When the video was last played past 95% or marked as watched; nil while it is unwatched.
     /// Music is never watched.
     public var watchedAt: Date? = nil
+    /// How loud the item is, as integrated loudness in LUFS: as YouTube states it for a download,
+    /// or as Trice measured it. Nil until it is known. Even Loudness plays music by it.
+    public var loudness: Double? = nil
+    /// The subtitle shown while the video plays, one of `subtitles`; nil for none of them.
+    public var shownSubtitle: UUID? = nil
+    /// `subtitles` as the catalog stores them: only when there are any.
+    var addedSubtitles: [Subtitle]? = nil
+
+    /// The subtitle files added to the video, in the order they were added. They go with it when
+    /// it is removed, come back with Undo and stay when it is re-imported.
+    public var subtitles: [Subtitle] {
+        get { addedSubtitles ?? [] }
+        set { addedSubtitles = newValue.isEmpty ? nil : newValue }
+    }
 
     public var progress: Double { min(1, max(0, position / duration)) }
     public var isWatched: Bool { watchedAt != nil }
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, fileName, duration, byteCount, importedAt, position, lastPlayedAt, sourceURL, folderID, channel
+        case watchedAt, loudness, shownSubtitle
+        case addedSubtitles = "subtitles"
+    }
+}
+
+extension Video {
+    /// Reads an entry as the catalog has always stored it. What version 5 added, the loudness and
+    /// the subtitles, is read leniently: a value that can't be read is left out rather than losing
+    /// the item, and a subtitle that can't be read is dropped on its own.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        title = try container.decode(String.self, forKey: .title)
+        fileName = try container.decode(String.self, forKey: .fileName)
+        duration = try container.decode(Double.self, forKey: .duration)
+        byteCount = try container.decode(Int64.self, forKey: .byteCount)
+        importedAt = try container.decode(Date.self, forKey: .importedAt)
+        position = try container.decode(Double.self, forKey: .position)
+        lastPlayedAt = try container.decodeIfPresent(Date.self, forKey: .lastPlayedAt)
+        sourceURL = try container.decodeIfPresent(URL.self, forKey: .sourceURL)
+        folderID = try container.decodeIfPresent(UUID.self, forKey: .folderID)
+        channel = try container.decodeIfPresent(String.self, forKey: .channel)
+        watchedAt = try container.decodeIfPresent(Date.self, forKey: .watchedAt)
+        loudness = (try? container.decodeIfPresent(Double.self, forKey: .loudness)) ?? nil
+        shownSubtitle = (try? container.decodeIfPresent(UUID.self, forKey: .shownSubtitle)) ?? nil
+        let stored = (try? container.decodeIfPresent([ReadableSubtitle].self, forKey: .addedSubtitles)) ?? nil
+        addedSubtitles = stored?.compactMap(\.value)
+    }
+
+    /// One subtitle entry, or nil when it can't be read.
+    private struct ReadableSubtitle: Decodable {
+        let value: Subtitle?
+        init(from decoder: any Decoder) throws { value = try? Subtitle(from: decoder) }
+    }
 }
 
 /// Where an item is in its playback: its saved position and whether it was watched. Undo puts it
@@ -62,6 +113,7 @@ public enum LibraryError: LocalizedError, Equatable {
     case missingFolder, emptyFolderName, folderNameTooLong
     case duplicateFolderName(String)
     case reservedFolderName(String)
+    case unsupportedSubtitleType, invalidSubtitles, subtitlesNeedAPicture
 
     public var errorDescription: String? {
         switch self {
@@ -82,6 +134,9 @@ public enum LibraryError: LocalizedError, Equatable {
         case let .duplicateFolderName(name): "There's already a folder named “\(name)”. Choose another name."
         case let .reservedFolderName(name):
             "“\(name)” is already in the sidebar. Choose another name for this folder."
+        case .unsupportedSubtitleType: "Trice can add subtitles from SRT and WebVTT (.vtt) files."
+        case .invalidSubtitles: "These subtitles could not be read. The file may be damaged or not a subtitle file."
+        case .subtitlesNeedAPicture: "Subtitles can be added to videos, not to sound files."
         }
     }
 
@@ -142,6 +197,8 @@ public struct StagedImport: Sendable, Equatable {
     /// Artwork was staged with the copy, as `Artwork/.importing-<id>.jpg`. It becomes the item's
     /// artwork when the import is committed.
     public var hasArtwork = false
+    /// The loudness YouTube states for a download, in LUFS.
+    public var loudness: Double? = nil
 }
 
 /// Owns imported copies only. A failed catalog write leaves the previous library intact.
@@ -216,9 +273,10 @@ public actor VideoLibrary {
     }
 
     /// 1: the items. 2: folders, and the folder of each item. 3: sound files, and the channel of a
-    /// download. 4: the date each video was watched. An older Trice would drop what it doesn't know
-    /// if it rewrote the catalog, so it opens a newer one read-only.
-    static let catalogVersion = 4
+    /// download. 4: the date each video was watched. 5: each item's loudness, and a video's own
+    /// subtitles and the one shown. An older Trice would drop what it doesn't know if it rewrote the
+    /// catalog, so it opens a newer one read-only.
+    static let catalogVersion = 5
 
     /// Test seams. The defaults are what the app uses.
     struct Options: Sendable {
@@ -249,6 +307,9 @@ public actor VideoLibrary {
     private nonisolated var catalogURL: URL { directory.appendingPathComponent("library.json") }
     public nonisolated var mediaDirectory: URL { directory.appendingPathComponent("Media", isDirectory: true) }
     public nonisolated var artworkDirectory: URL { directory.appendingPathComponent("Artwork", isDirectory: true) }
+    /// Where each video's own subtitles are kept, `<subtitle id>.mov`: small, so they are backed up
+    /// with the catalog.
+    public nonisolated var subtitlesDirectory: URL { directory.appendingPathComponent("Subtitles", isDirectory: true) }
 
     public init(directory: URL) throws {
         try self.init(directory: directory, options: Options())
@@ -307,6 +368,7 @@ public actor VideoLibrary {
                 Self.sweep(media, listing: contents.videos)
                 Self.sweepArtwork(artwork, media: media, listing: contents.videos)
                 Self.sweepFrames(Self.framesDirectory(in: artwork), listing: contents.videos)
+                Self.sweepSubtitles(directory.appendingPathComponent("Subtitles", isDirectory: true), listing: contents.videos)
             }
         }
         // Checked at every launch: the flag can be lost when files are restored or moved.
@@ -352,8 +414,10 @@ public actor VideoLibrary {
     /// kept with it, and it goes into the folder `folderID` when it is committed. `artwork`, a JPEG
     /// such as a download's thumbnail, is copied next to the copy and becomes the item's artwork at
     /// the commit; anything that isn't a JPEG of up to 5 MB is left out, and never fails the import.
+    /// `loudness`, in LUFS, is what YouTube states for a download.
     public nonisolated func stageImport(from source: URL, title: String? = nil, sourceURL: URL? = nil,
                                         channel: String? = nil, artwork: URL? = nil, folderID: UUID? = nil,
+                                        loudness: Double? = nil,
                                         progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> StagedImport {
         guard !health.isReadOnly else { throw LibraryError.newerLibrary }
         let ext = source.pathExtension.lowercased()
@@ -376,6 +440,7 @@ public actor VideoLibrary {
                                       title: name.isEmpty ? "Untitled video" : String(name.prefix(200)), byteCount: bytes,
                                       sourceURL: sourceURL, folderID: folderID, channel: Self.cleanedChannel(channel))
             if let artwork { staged.hasArtwork = Self.stageArtwork(artwork, at: stagedArtworkFile(for: id)) }
+            staged.loudness = loudness.flatMap(Loudness.validated)
             return staged
         } catch {
             try? FileManager.default.removeItem(at: staging)
@@ -389,15 +454,16 @@ public actor VideoLibrary {
     /// item goes into the staged folder, or is Unfiled if that folder was deleted meanwhile.
     ///
     /// With `replacing`, the copy takes over that video's title, import date, saved position,
-    /// last-played date, folder and channel, and its artwork unless it brings its own: this is how
-    /// a video whose copy is missing is re-imported. The old entry, and its old copy if there is
-    /// one, go in the same commit.
+    /// last-played date, folder, channel and subtitles, and its artwork unless it brings its own:
+    /// this is how a video whose copy is missing is re-imported. The old entry, and its old copy if
+    /// there is one, go in the same commit.
     public func commitImport(_ staged: StagedImport, duration: Double, replacing replaced: UUID? = nil) throws -> Video {
         guard duration.isFinite, duration > 0, isOwnStaging(staged),
               FileManager.default.fileExists(atPath: staged.url.path) else { throw LibraryError.invalidVideo }
         var video = Video(id: staged.id, title: staged.title, fileName: staged.fileName, duration: duration,
                           byteCount: staged.byteCount, importedAt: Date(), position: 0, sourceURL: staged.sourceURL,
-                          folderID: existingFolder(staged.folderID), channel: Self.cleanedChannel(staged.channel))
+                          folderID: existingFolder(staged.folderID), channel: Self.cleanedChannel(staged.channel),
+                          loudness: staged.loudness)
         var oldCopy: (file: URL, staging: URL)?
         var oldArtwork: URL?
         if let replaced {
@@ -406,7 +472,8 @@ public actor VideoLibrary {
                           byteCount: staged.byteCount, importedAt: old.importedAt,
                           position: old.position < duration ? old.position : 0, lastPlayedAt: old.lastPlayedAt,
                           sourceURL: staged.sourceURL ?? old.sourceURL, folderID: old.folderID,
-                          channel: Self.cleanedChannel(staged.channel) ?? old.channel)
+                          channel: Self.cleanedChannel(staged.channel) ?? old.channel, loudness: staged.loudness,
+                          shownSubtitle: old.shownSubtitle, addedSubtitles: old.addedSubtitles)
             oldArtwork = artworkURL(for: old)
             let file = mediaURL(for: old)
             if FileManager.default.fileExists(atPath: file.path) {
@@ -586,15 +653,97 @@ public actor VideoLibrary {
         return returning
     }
 
-    /// Deletes the copies, artwork and frames `removeKeepingCopies(_:)` kept aside, once the items
-    /// can no longer be restored. An item that is back in the library keeps them.
+    /// Deletes the copies, artwork, frames and subtitles `removeKeepingCopies(_:)` kept aside, once
+    /// the items can no longer be restored. An item that is back in the library keeps them.
     public func discard(_ removed: RemovedItems) {
         let listed = Set(contents.videos.map(\.id))
         for video in removed.videos where !listed.contains(video.id) {
             try? FileManager.default.removeItem(at: mediaDirectory.appendingPathComponent(Self.removingPrefix + video.id.uuidString))
             try? FileManager.default.removeItem(at: artworkFile(for: video.id))
             try? FileManager.default.removeItem(at: frameFile(for: video.id))
+            for subtitle in video.subtitles { try? FileManager.default.removeItem(at: subtitleURL(for: subtitle)) }
         }
+    }
+
+    // MARK: Subtitles and loudness
+
+    /// The subtitle movie of `subtitle`, in `Subtitles/`.
+    public nonisolated func subtitleURL(for subtitle: Subtitle) -> URL {
+        subtitlesDirectory.appendingPathComponent(Self.subtitleFileName(subtitle.id))
+    }
+
+    static func subtitleFileName(_ id: UUID) -> String { id.uuidString.lowercased() + ".mov" }
+
+    /// Adds the subtitles of `source`, an SRT or WebVTT file, to the video `id`, and shows them from
+    /// now on. They are read in whatever encoding they are in, and kept as a subtitle movie in
+    /// `Subtitles/`, written under a staging name and given its final name only after the catalog
+    /// lists it. Returns the video as saved. A sound file takes no subtitles.
+    @discardableResult
+    public func addSubtitles(from source: URL, to id: UUID) async throws -> Video {
+        guard !health.isReadOnly else { throw LibraryError.newerLibrary }
+        guard let video = contents.videos.first(where: { $0.id == id }) else { throw LibraryError.missingVideo }
+        guard !video.isAudio else { throw LibraryError.subtitlesNeedAPicture }
+        let staged = try await stageSubtitles(from: source)
+        // Checked again: the library may have changed while the file was read.
+        guard let index = contents.videos.firstIndex(where: { $0.id == id }) else {
+            try? FileManager.default.removeItem(at: staged.url)
+            throw LibraryError.missingVideo
+        }
+        var next = contents
+        next.videos[index].subtitles.append(staged.subtitle)
+        next.videos[index].shownSubtitle = staged.subtitle.id
+        do { try commit(next) } catch {
+            try? FileManager.default.removeItem(at: staged.url)
+            throw error
+        }
+        try? FileManager.default.moveItem(at: staged.url, to: subtitleURL(for: staged.subtitle))
+        return next.videos[index]
+    }
+
+    /// Sets the video's subtitles to `subtitles`, the ones it has or had, with `shown` the one shown,
+    /// as Get Info's removals and Undo and Redo do. A subtitle taken off keeps its file until the
+    /// next launch, so Undo can bring it back. Returns the video as saved.
+    @discardableResult
+    public func setSubtitles(_ subtitles: [Subtitle], shown: UUID?, for id: UUID) throws -> Video {
+        guard !health.isReadOnly else { throw LibraryError.newerLibrary }
+        guard let index = contents.videos.firstIndex(where: { $0.id == id }) else { throw LibraryError.missingVideo }
+        var next = contents
+        next.videos[index].subtitles = subtitles
+        next.videos[index].shownSubtitle = subtitles.contains { $0.id == shown } ? shown : nil
+        try commit(next)
+        return next.videos[index]
+    }
+
+    /// Remembers the subtitle chosen in the player for the video `id`, or with nil that none is
+    /// shown, so the video shows it the next time too. Kept in memory with the playback progress
+    /// and written with it. Returns the video, or nil when nothing changed.
+    @discardableResult
+    public func showSubtitle(_ subtitle: UUID?, for id: UUID) throws -> Video? {
+        guard !health.isReadOnly else { return nil }
+        guard let index = contents.videos.firstIndex(where: { $0.id == id }) else { throw LibraryError.missingVideo }
+        let shown = contents.videos[index].subtitles.contains { $0.id == subtitle } ? subtitle : nil
+        guard contents.videos[index].shownSubtitle != shown else { return nil }
+        contents.videos[index].shownSubtitle = shown
+        hasUnsavedProgress = true
+        return contents.videos[index]
+    }
+
+    /// Saves the loudness measured for items, in LUFS, in one write. Items no longer in the library
+    /// are skipped. Returns the items as saved.
+    @discardableResult
+    public func setLoudness(_ values: [UUID: Double]) throws -> [Video] {
+        guard !health.isReadOnly else { return [] }
+        var next = contents
+        var changed: [Video] = []
+        for index in next.videos.indices {
+            guard let value = values[next.videos[index].id].flatMap(Loudness.validated),
+                  next.videos[index].loudness != value else { continue }
+            next.videos[index].loudness = value
+            changed.append(next.videos[index])
+        }
+        guard !changed.isEmpty else { return [] }
+        try commit(next)
+        return changed
     }
 
     // MARK: Folders
@@ -809,10 +958,10 @@ public actor VideoLibrary {
     }
 
     /// Keeps every usable entry. An item whose identity, file name, duration or size is wrong is
-    /// dropped (its copy stays in `Media/`); an empty title or an impossible position is reset, and
-    /// a channel is trimmed (an empty one dropped). A folder that can't be read is dropped, and a
-    /// name that is empty, too long or already taken is changed. An item whose folder isn't listed
-    /// becomes Unfiled.
+    /// dropped (its copy stays in `Media/`); an empty title, an impossible position or loudness, a
+    /// subtitle listed twice or a shown subtitle it doesn't have is reset, and a channel is trimmed
+    /// (an empty one dropped). A folder that can't be read is dropped, and a name that is empty, too
+    /// long or already taken is changed. An item whose folder isn't listed becomes Unfiled.
     private static func sanitize(_ storedFolders: [Lossy<Folder>],
                                  _ entries: [Lossy<Video>]) -> (contents: Contents, repairs: LibraryHealth) {
         var repairs = LibraryHealth()
@@ -851,6 +1000,20 @@ public actor VideoLibrary {
             }
             if let channel = video.channel, cleanedChannel(channel) != channel {
                 video.channel = cleanedChannel(channel)
+                fixed = true
+            }
+            if let loudness = video.loudness, Loudness.validated(loudness) == nil {
+                video.loudness = nil
+                fixed = true
+            }
+            var subtitleIDs = Set<UUID>()
+            let subtitles = video.subtitles.filter { subtitleIDs.insert($0.id).inserted }
+            if subtitles.count != video.subtitles.count {
+                video.subtitles = subtitles
+                fixed = true
+            }
+            if let shown = video.shownSubtitle, !subtitleIDs.contains(shown) {
+                video.shownSubtitle = nil
                 fixed = true
             }
             if fixed { repairs.repairedEntries += 1 }
@@ -1038,6 +1201,29 @@ public actor VideoLibrary {
                 continue
             }
             let url = artwork.appendingPathComponent(name)
+            guard leftover, (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else { continue }
+            try? fileManager.removeItem(at: url)
+        }
+    }
+
+    /// Deletes the subtitle movies nothing lists at launch, those of items removed and of subtitles
+    /// taken off, and staged ones an interruption left. Only names this library writes are
+    /// considered, directly inside `Subtitles/`.
+    static func sweepSubtitles(_ subtitles: URL, listing videos: [Video]) {
+        let fileManager = FileManager.default
+        let listed = Set(videos.flatMap(\.subtitles).map(\.id))
+        guard let names = try? fileManager.contentsOfDirectory(atPath: subtitles.path) else { return }
+        for name in names {
+            let leftover: Bool
+            if name.hasPrefix(importingPrefix) {
+                leftover = name.hasSuffix(".mov") || name.hasSuffix(".vtt")
+            } else if name.hasSuffix(".mov"), let id = UUID(uuidString: String(name.dropLast(4))),
+                      subtitleFileName(id) == name {
+                leftover = !listed.contains(id)
+            } else {
+                continue
+            }
+            let url = subtitles.appendingPathComponent(name)
             guard leftover, (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else { continue }
             try? fileManager.removeItem(at: url)
         }

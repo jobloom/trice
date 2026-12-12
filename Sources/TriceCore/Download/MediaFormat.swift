@@ -40,6 +40,9 @@ public struct MediaFormat: Sendable, Hashable {
     public let isHDR: Bool
     public let audioTrack: AudioTrack?
     let url: URL
+    /// How many decibels the sound is above YouTube's reference loudness, as YouTube states it
+    /// (`loudnessDb`); Even Loudness turns it down by that much.
+    public var loudnessDb: Double? = nil
 
     /// The shorter side, which is what YouTube's quality labels count: a vertical 1080×1920 video is 1080p.
     public var resolution: Int? {

@@ -343,7 +343,8 @@ extension PlayerAnswer {
             fps: fps.flatMap { $0 > 1 ? $0 : nil },
             bitrate: entry["averageBitrate"]?.int ?? entry["bitrate"]?.int,
             contentLength: entry["contentLength"]?.int64.flatMap { $0 > 0 ? $0 : nil },
-            duration: duration, isHDR: kind != .audio && isHDR, audioTrack: kind == .video ? nil : track, url: url))
+            duration: duration, isHDR: kind != .audio && isHDR, audioTrack: kind == .video ? nil : track, url: url,
+            loudnessDb: kind == .video ? nil : entry["loudnessDb"]?.double.flatMap { $0.isFinite ? $0 : nil }))
     }
 
     /// Upscaled copies ("super resolution"), which YouTube marks with `sr=1` in the address's `xtags`.
