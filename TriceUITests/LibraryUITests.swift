@@ -102,6 +102,42 @@ final class LibraryUITests: XCTestCase {
         XCTAssertTrue(clip.waitForExistence(timeout: 10), "and its item is Unfiled")
     }
 
+    /// A removal shows a banner with Undo, which brings the item back; a swipe from the leading
+    /// edge marks a video as watched. A generated clip stands in for the Files picker (debug builds
+    /// only).
+    func testRemoveIsUndoneFromTheBannerAndASwipeMarksWatched() {
+        let app = XCUIApplication()
+        if UIDevice.current.userInterfaceIdiom == .pad { XCUIDevice.shared.orientation = .landscapeLeft }
+        app.launchEnvironment["TRICE_UI_TEST_LIBRARY"] = "1"
+        app.launchEnvironment["TRICE_UI_TEST_IMPORTS"] = "1"
+        app.launch()
+
+        let add = app.buttons.matching(identifier: "import-video").firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 20))
+        add.tap()
+        let clip = row("Test clip", in: app)
+        XCTAssertTrue(clip.waitForExistence(timeout: 60))
+
+        clip.swipeLeft()
+        app.buttons["Remove"].firstMatch.tap()
+        let confirm = app.buttons["Remove from library"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10), "Remove asks first")
+        confirm.tap()
+        XCTAssertTrue(clip.waitForNonExistence(timeout: 10), "removed")
+        let undo = app.buttons["undo-change"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 5), "the banner offers Undo")
+        undo.tap()
+        XCTAssertTrue(clip.waitForExistence(timeout: 10), "Undo brings it back")
+
+        clip.swipeRight()
+        let watched = app.buttons["Watched"].firstMatch
+        XCTAssertTrue(watched.waitForExistence(timeout: 10))
+        watched.tap()
+        let found = NSPredicate(format: "label CONTAINS %@", "watched")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: found, object: clip)], timeout: 10),
+                       .completed, "the row says it is watched")
+    }
+
     /// The folders: one step back on iPhone, beside the list on iPad.
     private func showFolders(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         let newFolder = app.buttons["new-folder"]
