@@ -67,8 +67,12 @@ struct MacLibraryView: View {
                 splitView
             }
         }
-        // The window's undo manager is Edit > Undo's: the library's changes go there.
-        .background(LibraryWindowMarker { window in model.undoManager = window?.undoManager })
+        // The window's undo manager is Edit > Undo's: the library's changes go there. Edit > Select All
+        // reaches the grid through the window.
+        .background(LibraryWindowMarker { window in
+            model.undoManager = window?.undoManager
+            if let window { GridSelectAll.install(in: window, state: state) }
+        })
         .toolbar(state.isFullScreen && model.nowPlaying != nil ? .hidden : .automatic, for: .windowToolbar)
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willEnterFullScreenNotification)) { note in
             guard (note.object as? NSWindow)?.identifier == LibraryWindowState.windowIdentifier else { return }
@@ -311,11 +315,7 @@ struct MacLibraryView: View {
                                download: model.downloads == nil ? nil : { openDownload() })
                     .frame(maxHeight: .infinity)
             } else if model.layout(for: currentScope) == .grid {
-                ItemGrid(items: items, selection: $state.selection, thumbnails: model.thumbnails, missing: model.missing,
-                         nowPlaying: model.nowPlaying, isWatched: model.showsWatched, folderName: folderName(of:),
-                         play: play, reveal: $state.reveal, menu: { ids in itemMenu(ids) },
-                         dragged: { id in ItemDrag.url(for: dragged(id, among: items)) },
-                         delete: { deleteSelected() }, focusChanged: { state.isGridFocused = $0 })
+                itemGrid(items)
             } else {
                 ScrollViewReader { proxy in
                     List(selection: $state.selection) {
@@ -372,6 +372,18 @@ struct MacLibraryView: View {
                 if currentScope.isSortable { SortMenu(model: model, scope: currentScope) }
             }
         }
+    }
+
+    /// The list on screen as a grid of large pictures.
+    private func itemGrid(_ items: [Video]) -> some View {
+        ItemGrid(items: items, selection: $state.selection, thumbnails: model.thumbnails, missing: model.missing,
+                 nowPlaying: model.nowPlaying, isWatched: { (video: Video) -> Bool in model.showsWatched(video) },
+                 folderName: { (video: Video) -> String? in folderName(of: video) },
+                 play: { (ids: Set<UUID>) in play(ids) }, reveal: $state.reveal,
+                 menu: { (ids: Set<UUID>) in itemMenu(ids) },
+                 dragged: { (id: UUID) -> URL in ItemDrag.url(for: dragged(id, among: items)) },
+                 delete: { deleteSelected() }, focusChanged: { (focused: Bool) in state.isGridFocused = focused },
+                 selectAllRequests: state.selectAllRequests)
     }
 
     /// The folder of each item, in the lists that show several folders.
@@ -501,11 +513,10 @@ struct MacLibraryView: View {
             ContentUnavailableView {
                 Label("\(state.selection.count) items selected", systemImage: "square.stack.3d.up")
             } description: {
-                Text("Drag them onto a folder or a playlist in the sidebar, or move, add or remove them all at once.")
+                Text("Drag them onto a folder or a playlist in the sidebar, or move or remove them all at once.")
             } actions: {
                 if canChange {
                     Menu("Move to") { moveItems(state.selection) }.fixedSize()
-                    Menu("Add to Playlist") { addToPlaylistItems(selectedVideos.map(\.id)) }.fixedSize()
                     Button("Remove from Library…", role: .destructive) { state.removing = ItemSet(state.selection) }
                 }
             }
@@ -819,9 +830,48 @@ final class LibraryWindowState {
     var showDownload = false
     /// The grid has the keyboard's focus, so the arrows move its selection (TextEditingKeys).
     var isGridFocused = false
+    /// Edit > Select All's requests to the grid with the focus (`GridSelectAll`).
+    var selectAllRequests = 0
     var isDropTargeted = false
     /// The sidebar row a drag is over.
     var dropTarget: LibraryScope?
+}
+
+/// Edit > Select All (⌘A) for the grid. A list, a table or a text field takes Select All itself;
+/// the grid is SwiftUI's own view, which doesn't, so the action goes on up to the window and then
+/// to this, which the library window puts right after itself in its chain of responders. It acts,
+/// and its menu item is enabled, only while the grid has the focus.
+@MainActor
+final class GridSelectAll: NSResponder, NSMenuItemValidation {
+    private let state: LibraryWindowState
+
+    private init(state: LibraryWindowState) {
+        self.state = state
+        super.init()
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    /// Puts one after `window`, unless it has one. The window keeps it: a responder doesn't keep the
+    /// one after it.
+    static func install(in window: NSWindow, state: LibraryWindowState) {
+        guard !(window.nextResponder is GridSelectAll) else { return }
+        let responder = GridSelectAll(state: state)
+        responder.nextResponder = window.nextResponder
+        window.nextResponder = responder
+        objc_setAssociatedObject(window, &keptKey, responder, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+
+    private nonisolated(unsafe) static var keptKey: UInt8 = 0
+
+    @objc override func selectAll(_ sender: Any?) {
+        guard state.isGridFocused else { return }
+        state.selectAllRequests += 1
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        menuItem.action != #selector(selectAll(_:)) || state.isGridFocused
+    }
 }
 
 /// The URLs of a drop, collected from the item providers' callbacks.

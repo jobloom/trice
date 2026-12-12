@@ -413,6 +413,113 @@ final class MacLibraryUITests: XCTestCase {
         app.typeKey(.escape, modifierFlags: [])
     }
 
+    /// The grid (#9, P2-11): View > as Grid (⌘2) shows the list as large pictures, where a click
+    /// selects, ⌘A selects every item, ← moves the selection, Return and a double-click play, and an
+    /// item's menu has Play Next and Add to Queue; ⌘1 brings the rows back. A generated clip stands in
+    /// for the Open panel (debug builds only).
+    func testTheGridSelectsWithClicksAndKeysAndPlays() {
+        let app = XCUIApplication()
+        app.launchEnvironment["TRICE_UI_TEST_LIBRARY"] = "1"
+        app.launchEnvironment["TRICE_UI_TEST_IMPORTS"] = "1"
+        app.launchArguments += ["-ApplePersistenceIgnoreState", "YES"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Make room for your favorites"].waitForExistence(timeout: 20))
+        app.typeKey("o", modifierFlags: .command)
+        let first = row("Test clip", in: app)
+        XCTAssertTrue(first.waitForExistence(timeout: 60))
+        app.typeKey("o", modifierFlags: .command)
+        let second = row("Test clip 2", in: app)
+        XCTAssertTrue(second.waitForExistence(timeout: 60))
+
+        app.typeKey("2", modifierFlags: .command)
+        XCTAssertTrue(element("item-grid", in: app).waitForExistence(timeout: 10), "⌘2 shows the grid")
+        XCTAssertTrue(first.waitForExistence(timeout: 10) && second.exists, "with a cell for each item")
+
+        // All lists the newest first: Test clip 2, then Test clip.
+        first.click()
+        XCTAssertTrue(app.buttons["play-selected"].waitForExistence(timeout: 10), "a click only selects")
+        app.typeKey("a", modifierFlags: .command)
+        XCTAssertTrue(app.staticTexts["2 items selected"].waitForExistence(timeout: 5), "⌘A selects every item")
+        first.click()
+        XCTAssertTrue(app.buttons["play-selected"].waitForExistence(timeout: 5))
+        app.typeKey(.leftArrow, modifierFlags: [])
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(waitForLabel(second, "now playing"), "← selected the item before, and Return plays it")
+        app.typeKey(" ", modifierFlags: [])
+
+        first.doubleClick()
+        XCTAssertTrue(waitForLabel(first, "now playing"), "a double-click plays")
+        app.typeKey(" ", modifierFlags: [])
+        second.rightClick()
+        let addToQueue = app.menuItems.matching(NSPredicate(format: "title == %@", "Add to Queue"))
+            .allElementsBoundByIndex.first { $0.isHittable }
+        XCTAssertNotNil(addToQueue, "the item's menu has Add to Queue")
+        XCTAssertTrue(app.menuItems.matching(NSPredicate(format: "title == %@", "Play Next"))
+            .allElementsBoundByIndex.contains { $0.isHittable }, "and Play Next")
+        addToQueue?.click()
+        app.typeKey("u", modifierFlags: [.command, .option])
+        XCTAssertTrue(element("queue-Test clip 2", in: app).waitForExistence(timeout: 10), "⌥⌘U shows it in Playing Next")
+        app.typeKey(.escape, modifierFlags: [])
+
+        app.typeKey("1", modifierFlags: .command)
+        XCTAssertTrue(element("item-list", in: app).waitForExistence(timeout: 10), "⌘1 brings the rows back")
+    }
+
+    /// Playlists (#9, P2-1): ⌘N makes one, Item > Add to Playlist puts items from All in it, ⌫ takes
+    /// one out of it and ⌘Z puts it back; while it plays, Play Next in another list's item menu puts an
+    /// item in Playing Next (⌥⌘U). A generated clip stands in for the Open panel (debug builds only).
+    func testPlaylistsAndPlayNext() {
+        let app = XCUIApplication()
+        app.launchEnvironment["TRICE_UI_TEST_LIBRARY"] = "1"
+        app.launchEnvironment["TRICE_UI_TEST_IMPORTS"] = "1"
+        app.launchArguments += ["-ApplePersistenceIgnoreState", "YES"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Make room for your favorites"].waitForExistence(timeout: 20))
+        for title in ["Test clip", "Test clip 2", "Test clip 3"] {
+            app.typeKey("o", modifierFlags: .command)
+            XCTAssertTrue(row(title, in: app).waitForExistence(timeout: 60), title)
+        }
+
+        app.typeKey("n", modifierFlags: .command)
+        let name = app.textFields["playlist-name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5), "⌘N opens New Playlist")
+        name.typeText("Road trip")
+        app.buttons["save-playlist"].click()
+        let playlist = element("playlist-Road trip", in: app)
+        XCTAssertTrue(playlist.waitForExistence(timeout: 5), "the playlist is in the sidebar")
+        XCTAssertTrue(app.staticTexts["“Road trip” is empty"].waitForExistence(timeout: 5), "and open, empty")
+
+        element("all", in: app).click()
+        row("Test clip", in: app).click()
+        XCUIElement.perform(withKeyModifiers: .command) { row("Test clip 3", in: app).click() }
+        app.menuBars.menuBarItems["Item"].click()
+        app.menuBars.menuItems["Add to Playlist"].click()
+        app.menuBars.menuItems["Road trip"].click()
+        playlist.click()
+        XCTAssertTrue(row("Test clip 3", in: app).waitForExistence(timeout: 10), "Item ▸ Add to Playlist")
+        XCTAssertTrue(row("Test clip", in: app).exists)
+        XCTAssertFalse(row("Test clip 2", in: app).exists, "only the items chosen")
+
+        row("Test clip", in: app).click()
+        app.typeKey(.delete, modifierFlags: [])
+        XCTAssertTrue(row("Test clip", in: app).waitForNonExistence(timeout: 10), "⌫ takes it out of the playlist")
+        app.typeKey("z", modifierFlags: .command)
+        XCTAssertTrue(row("Test clip", in: app).waitForExistence(timeout: 10), "⌘Z puts it back")
+
+        row("Test clip 3", in: app).doubleClick()
+        XCTAssertTrue(app.buttons["next-item"].waitForExistence(timeout: 30), "it plays")
+        app.typeKey(" ", modifierFlags: [])
+        element("all", in: app).click()
+        row("Test clip 2", in: app).rightClick()
+        let playNext = app.menuItems.matching(NSPredicate(format: "title == %@", "Play Next"))
+            .allElementsBoundByIndex.first { $0.isHittable }
+        XCTAssertNotNil(playNext, "the item's menu has Play Next")
+        playNext?.click()
+        app.typeKey("u", modifierFlags: [.command, .option])
+        XCTAssertTrue(element("queue-Test clip 2", in: app).waitForExistence(timeout: 10), "Playing Next lists it")
+        app.typeKey(.escape, modifierFlags: [])
+    }
+
     /// Waits until `element`'s label or value contains `text`.
     private func waitForValueOrLabel(_ element: XCUIElement, _ text: String, timeout: TimeInterval = 10) -> Bool {
         waitUntil(timeout: timeout) { element.label.contains(text) || (element.value as? String)?.contains(text) == true }

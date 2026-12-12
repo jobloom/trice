@@ -357,14 +357,7 @@ struct LibraryView: View {
                                download: model.downloads == nil ? nil : { openDownload() })
                     .frame(maxHeight: .infinity)
             } else if model.layout(for: currentScope) == .grid {
-                ItemGrid(items: items, selection: $selection, thumbnails: model.thumbnails, missing: model.missing,
-                         nowPlaying: model.nowPlaying, isWatched: model.showsWatched, folderName: folderName(of:),
-                         play: play, reveal: .constant(nil), menu: { ids in itemMenu(ids) }, isSelecting: editMode.isEditing)
-                    .safeAreaInset(edge: .bottom, spacing: 0) {
-                        ListStatus(summary: model.summary(of: currentScope), removeWatched: nil)
-                            .padding(.horizontal).padding(.vertical, 6)
-                            .background(.bar)
-                    }
+                itemGrid(items)
             } else {
                 List(selection: $selection) {
                     Section {
@@ -560,6 +553,20 @@ struct LibraryView: View {
                        systemImage: "trash", role: .destructive) { removing = ItemSet(ids) }
             }
         }
+    }
+
+    /// The list on screen as a grid of large pictures, with its status line below.
+    private func itemGrid(_ items: [Video]) -> some View {
+        ItemGrid(items: items, selection: $selection, thumbnails: model.thumbnails, missing: model.missing,
+                 nowPlaying: model.nowPlaying, isWatched: { (video: Video) -> Bool in model.showsWatched(video) },
+                 folderName: { (video: Video) -> String? in folderName(of: video) },
+                 play: { (ids: Set<UUID>) in play(ids) }, reveal: .constant(nil),
+                 menu: { (ids: Set<UUID>) in itemMenu(ids) }, isSelecting: editMode.isEditing)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                ListStatus(summary: model.summary(of: currentScope), removeWatched: nil)
+                    .padding(.horizontal).padding(.vertical, 6)
+                    .background(.bar)
+            }
     }
 
     /// The folder of each item, in the lists that show several folders.

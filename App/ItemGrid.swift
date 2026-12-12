@@ -74,6 +74,8 @@ struct ItemGrid<Menu: View>: View {
     var delete: (() -> Void)?
     /// Told whether the grid has the keyboard's focus, which then gets the arrows.
     var focusChanged: (Bool) -> Void = { _ in }
+    /// Goes up each time Edit > Select All (⌘A) asks the grid with the focus to select every item.
+    var selectAllRequests = 0
     #else
     /// Select is on: a tap picks the item instead of playing it.
     var isSelecting = false
@@ -127,7 +129,7 @@ struct ItemGrid<Menu: View>: View {
         .onDisappear { focusChanged(false) }
         .onMoveCommand { direction in move(direction) }
         .onDeleteCommand { delete?() }
-        .onCommand(#selector(NSResponder.selectAll(_:))) {
+        .onChange(of: selectAllRequests) { _, _ in
             gridSelection.selectAll(items.map(\.id))
             selection = gridSelection.selected
         }
@@ -182,7 +184,7 @@ struct ItemGrid<Menu: View>: View {
     /// A click selects, ⌘-click adds or takes away, ⇧-click selects from the last item clicked, as
     /// in the lists; the grid takes the keyboard's focus for the arrows, Return and ⌫.
     private func click(_ id: UUID) {
-        let flags = NSEvent.modifierFlags
+        let flags = Self.modifiers
         gridSelection.adopt(selection)
         gridSelection.click(id, toggling: flags.contains(.command), extending: flags.contains(.shift), in: items.map(\.id))
         selection = gridSelection.selected
@@ -199,8 +201,15 @@ struct ItemGrid<Menu: View>: View {
         @unknown default: return
         }
         gridSelection.adopt(selection)
-        gridSelection.move(way, columns: columns, extending: NSEvent.modifierFlags.contains(.shift), in: items.map(\.id))
+        gridSelection.move(way, columns: columns, extending: Self.modifiers.contains(.shift), in: items.map(\.id))
         selection = gridSelection.selected
+    }
+
+    /// The keys held with the click or the arrow being handled: those held now, and those its event
+    /// carries, as a key the app routes to the grid does.
+    private static var modifiers: NSEvent.ModifierFlags {
+        let event = NSApp.currentEvent.flatMap { [.leftMouseDown, .leftMouseUp, .keyDown].contains($0.type) ? $0 : nil }
+        return NSEvent.modifierFlags.union(event?.modifierFlags ?? []).intersection(.deviceIndependentFlagsMask)
     }
     #else
     /// A tap plays, as a row's does; with Select on it picks the item or lets it go.

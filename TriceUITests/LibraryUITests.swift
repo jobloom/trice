@@ -168,6 +168,51 @@ final class LibraryUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["English"].waitForExistence(timeout: 10), "Info lists them by their language")
     }
 
+    /// Playlists and the grid (#9, P2-1 and P2-11): Add to Playlist… in an item's menu makes a new
+    /// playlist with it, which the sidebar lists and which holds the item; the toolbar's grid button
+    /// shows the list as large pictures, where a tap plays. A generated clip stands in for the Files
+    /// picker (debug builds only).
+    func testPlaylistsAndTheGrid() {
+        let app = XCUIApplication()
+        if UIDevice.current.userInterfaceIdiom == .pad { XCUIDevice.shared.orientation = .landscapeLeft }
+        app.launchEnvironment["TRICE_UI_TEST_LIBRARY"] = "1"
+        app.launchEnvironment["TRICE_UI_TEST_IMPORTS"] = "1"
+        app.launch()
+
+        let add = app.buttons.matching(identifier: "import-video").firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 20))
+        add.tap()
+        let clip = row("Test clip", in: app)
+        XCTAssertTrue(clip.waitForExistence(timeout: 60))
+
+        clip.press(forDuration: 1.2)
+        let addToPlaylist = app.buttons["Add to Playlist…"].firstMatch
+        XCTAssertTrue(addToPlaylist.waitForExistence(timeout: 10), "the item's menu offers Add to Playlist…")
+        addToPlaylist.tap()
+        let newPlaylist = app.buttons["add-to-new-playlist"]
+        XCTAssertTrue(newPlaylist.waitForExistence(timeout: 10))
+        newPlaylist.tap()
+        let name = app.textFields["playlist-name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 10), "New Playlist… asks for a name")
+        name.tap()
+        name.typeText("Road trip")
+        app.buttons["save-playlist"].tap()
+
+        showFolders(app)
+        let playlist = element("playlist-Road trip", in: app)
+        XCTAssertTrue(playlist.waitForExistence(timeout: 10), "the playlist is in the sidebar")
+        playlist.tap()
+        XCTAssertTrue(clip.waitForExistence(timeout: 10), "and holds the item")
+
+        let toggle = app.buttons.matching(identifier: "layout-toggle").firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10))
+        toggle.tap()
+        XCTAssertTrue(element("item-grid", in: app).waitForExistence(timeout: 10), "the grid shows the list as pictures")
+        XCTAssertTrue(clip.waitForExistence(timeout: 10))
+        clip.tap()
+        XCTAssertTrue(app.buttons["next-item"].waitForExistence(timeout: 30), "a tap plays")
+    }
+
     /// The folders: one step back on iPhone, beside the list on iPad.
     private func showFolders(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         let newFolder = app.buttons["new-folder"]
