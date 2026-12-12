@@ -7,9 +7,13 @@ struct LibraryActions {
     var importFiles: (() -> Void)?
     var downloadFromYouTube: (() -> Void)?
     var newFolder: (() -> Void)?
+    var newPlaylist: (() -> Void)?
     var find: (() -> Void)?
     /// Plays the first selected item.
     var playSelected: (() -> Void)?
+    /// Play Next and Add to Queue for the selected items; nil while no queue takes them.
+    var playNextSelected: (() -> Void)?
+    var addSelectedToQueue: (() -> Void)?
     /// Get Info on the selected item.
     var infoSelected: (() -> Void)?
     var renameSelected: (() -> Void)?
@@ -26,11 +30,22 @@ struct LibraryActions {
     /// Moves the selected items into a folder, or with nil to Unfiled.
     var moveSelected: ((UUID?) -> Void)?
     var moveSelectedToNewFolder: (() -> Void)?
+    /// Adds the selected items to a playlist, or to a new one.
+    var addSelectedToPlaylist: ((UUID) -> Void)?
+    var addSelectedToNewPlaylist: (() -> Void)?
+    /// Takes the selected items out of the playlist on screen: ⌘⌫ there, in place of removing them
+    /// from the library, as in Music.
+    var removeSelectedFromPlaylist: (() -> Void)?
+    /// The selected items, in the list's order, for Add to Playlist.
+    var selectionItems: [UUID] = []
+    var playlists: [Playlist] = []
     /// The folder every selected item is in, `.some(nil)` for Unfiled, or nil when they differ.
     var selectionFolder: UUID?? = nil
     var folders: [Folder] = []
-    /// The order of the list on screen.
+    /// The order of the list on screen; nil for a playlist, which keeps its own.
     var order: Binding<ItemOrder>?
+    /// The list on screen as rows or as a grid.
+    var layout: Binding<ListLayout>?
 }
 
 private struct LibraryActionsKey: FocusedValueKey {
@@ -56,10 +71,10 @@ extension Shortcut {
     }
 }
 
-/// The menu bar next to the standard App, Edit, View, Window and Help menus: File has New Folder,
-/// Import… and Download from YouTube…, Edit has Undo and Redo (the library's changes are in them)
-/// and Find…, View has Sort By, an Item menu acts on the selected items and a Controls menu, like
-/// Music's, on the one that is playing; Window has Trice
+/// The menu bar next to the standard App, Edit, View, Window and Help menus: File has New Playlist,
+/// New Folder, Import… and Download from YouTube…, Edit has Undo and Redo (the library's changes are
+/// in them) and Find…, View has as List, as Grid, Sort By and Show Playing Next, an Item menu acts on
+/// the selected items and a Controls menu, like Music's, on the one that is playing; Window has Trice
 /// (⌘0), which brings the library window back, and Mini Player (⇧⌘M), which opens or closes the
 /// mini player. Every shortcut is in `Shortcuts`; `TextEditingKeys`
 /// keeps those that are also text-editing keys with a text field that is being edited, and gives the
@@ -73,6 +88,7 @@ struct LibraryCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
+            item(Shortcuts.newPlaylist, actions?.newPlaylist)
             item(Shortcuts.newFolder, actions?.newFolder)
             Divider()
             item(Shortcuts.importFiles, actions?.importFiles)
@@ -83,13 +99,24 @@ struct LibraryCommands: Commands {
         }
         SidebarCommands()
         CommandGroup(after: .sidebar) {
+            layoutItem(.list, Shortcuts.asList)
+            layoutItem(.grid, Shortcuts.asGrid)
+            Divider()
             Menu("Sort By") {
                 SortChoices(order: actions?.order ?? .constant(.newestFirst), showsHeadings: false)
             }
             .disabled(actions?.order == nil)
+            Divider()
+            Button(model.showsQueue ? "Hide Playing Next" : Shortcuts.playingNext.title) { model.showsQueue.toggle() }
+                .keyboardShortcut(Shortcuts.playingNext.keyboardShortcut)
+                .disabled(model.nowPlaying == nil)
         }
         CommandMenu("Item") {
             item(Shortcuts.play, actions?.playSelected)
+            Button("Play Next") { actions?.playNextSelected?() }
+                .disabled(actions?.playNextSelected == nil)
+            Button("Add to Queue") { actions?.addSelectedToQueue?() }
+                .disabled(actions?.addSelectedToQueue == nil)
             Divider()
             item(Shortcuts.info, actions?.infoSelected)
             item(Shortcuts.rename, actions?.renameSelected)
@@ -102,13 +129,27 @@ struct LibraryCommands: Commands {
                               move: { actions?.moveSelected?($0) }, newFolder: { actions?.moveSelectedToNewFolder?() })
             }
             .disabled(actions?.moveSelected == nil)
+            Menu("Add to Playlist") {
+                AddToPlaylistMenuItems(playlists: actions?.playlists ?? [], items: actions?.selectionItems ?? [],
+                                       add: { actions?.addSelectedToPlaylist?($0) },
+                                       newPlaylist: { actions?.addSelectedToNewPlaylist?() })
+            }
+            .disabled(actions?.addSelectedToPlaylist == nil)
             Divider()
             Button("Mark as Watched") { actions?.markSelectedWatched?() }
                 .disabled(actions?.markSelectedWatched == nil)
             Button("Mark as Unwatched") { actions?.markSelectedUnwatched?() }
                 .disabled(actions?.markSelectedUnwatched == nil)
             Divider()
-            item(Shortcuts.remove, actions?.removeSelected)
+            if let removeFromPlaylist = actions?.removeSelectedFromPlaylist {
+                // In a playlist ⌘⌫ takes items out of it, as Delete does in Music; Undo puts them back.
+                Button("Remove from Playlist", action: removeFromPlaylist)
+                    .keyboardShortcut(Shortcuts.remove.keyboardShortcut)
+                Button("Remove from Library…") { actions?.removeSelected?() }
+                    .disabled(actions?.removeSelected == nil)
+            } else {
+                item(Shortcuts.remove, actions?.removeSelected)
+            }
             Button("Remove Watched Videos…") { actions?.removeWatched?() }
                 .disabled(actions?.removeWatched == nil)
         }
@@ -134,6 +175,14 @@ struct LibraryCommands: Commands {
         Button(shortcut.title) { action?() }
             .keyboardShortcut(shortcut.keyboardShortcut)
             .disabled(action == nil)
+    }
+
+    /// View > as List or as Grid, checked while the list on screen shows so.
+    private func layoutItem(_ layout: ListLayout, _ shortcut: Shortcut) -> some View {
+        Toggle(shortcut.title, isOn: Binding(get: { actions?.layout?.wrappedValue == layout },
+                                             set: { if $0 { actions?.layout?.wrappedValue = layout } }))
+            .keyboardShortcut(shortcut.keyboardShortcut)
+            .disabled(actions?.layout == nil)
     }
 
     /// Shows the item playing in its list, and selects it.

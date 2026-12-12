@@ -72,15 +72,30 @@ final class LibraryModel: ObservableObject {
     @Published var videos: [Video] = []
     /// The folders, by name.
     @Published private(set) var folders: [Folder] = []
+    /// The playlists, by name.
+    @Published private(set) var playlists: [Playlist] = []
+    /// The pictures of the rows and the grid's cells: artwork or a frame, read at the size shown and
+    /// kept in memory (#9, P1-4). Nil until the library is open.
+    private(set) var thumbnails: ThumbnailCache?
     /// Videos whose copy is not on this device, for example after restoring a backup.
     @Published private(set) var missing: Set<UUID> = []
     /// The app's one player.
     let playback = Playback()
     /// The item in the player, playing or paused. Choosing items in a list only selects them; an
     /// item comes here when it is played, and stays while the lists are browsed.
-    @Published private(set) var nowPlaying: UUID?
-    /// What plays after it: the list playback started in, fixed as it was then.
-    @Published private(set) var queue: PlaybackQueue?
+    @Published private(set) var nowPlaying: UUID? {
+        didSet { if nowPlaying != oldValue { scheduleQueueWrite() } }
+    }
+    /// What plays after it: the list playback started in, fixed as it was then, with the items Play
+    /// Next and Add to Queue put before the list goes on. Kept between launches (`queue.json`).
+    @Published private(set) var queue: PlaybackQueue? {
+        didSet { if queue != oldValue { scheduleQueueWrite() } }
+    }
+    /// Playing Next, the queue's popover on the Mac and sheet on iPhone and iPad, is open.
+    @Published var showsQueue = false
+    /// The player was opened at launch, paused, with the queue the last run left: an iPhone stays on
+    /// the lists for it, with the mini player.
+    @Published private(set) var queueRestoredAtLaunch = false
     /// Repeat, shuffle and "Play next automatically" of the queue's list.
     @Published private(set) var playbackSettings = PlaybackSettings()
     /// A finished video's next item: counting down, or waiting to be played.
@@ -89,7 +104,9 @@ final class LibraryModel: ObservableObject {
     @Published private(set) var reachedEnd = false
     /// Music set aside while a video plays, or a video while music plays: Resume Music or Resume
     /// Video plays it on where it stopped.
-    @Published private(set) var setAside: SetAsidePlayback?
+    @Published private(set) var setAside: SetAsidePlayback? {
+        didSet { if setAside != oldValue { scheduleQueueWrite() } }
+    }
     /// The sleep timer, while it is set.
     @Published private(set) var sleepTimer: SleepTimer?
     /// Even Loudness: songs and videos play at about one loudness, YouTube's: loud ones are turned
@@ -159,6 +176,10 @@ final class LibraryModel: ObservableObject {
     var importQueue: [ImportRequest] = []
     /// The newest position save. Each save waits for the one before it.
     private var lastSave: Task<Void, Never>?
+    /// The write of what plays to `queue.json`, a moment after it changed.
+    private var queueWrite: Task<Void, Never>?
+    /// Set while the queue the last run left is opened, which needs no writing back.
+    private var isRestoringQueue = false
     private let suppliedDirectory: URL?
     /// Where each list's order, the volume and the hint are kept. UI tests start with none.
     let preferences: UserDefaults
@@ -206,7 +227,10 @@ final class LibraryModel: ObservableObject {
         #if os(iOS)
         backgroundObserver = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification,
                                                                     object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.writeProgressNow() }
+            MainActor.assumeIsolated {
+                self?.writeProgressNow()
+                self?.writeQueueNow()
+            }
         }
         #endif
     }
@@ -235,6 +259,7 @@ final class LibraryModel: ObservableObject {
             // Opening reads, repairs and sweeps files, so it runs off the main actor.
             let library = try await Task.detached { try VideoLibrary(directory: folder) }.value
             self.library = library
+            thumbnails = ThumbnailCache(library: library, costLimit: Self.thumbnailMemory)
             isReadOnly = library.health.isReadOnly
             if let videos = library.health.createdFolders.first(where: { $0.kind == .video }) {
                 // Shown once, in the folder the upgrade filed everything into.
@@ -242,6 +267,7 @@ final class LibraryModel: ObservableObject {
                 preferences.set(videos.id.uuidString, forKey: Self.sortingHintKey)
             }
             await refresh(checkingFiles: true)
+            restoreQueue(from: library)
             isAvailable = true
             let recovered = await adoptUnlistedMedia(of: library)
             if let summary = Self.summary(of: library.health, recovered: recovered) {
@@ -307,24 +333,36 @@ final class LibraryModel: ObservableObject {
         return await library?.frame(for: video)
     }
 
+    #if os(macOS)
+    /// How many bytes of decoded pictures stay in memory: every row of a list of 500 items several
+    /// times over, and most of a grid of them.
+    static let thumbnailMemory = 320 * 1024 * 1024
+    #else
+    static let thumbnailMemory = 160 * 1024 * 1024
+    #endif
+
     // MARK: Lists
 
     /// The items a list shows for `scope` and `search`, in the list's order. While something plays,
     /// each item playback changed keeps its place (see `heldForLists`); the rows show it as it is.
     func items(in scope: LibraryScope, search: String = "") -> [Video] {
         let order = order(for: scope)
-        guard !heldForLists.isEmpty else { return scope.items(videos, folders: folders, search: search, order: order) }
+        guard !heldForLists.isEmpty else {
+            return scope.items(videos, folders: folders, playlists: playlists, search: search, order: order)
+        }
         let live = Dictionary(uniqueKeysWithValues: videos.map { ($0.id, $0) })
-        return scope.items(videos.map(listed), folders: folders, search: search, order: order).compactMap { live[$0.id] }
+        return scope.items(videos.map(listed), folders: folders, playlists: playlists, search: search, order: order)
+            .compactMap { live[$0.id] }
     }
 
     func count(in scope: LibraryScope) -> Int {
-        videos.reduce(0) { $0 + (scope.contains(listed($1), folders: folders) ? 1 : 0) }
+        if let id = scope.playlistID { return playlist(id)?.items.count ?? 0 }
+        return videos.reduce(0) { $0 + (scope.contains(listed($1), folders: folders) ? 1 : 0) }
     }
 
     /// How many items `scope` holds, the space their copies take and its watched videos.
     func summary(of scope: LibraryScope) -> ListSummary {
-        scope.summary(videos.map(listed), folders: folders, missing: missing)
+        scope.summary(videos.map(listed), folders: folders, playlists: playlists, missing: missing)
     }
 
     /// `video` as the lists place it: while something plays, with the position, last-played date
@@ -351,6 +389,8 @@ final class LibraryModel: ObservableObject {
     }
 
     func folder(_ id: UUID?) -> Folder? { folders.first { $0.id == id } }
+
+    func playlist(_ id: UUID?) -> Playlist? { playlists.first { $0.id == id } }
 
     /// A scope's order: chosen for that list, or its default (title for a Video folder, oldest
     /// first for a Music folder, newest first for All and Unfiled).
@@ -380,7 +420,7 @@ final class LibraryModel: ObservableObject {
     func play(_ id: UUID, in scope: LibraryScope, visible: [Video]) {
         let settings = PlaybackSettings.saved(for: scope, in: preferences)
         let next = PlaybackQueue(starting: id, in: scope, visible: visible, library: videos, folders: folders,
-                                 missing: missing, shuffled: settings.shuffle)
+                                 playlists: playlists, missing: missing, shuffled: settings.shuffle)
         setAsideWhatPlays(for: next?.kind ?? kind(of: id))
         playbackSettings = settings
         queue = next
@@ -393,7 +433,7 @@ final class LibraryModel: ObservableObject {
     func open(_ id: UUID, in scope: LibraryScope = .all) {
         let settings = PlaybackSettings.saved(for: scope, in: preferences)
         let next = PlaybackQueue(starting: id, in: scope, visible: items(in: scope), library: videos, folders: folders,
-                                 missing: missing, shuffled: settings.shuffle)
+                                 playlists: playlists, missing: missing, shuffled: settings.shuffle)
         if nowPlaying != id { setAsideWhatPlays(for: next?.kind ?? kind(of: id)) }
         playbackSettings = settings
         queue = next
@@ -591,6 +631,7 @@ final class LibraryModel: ObservableObject {
     /// Loads the queue's item `id` into the player, at `position` or where it starts. One whose
     /// copy is missing shows Re-import and Remove instead.
     private func start(_ id: UUID, autoplay: Bool, at position: Double? = nil) {
+        if !isRestoringQueue { queueRestoredAtLaunch = false }
         clearUpNext()
         // Held from the start, before the first save can move the item.
         if autoplay { listsHeld = true }
@@ -685,6 +726,7 @@ final class LibraryModel: ObservableObject {
         } else if wasPlaying, playback.isReady, upNext == nil, !reachedEnd, playback.secondsLeft > 1 {
             settleLists()
             writeProgressNow()
+            scheduleQueueWrite()
         }
         wasPlaying = playing
         if nowPlayingCenter == nil {
@@ -900,6 +942,256 @@ final class LibraryModel: ObservableObject {
         }
     }
 
+    // MARK: Play Next and Add to Queue
+
+    /// The queue Play Next and Add to Queue put items in: the one playing, for items of its kind, or
+    /// else the one set aside, for items of its kind, so that music never rolls into a film.
+    enum QueueTarget: Equatable { case playing, setAside }
+
+    /// Where Play Next and Add to Queue would put `ids`; nil when no queue takes any of them, as when
+    /// nothing is in the player (in Music too, something must play first).
+    func queueTarget(for ids: [UUID]) -> QueueTarget? {
+        if let queue, nowPlaying != nil, !queue.joinable(ids, library: videos, folders: folders).isEmpty { return .playing }
+        if let aside = setAside, !aside.queue.joinable(ids, library: videos, folders: folders).isEmpty { return .setAside }
+        return nil
+    }
+
+    /// Play Next: the items of `ids` that can join play after the item playing, before those added
+    /// earlier and before the list goes on.
+    func playNext(_ ids: [UUID]) { enqueue(ids, next: true) }
+
+    /// Add to Queue: the items of `ids` that can join play after those added earlier, before the list
+    /// goes on.
+    func addToQueue(_ ids: [UUID]) { enqueue(ids, next: false) }
+
+    private func enqueue(_ ids: [UUID], next: Bool) {
+        guard let target = queueTarget(for: ids) else { return }
+        var joined: [UUID] = []
+        switch target {
+        case .playing:
+            guard var queue else { return }
+            joined = next ? queue.playNext(ids, library: videos, folders: folders)
+                : queue.addToQueue(ids, library: videos, folders: folders)
+            self.queue = queue
+            queueChanged()
+        case .setAside:
+            guard var aside = setAside else { return }
+            joined = next ? aside.queue.playNext(ids, library: videos, folders: folders)
+                : aside.queue.addToQueue(ids, library: videos, folders: folders)
+            setAside = aside
+        }
+        let what = joined.count == 1 ? "“\(videos.first { $0.id == joined[0] }?.title ?? "The item")”" : "\(joined.count) items"
+        let waiting = target == .setAside ? " The \(setAside?.kind == .video ? "video" : "music") set aside plays them when it is resumed." : ""
+        announce("\(what) \(next ? "will play next" : "added to the queue").\(waiting)")
+    }
+
+    /// The items of the queue playing: those added with Play Next and Add to Queue, then the rest of
+    /// the list, as Playing Next shows them.
+    var upcoming: (added: [UUID], list: [UUID]) {
+        queue?.upcoming(repeat: playbackSettings.repeatMode, missing: missing) ?? ([], [])
+    }
+
+    /// Takes items added with Play Next and Add to Queue out of the queue before they play.
+    func removeFromQueue(_ ids: Set<UUID>) {
+        guard var queue, !ids.isEmpty else { return }
+        queue.removeAdded(ids)
+        self.queue = queue
+        queueChanged()
+    }
+
+    /// Reorders the items added with Play Next and Add to Queue.
+    func moveInQueue(fromOffsets offsets: IndexSet, toOffset destination: Int) {
+        guard var queue else { return }
+        queue.moveAdded(fromOffsets: offsets, toOffset: destination)
+        self.queue = queue
+        queueChanged()
+    }
+
+    /// Clear: takes out every item added with Play Next and Add to Queue.
+    func clearQueue() {
+        guard var queue, !queue.added.isEmpty else { return }
+        queue.clearAdded()
+        self.queue = queue
+        queueChanged()
+    }
+
+    /// Plays an item of the queue now, as a double-click in Playing Next does: one added, or one of the
+    /// list's still to come, skipping those before it.
+    func playFromQueue(_ id: UUID) {
+        guard var queue, let next = queue.jump(to: id, missing: missing) else { return }
+        self.queue = queue
+        start(next, autoplay: true)
+    }
+
+    /// After the queue playing changed: Up Next shows the item that comes next now, and at the end of
+    /// the list an item added is offered.
+    private func queueChanged() {
+        guard let queue else { return }
+        let next = queue.nextItem(repeat: playbackSettings.repeatMode, missing: missing)
+        if let upNext {
+            if let next, let video = videos.first(where: { $0.id == next }) {
+                if next != upNext.video.id { self.upNext = UpNext(video: video, startsAt: upNext.startsAt) }
+            } else {
+                clearUpNext()
+                reachedEnd = true
+                settleLists()
+            }
+        } else if reachedEnd, let next, let video = videos.first(where: { $0.id == next }) {
+            reachedEnd = false
+            upNext = UpNext(video: video, startsAt: nil)
+        }
+        playbackChanged()
+    }
+
+    // MARK: The queue kept between launches
+
+    /// Writes what plays to `queue.json` a moment after it changed, so a quick run of changes is
+    /// written once.
+    private func scheduleQueueWrite() {
+        guard !isRestoringQueue, library != nil else { return }
+        queueWrite?.cancel()
+        queueWrite = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
+            self?.writeQueueNow()
+        }
+    }
+
+    /// Writes what plays now, the queue with its item and where it is and the queue set aside, next to
+    /// the catalog. Nothing in a library opened read-only.
+    func writeQueueNow() {
+        queueWrite?.cancel()
+        queueWrite = nil
+        guard let library, !library.health.isReadOnly, !isRestoringQueue else { return }
+        let aside = setAside.map { SavedPlayback.Kept(queue: $0.queue, position: $0.position) }
+        try? SavedPlayback(playing: playingNow, setAside: aside).write(to: library.directory)
+    }
+
+    /// The queue playing and where its item is, as it is to be opened again; a finished video waiting
+    /// on Up Next at its next item, and nothing once the queue played to its end.
+    private var playingNow: SavedPlayback.Kept? {
+        guard var kept = queue, let id = nowPlaying, kept.current == id, !reachedEnd else { return nil }
+        if let upNext, kept.advance(repeat: playbackSettings.repeatMode, missing: missing) == upNext.video.id {
+            return SavedPlayback.Kept(queue: kept, position: upNext.video.startPosition(among: folders))
+        }
+        if let queue, playback.videoID == id, playback.isReady {
+            return SavedPlayback.Kept(queue: queue, position: playback.currentTime)
+        }
+        guard let queue, let video = videos.first(where: { $0.id == id }) else { return nil }
+        return SavedPlayback.Kept(queue: queue, position: video.startPosition(among: folders))
+    }
+
+    /// Opens what the last run left playing, paused at its item, as Music does at launch, and what it
+    /// had set aside. A video starts where the catalog says it stopped, a song where it was; an item
+    /// no longer in the library, or not on this device, isn't opened.
+    private func restoreQueue(from library: VideoLibrary) {
+        guard nowPlaying == nil, let saved = SavedPlayback.read(from: library.directory) else { return }
+        isRestoringQueue = true
+        defer { isRestoringQueue = false }
+        if let kept = saved.setAside {
+            var queue = kept.queue
+            queue.update(library: videos, folders: folders, playlists: playlists)
+            if videos.contains(where: { $0.id == queue.current }) {
+                setAside = SetAsidePlayback(queue: queue, settings: PlaybackSettings.saved(for: queue.scope, in: preferences),
+                                            position: kept.position)
+            }
+        }
+        guard let kept = saved.playing else { return }
+        var queue = kept.queue
+        queue.update(library: videos, folders: folders, playlists: playlists)
+        guard let video = videos.first(where: { $0.id == queue.current }), !missing.contains(video.id) else { return }
+        playbackSettings = PlaybackSettings.saved(for: queue.scope, in: preferences)
+        self.queue = queue
+        let position = video.playbackKind(among: folders) == .music ? kept.position : video.startPosition(among: folders)
+        start(video.id, autoplay: false, at: position)
+        queueRestoredAtLaunch = true
+    }
+
+    // MARK: Playlists
+
+    /// Makes a playlist holding `items`, those the library has, in their order; Undo takes it away
+    /// again. Returns it, or why it couldn't be made.
+    func createPlaylist(named name: String, adding items: [UUID] = []) async -> Result<Playlist, any Error> {
+        guard let library else { return .failure(LibraryError.invalidCatalog) }
+        do {
+            let playlist = try await library.createPlaylist(named: name, items: items)
+            await refresh()
+            record(.createPlaylist(playlist))
+            return .success(playlist)
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    /// Renames a playlist, which Undo takes back. Returns a message to show next to the name, or nil.
+    func renamePlaylist(_ playlist: Playlist, to name: String) async -> String? {
+        do {
+            guard let renamed = try await library?.renamePlaylist(playlist.id, to: name) else { return nil }
+            await refresh()
+            if renamed.name != playlist.name { record(.renamePlaylist(before: playlist, after: renamed)) }
+            return nil
+        } catch { return error.localizedDescription }
+    }
+
+    /// Deletes a playlist; its items stay in the library. Undo brings it back with them.
+    func deletePlaylist(_ playlist: Playlist) async {
+        guard let library else { return }
+        do {
+            let deleted = try await library.deletePlaylist(playlist.id)
+            await refresh()
+            record(.deletePlaylist(deleted))
+        } catch { problem = error.localizedDescription }
+    }
+
+    /// Adds items to the end of a playlist, leaving out those it has already; Undo takes them out.
+    func addToPlaylist(_ ids: [UUID], playlist id: UUID) async {
+        guard let playlist = playlist(id) else { return }
+        await changePlaylist(playlist, .add, to: playlist.adding(ids))
+    }
+
+    /// Takes items out of a playlist; they stay in the library. Undo puts them back in their places.
+    func removeFromPlaylist(_ ids: Set<UUID>, playlist id: UUID) async {
+        guard let playlist = playlist(id) else { return }
+        await changePlaylist(playlist, .remove, to: playlist.removing(ids))
+    }
+
+    /// Moves a playlist's items, as a drag in the list does; Undo puts them back.
+    func movePlaylistItems(_ id: UUID, fromOffsets offsets: IndexSet, toOffset destination: Int) async {
+        guard let playlist = playlist(id) else { return }
+        await changePlaylist(playlist, .reorder, to: playlist.moving(fromOffsets: offsets, toOffset: destination))
+    }
+
+    /// Moves items up (negative `offset`) or down one place in a playlist, as Move Up and Move Down do.
+    func shiftPlaylistItems(_ ids: Set<UUID>, in id: UUID, by offset: Int) async {
+        guard let playlist = playlist(id) else { return }
+        await changePlaylist(playlist, .reorder, to: playlist.shifting(ids, by: offset))
+    }
+
+    /// Whether Move Up or Move Down can move any of `ids` in the playlist.
+    func canShift(_ ids: Set<UUID>, in id: UUID, by offset: Int) -> Bool {
+        guard let playlist = playlist(id) else { return false }
+        return playlist.shifting(ids, by: offset) != playlist.items
+    }
+
+    private func changePlaylist(_ playlist: Playlist, _ edit: LibraryChange.PlaylistEdit, to items: [UUID]) async {
+        guard let library, items != playlist.items else { return }
+        do {
+            let saved = try await library.setPlaylistItems(playlist.id, items)
+            await refresh()
+            if saved.items != playlist.items {
+                record(.playlistItems(saved, edit, before: playlist.items, after: saved.items))
+            }
+        } catch { problem = error.localizedDescription }
+    }
+
+    /// Puts a playlist's items as `items` say, for Undo and Redo, and a deleted or new playlist back
+    /// or away.
+    func placePlaylistItems(_ id: UUID, _ items: [UUID]) async throws {
+        guard let library else { return }
+        try await library.setPlaylistItems(id, items)
+        await refresh()
+    }
+
     // MARK: Folders
 
     /// Makes a folder and moves `items` into it. Returns the folder, or why it could not be made.
@@ -1026,6 +1318,11 @@ final class LibraryModel: ObservableObject {
             }
         }
         importing = nil
+        if let id = request.playlistID, let playlist = playlist(id), !importedFrom.isEmpty {
+            // Dropped, pasted or picked on a playlist: the items join it, at its end.
+            _ = try? await library.setPlaylistItems(id, playlist.adding(importedFrom.map(\.video.id)))
+            await refresh()
+        }
         if !urls.isEmpty { announce(imported: imported, of: urls.count, cancelled: cancelled) }
         var subtitleProblems: [String] = []
         if !subtitleFiles.isEmpty, !cancelled {
@@ -1143,6 +1440,7 @@ final class LibraryModel: ObservableObject {
     /// appears, and a view that goes away only reaches its own playback, which by then has ended.
     func prepareToQuit() async {
         playback.pause()
+        writeQueueNow()
         cancelImport()
         await lastSave?.value
         await writeKeptProgress()
@@ -1224,6 +1522,7 @@ final class LibraryModel: ObservableObject {
             if let value = unsavedLoudness[videos[index].id] { videos[index].loudness = value }
         }
         folders = await library?.allFolders() ?? []
+        playlists = await library?.allPlaylists() ?? []
         if checkingFiles {
             missing = await library?.missingVideoIDs() ?? []
         } else {
@@ -1232,13 +1531,13 @@ final class LibraryModel: ObservableObject {
         }
         if let hint = sortingHintFolder, library != nil, !folders.contains(where: { $0.id == hint }) { dismissSortingHint() }
         if var queue {
-            queue.update(library: videos, folders: folders)
+            queue.update(library: videos, folders: folders, playlists: playlists)
             self.queue = queue
         }
         if var aside = setAside {
             // What was set aside goes when its item leaves the library.
             if videos.contains(where: { $0.id == aside.item }) {
-                aside.queue.update(library: videos, folders: folders)
+                aside.queue.update(library: videos, folders: folders, playlists: playlists)
                 if aside != setAside { setAside = aside }
             } else {
                 setAside = nil
