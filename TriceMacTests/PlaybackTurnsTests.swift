@@ -165,6 +165,8 @@ final class PlaybackTurnsTests {
         model.setEvenLoudness(true)
         let song = try #require(model.items(in: songs).first)
         try await until("its loudness is measured") { model.videos.first { $0.id == song.id }?.loudness != nil }
+        // A refresh of the lists, as an import makes, keeps a loudness not written yet.
+        await model.refresh()
         let loudness = try #require(model.videos.first { $0.id == song.id }?.loudness)
         // A 997 Hz sine at 0.9 of full scale in both channels: 20 log10(0.9) = -0.92 LUFS.
         #expect(abs(loudness - -0.92) < 0.6, "\(loudness)")

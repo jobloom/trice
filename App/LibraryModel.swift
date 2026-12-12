@@ -139,6 +139,8 @@ final class LibraryModel: ObservableObject {
     private var loudnessAsked: Set<UUID> = []
     /// The song to measure next, as it is about to play.
     private var loudnessPriority: UUID?
+    /// Loudness measured and not written yet, which the lists show all the same.
+    private var unsavedLoudness: [UUID: Double] = [:]
     private var nowPlayingCenter: NowPlaying?
     /// Items whose frame Now Playing is waiting for, so each is asked for once.
     private var framesAsked: Set<UUID> = []
@@ -788,27 +790,33 @@ final class LibraryModel: ObservableObject {
         loudnessPriority = first
         loudnessTask = Task { [weak self] in
             // Written together, every ten items or seconds and at the end, not once per item.
-            var measured: [UUID: Double] = [:]
             var lastWrite = Date()
             while let self, let video = self.nextToMeasure() {
                 self.loudnessAsked.insert(video.id)
                 if let value = try? await Loudness.measure(library.mediaURL(for: video)).flatMap(Loudness.validated),
                    let index = self.videos.firstIndex(where: { $0.id == video.id }) {
-                    measured[video.id] = value
+                    self.unsavedLoudness[video.id] = value
                     self.videos[index].loudness = value
                     if self.playback.videoID == video.id, self.playback.currentTime < 15 {
                         self.playback.setGain(self.gain(for: self.videos[index]))
                     }
                 }
-                if !measured.isEmpty, measured.count >= 10 || Date().timeIntervalSince(lastWrite) >= 10 || !self.hasWaitingToMeasure {
-                    _ = try? await library.setLoudness(measured)
-                    measured = [:]
+                if !self.unsavedLoudness.isEmpty,
+                   self.unsavedLoudness.count >= 10 || Date().timeIntervalSince(lastWrite) >= 10 || !self.hasWaitingToMeasure {
+                    await self.writeLoudness(to: library)
                     lastWrite = Date()
                 }
             }
-            if !measured.isEmpty { _ = try? await library.setLoudness(measured) }
+            await self?.writeLoudness(to: library)
             self?.loudnessTask = nil
         }
+    }
+
+    /// Writes the loudness measured since the last write.
+    private func writeLoudness(to library: VideoLibrary) async {
+        let values = unsavedLoudness
+        guard !values.isEmpty, (try? await library.setLoudness(values)) != nil else { return }
+        for id in values.keys where unsavedLoudness[id] == values[id] { unsavedLoudness[id] = nil }
     }
 
     /// Waits until the items waiting are measured and their loudness is written.
@@ -1199,6 +1207,10 @@ final class LibraryModel: ObservableObject {
     /// with `checkingFiles`: at launch and after imports, removals and restores.
     func refresh(checkingFiles: Bool = false) async {
         videos = await library?.allVideos() ?? []
+        // Loudness measured a moment ago and not written yet.
+        for index in videos.indices where videos[index].loudness == nil {
+            if let value = unsavedLoudness[videos[index].id] { videos[index].loudness = value }
+        }
         folders = await library?.allFolders() ?? []
         if checkingFiles {
             missing = await library?.missingVideoIDs() ?? []
