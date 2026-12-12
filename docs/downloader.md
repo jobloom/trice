@@ -134,6 +134,11 @@ as the item's channel, which also stands as its artist, and its thumbnail as the
 The thumbnail is the largest JPEG on YouTube's image hosts in `videoDetails.thumbnail`, up to
 1280 pixels wide as the answer states it (`YouTubeVideo.thumbnailURL`).
 
+**Loudness.** Each stream with sound states its loudness, `loudnessDb`: how many decibels it is
+above YouTube's reference level of -14 LUFS (the "content loudness" of YouTube's Stats for nerds).
+A download keeps that of the chosen sound, else of any stream, as `Video.loudness` in LUFS
+(`Loudness.fromYouTube`), and Even Loudness plays the item by it.
+
 ## API
 
 ```swift
@@ -198,7 +203,7 @@ change.
 2. **The record.** `Downloads/<id>/job.json` keeps what the download needs after a relaunch:
    - the video, and whether it saves the video or the sound alone;
    - the chosen streams and their sizes;
-   - the folder, the channel and the thumbnail's address.
+   - the folder, the channel, the thumbnail's address and the loudness YouTube states.
 
    It is version 2. Version 1 records, from before sound-only downloads, still resume, as videos;
    an older Trice leaves a version 2 record alone.
@@ -242,8 +247,8 @@ change.
      streams' `approxDurationMs`) is not added: "The combined file is longer than the video."
    - The file must play on this device, and have a picture, or sound for the sound alone.
    - It then goes through the library's import pipeline: staged in `Media/`, committed to the
-     catalog with its title, watch page (`Video.sourceURL`), channel (`Video.channel`) and the
-     length read from the file, and kept out of backups. The thumbnail becomes the item's
+     catalog with its title, watch page (`Video.sourceURL`), channel (`Video.channel`), loudness
+     (`Video.loudness`) and the length read from the file, and kept out of backups. The thumbnail becomes the item's
      artwork, `Artwork/<id>.jpg` next to `Media/`, also out of backups.
    - A download interrupted after the commit is recognised as done.
    - An item whose thumbnail couldn't be fetched has no artwork; the app can make a picture from
