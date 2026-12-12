@@ -54,7 +54,7 @@ struct LibraryView: View {
     }
 
     var body: some View {
-        withDialogs(splitView)
+        withConfirmations(withDialogs(splitView))
             .onChange(of: scope) { _, _ in
                 selection = []
                 editMode = .inactive
@@ -67,9 +67,9 @@ struct LibraryView: View {
                 // Playing, also from Picture in Picture, shows the player on an iPhone.
                 if id != nil, sizeClass == .compact { compactColumn = .detail }
             }
-            // A finished download's notification, or Show, asks to show its item.
-            .onChange(of: model.revealRequest) { _, _ in revealIfAsked() }
-            .onAppear { revealIfAsked() }
+            // A download's notification, or Show, asks to show an item: when it asks, and when the
+            // window appears for it.
+            .task(id: model.revealRequest) { revealIfAsked() }
 
     }
 
@@ -144,14 +144,20 @@ struct LibraryView: View {
             }
             .sheet(isPresented: $showDownload) {
                 if let downloads = model.downloads {
-                    DownloadSheet(downloads: downloads, folders: model.folders) { video in model.reveal(video.id) }
+                    DownloadSheet(downloads: downloads, folders: model.folders, show: showInList)
                 }
             }
+    }
+
+    /// The questions asked before a change, and the alert: apart from the sheets, so that each
+    /// chain is short enough for the compiler to type-check in reasonable time.
+    private func withConfirmations(_ content: some View) -> some View {
+        content
             .confirmationDialog(model.duplicateImport?.title ?? "",
                                 isPresented: Binding(get: { model.duplicateImport != nil },
                                                      set: { if !$0 { model.duplicateImport = nil } }),
                                 titleVisibility: .visible, presenting: model.duplicateImport) { duplicate in
-                duplicateImportButtons(duplicate, model: model) { video in model.reveal(video.id) }
+                duplicateImportButtons(duplicate, model: model, show: showInList)
             } message: { duplicate in
                 Text(duplicate.message)
             }
@@ -542,6 +548,9 @@ struct LibraryView: View {
         model.downloads?.prepare(destination: folderID, kind: model.folder(folderID)?.kind, links: links)
         showDownload = true
     }
+
+    /// Show, for an item the library has already: its list, with the item selected.
+    private func showInList(_ video: Video) { model.reveal(video.id) }
 
     /// Shows the item a notification or Show asked for: its list, with the item selected.
     private func revealIfAsked() {

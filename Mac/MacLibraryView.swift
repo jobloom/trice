@@ -31,7 +31,7 @@ struct MacLibraryView: View {
     }
 
     var body: some View {
-        withDialogs(windowContent)
+        withConfirmations(withDialogs(windowContent))
             .focusedSceneValue(\.libraryActions, menuActions)
             .onChange(of: model.nowPlaying) { _, id in savedNowPlaying = id?.uuidString ?? "" }
             .onChange(of: state.scope) { _, scope in
@@ -43,9 +43,9 @@ struct MacLibraryView: View {
                 if let id = state.scope?.folderID, !folders.contains(where: { $0.id == id }) { state.scope = .all }
             }
             .onChange(of: model.isLoading) { _, isLoading in if !isLoading { restoreState() } }
-            // A download's notification asks to show its item, also when the window reopens for it.
-            .onChange(of: model.revealRequest) { _, _ in revealIfAsked() }
-            .onAppear { revealIfAsked() }
+            // A download's notification, or Show, asks to show an item: when it asks, and when the
+            // window appears for it.
+            .task(id: model.revealRequest) { revealIfAsked() }
     }
 
     /// The split view; in full screen with something in the player, the player alone. A split view
@@ -121,16 +121,23 @@ struct MacLibraryView: View {
         }
         .sheet(isPresented: $state.showDownload) {
             if let downloads = model.downloads {
-                DownloadSheet(downloads: downloads, folders: model.folders) { video in model.reveal(video.id) }
+                DownloadSheet(downloads: downloads, folders: model.folders, show: showInList)
             }
         }
+        // Asked before importing files the library has already.
         .confirmationDialog(model.duplicateImport?.title ?? "", isPresented: Binding(
             get: { model.duplicateImport != nil }, set: { if !$0 { model.duplicateImport = nil } }
         ), titleVisibility: .visible, presenting: model.duplicateImport) { duplicate in
-            duplicateImportButtons(duplicate, model: model) { video in model.reveal(video.id) }
+            duplicateImportButtons(duplicate, model: model, show: showInList)
         } message: { duplicate in
             Text(duplicate.message)
         }
+    }
+
+    /// The questions asked before a removal or a folder's deletion, and the alert: apart from the
+    /// sheets, so that each chain is short enough for the compiler to type-check in reasonable time.
+    private func withConfirmations(_ content: some View) -> some View {
+        content
         .confirmationDialog(state.removing.map(removalTitle) ?? "", isPresented: Binding(
             get: { state.removing != nil }, set: { if !$0 { state.removing = nil } }
         ), titleVisibility: .visible, presenting: state.removing) { removal in
@@ -584,6 +591,9 @@ struct MacLibraryView: View {
             MainActor.assumeIsolated { handle(Intake(urls: urls.urls.map(Self.filePathURL), texts: texts.all)) }
         }
     }
+
+    /// Show, for an item the library has already: its list, the item selected and in view.
+    private func showInList(_ video: Video) { model.reveal(video.id) }
 
     /// Shows the item a notification or Show asked for: its list, the item selected and in view.
     private func revealIfAsked() {
