@@ -393,7 +393,9 @@ final class DownloadsModel: ObservableObject {
         let progress: @Sendable (DownloadProgress) -> Void = { [weak self] value in
             Task { @MainActor in self?.update(value) }
         }
-        let stoppedBefore = Set(interrupted.map(\.id))
+        // Every stopped download before this one starts, those the queue resumes included, so that a
+        // failure is told apart from them by the record it leaves, if any.
+        let stoppedBefore = Set(await engine.interruptedDownloads().map(\.id))
         var title = entry.title
         do {
             let video: Video
