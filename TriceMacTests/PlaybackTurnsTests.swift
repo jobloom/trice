@@ -156,8 +156,9 @@ final class PlaybackTurnsTests {
 
     // MARK: Even Loudness
 
-    /// A loud song is measured once and turned down to YouTube's loudness; a video isn't, and Even
-    /// Loudness off plays everything as it is.
+    /// A loud song is measured once and turned down to YouTube's loudness, wherever it is filed;
+    /// a film without sound has no loudness and plays as it is, and Even Loudness off plays
+    /// everything as it is.
     @Test func evenLoudnessTurnsLoudSongsDown() async throws {
         let (model, songs, films) = try await library(amplitude: 0.9)
         defer { model.setEvenLoudness(true) }
@@ -184,7 +185,15 @@ final class PlaybackTurnsTests {
         let film = try #require(model.items(in: films).first).id
         model.play(film, in: films, visible: model.items(in: films))
         try await until("the film is ready") { model.playback.isReady && model.playback.videoID == film }
-        #expect(model.playback.player.currentItem?.audioMix == nil, "a video plays as it is")
+        #expect(model.playback.player.currentItem?.audioMix == nil, "a film without sound plays as it is")
+        #expect(model.videos.first { $0.id == film }?.loudness == nil)
+
+        // A music video in a Video folder is evened out too.
+        guard case let .folder(filmsFolder) = films else { return }
+        await model.move([song.id], to: filmsFolder)
+        model.play(song.id, in: films, visible: model.items(in: films))
+        try await until("it plays as a video") { model.playback.isReady && model.playback.videoID == song.id }
+        try await until("turned down all the same") { self.mixVolume(model) == expected }
         model.stop()
         model.closeSetAside()
     }

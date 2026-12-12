@@ -90,8 +90,8 @@ final class LibraryModel: ObservableObject {
     @Published private(set) var setAside: SetAsidePlayback?
     /// The sleep timer, while it is set.
     @Published private(set) var sleepTimer: SleepTimer?
-    /// Even Loudness: songs play at about one loudness, YouTube's. On at first; kept between
-    /// launches.
+    /// Even Loudness: songs and videos play at about one loudness, YouTube's: loud ones are turned
+    /// down. On at first; kept between launches.
     @Published private(set) var evenLoudness: Bool
     /// The volume and mute of every item played, kept between launches.
     @Published private(set) var volume: Float
@@ -579,13 +579,16 @@ final class LibraryModel: ObservableObject {
             playback.unload()
             return
         }
-        let isMusic = video.playbackKind(among: folders) == .music
-        playback.keepsPlayingOffScreen = isMusic
+        playback.keepsPlayingOffScreen = video.playbackKind(among: folders) == .music
         let start = position.map { min(max(0, $0), video.duration) } ?? video.startPosition(among: folders)
         playback.load(video, url: library.mediaURL(for: video), subtitles: subtitleTracks(of: video),
                       shownSubtitle: video.shownSubtitle, gain: gain(for: video), at: start, autoplay: autoplay)
-        if isMusic, video.loudness == nil { measureLoudness(first: id) }
+        // A song or a music video not measured yet is measured first: it takes a moment.
+        if video.loudness == nil { measureLoudness(first: video.duration <= Self.promptMeasuringLength ? id : nil) }
     }
+
+    /// Items up to this long are measured before the others when they start to play.
+    static let promptMeasuringLength: Double = 15 * 60
 
     /// The video's own subtitles, as the player lays them over it.
     private func subtitleTracks(of video: Video) -> [SubtitleMovie.Track] {
@@ -762,17 +765,19 @@ final class LibraryModel: ObservableObject {
         if let video = videos.first(where: { $0.id == playback.videoID }) { playback.setGain(gain(for: video)) }
     }
 
-    /// Even Loudness's volume for `video`: music is turned down to YouTube's loudness by its own;
-    /// videos, and songs whose loudness isn't known yet, play as they are.
+    /// Even Loudness's volume for `video`: one louder than YouTube's loudness is turned down to it,
+    /// as YouTube does; a quieter one, as most films are, and one not measured yet play as they are.
     func gain(for video: Video) -> Float {
-        guard evenLoudness, video.playbackKind(among: folders) == .music else { return 1 }
+        guard evenLoudness else { return 1 }
         return Loudness.gain(for: video.loudness)
     }
 
-    /// Measures, in the background and one at a time, the loudness of the songs that have none:
-    /// imports and downloads from before Trice kept it. `first` is measured before the others, as
-    /// it is about to play. Each loudness is measured once, from Trice's copy, which is only read,
-    /// and saved in the catalog.
+    /// Measures, in the background and one at a time, shortest first, the loudness of the items
+    /// that have none: imports and downloads from before Trice kept it. `first` is measured before
+    /// the others, as it is about to play. Each loudness is measured once, from Trice's copy, which
+    /// is only read, and saved in the catalog. An item playing gets its volume when its loudness
+    /// comes in its first seconds; later, from its next start, so a film never drops in volume
+    /// halfway.
     func measureLoudness(first: UUID? = nil) {
         guard let library, !library.health.isReadOnly else { return }
         if let first { loudnessAsked.remove(first) }
@@ -787,23 +792,24 @@ final class LibraryModel: ObservableObject {
                 guard let measured = try? await Loudness.measure(library.mediaURL(for: video)),
                       let saved = try? await library.setLoudness([video.id: measured]).first else { continue }
                 if let index = self.videos.firstIndex(where: { $0.id == saved.id }) { self.videos[index].loudness = saved.loudness }
-                if self.playback.videoID == saved.id { self.playback.setGain(self.gain(for: saved)) }
+                if self.playback.videoID == saved.id, self.playback.currentTime < 15 {
+                    self.playback.setGain(self.gain(for: saved))
+                }
             }
             self?.loudnessTask = nil
         }
     }
 
-    /// The song measured next: one about to play, else the first without a loudness.
+    /// The item measured next: one about to play, else the shortest without a loudness.
     private func nextToMeasure() -> Video? {
         let waiting = { (video: Video) in
             video.loudness == nil && !self.loudnessAsked.contains(video.id) && !self.missing.contains(video.id)
-                && video.playbackKind(among: self.folders) == .music
         }
         if let id = loudnessPriority {
             loudnessPriority = nil
             if let video = videos.first(where: { $0.id == id }), waiting(video) { return video }
         }
-        return videos.first(where: waiting)
+        return videos.filter(waiting).min { ($0.duration, $0.id.uuidString) < ($1.duration, $1.id.uuidString) }
     }
 
     // MARK: Own subtitles
