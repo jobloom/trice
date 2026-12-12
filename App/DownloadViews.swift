@@ -19,9 +19,10 @@ struct DownloadSheet: View {
     var body: some View {
         content
             .onDisappear { downloads.clearLookup() }
-            // A Music folder takes the sound alone, another folder the video.
+            // Each kind of folder takes what Settings has for it: at first the sound alone for a
+            // Music folder, the video for another folder or Unfiled.
             .onChange(of: downloads.destination) { _, id in
-                downloads.audioOnly = folders.first { $0.id == id }?.kind == .music
+                downloads.audioOnly = downloads.defaults.audioOnly(for: folders.first { $0.id == id }?.kind)
             }
     }
 

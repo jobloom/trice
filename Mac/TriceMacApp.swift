@@ -26,6 +26,11 @@ struct TriceMacApp: App {
         .windowResizability(.contentSize)
         // LibraryCommands has Window > Mini Player (⇧⌘M) in place of the scene's own item.
         .commandsRemoved()
+        // Trice > Settings… (⌘,).
+        Settings {
+            SettingsView(model: delegate.library)
+                .tint(.indigo)
+        }
     }
 }
 
@@ -94,6 +99,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Closing the window keeps Trice running, as Music and TV do; the Dock icon, Window > Trice or
     /// ⌘0 bring it back. A video in the window pauses and saves where it is; ⌘Q quits.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    /// The Dock icon's menu: what plays, with Play or Pause, Next and Previous (DockMenu.swift).
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        DockMenu.make(model: library, playSelected: selectedItemPlayer())
+    }
+
+    /// Plays the first item selected in the library window, with its list as the queue, as Return
+    /// does there; nil while none is selected.
+    private func selectedItemPlayer() -> (() -> Void)? {
+        let scope = window.scope ?? .all
+        let visible = library.items(in: scope, search: window.search)
+        guard let first = visible.first(where: { window.selection.contains($0.id) }) else { return nil }
+        let library = library
+        return { library.play(first.id, in: scope, visible: visible) }
+    }
 
     /// ⌘Q, closing the window and logging out wait until the playing video's position is saved
     /// and a running import has stopped, for five seconds at most.

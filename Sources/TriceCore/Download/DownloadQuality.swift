@@ -173,3 +173,50 @@ public struct AudioOnlyQuality: Sendable, Hashable, Identifiable {
             .map { AudioOnlyQuality(format: $0, duration: duration) }
     }
 }
+
+extension DownloadQuality {
+    /// The resolutions Settings offers as the video quality a download starts with, best first.
+    public static let resolutionChoices = [2160, 1440, 1080, 720, 480, 360]
+
+    /// The resolution, the shorter side, that a label such as "1080p60 HDR" names: 1080. Nil for a
+    /// label that names none.
+    public static func resolution(ofLabel label: String) -> Int? {
+        let digits = label.prefix { $0.isASCII && $0.isNumber }
+        guard !digits.isEmpty, label.dropFirst(digits.count).first == "p" else { return nil }
+        return Int(digits)
+    }
+
+    /// The quality a download starts with among `qualities`, best first as YouTube's video lists
+    /// them: the one labelled `label`, the quality chosen last or in Settings; else the best one not
+    /// above its resolution, so that a video without it never starts higher; else, when every one is
+    /// higher, the lowest. With no label, the best.
+    public static func preferred(in qualities: [DownloadQuality], label: String?) -> DownloadQuality? {
+        guard let label else { return qualities.first }
+        if let exact = qualities.first(where: { $0.label == label }) { return exact }
+        guard let limit = resolution(ofLabel: label) else { return qualities.first }
+        return qualities.first { $0.resolution <= limit } ?? qualities.last
+    }
+}
+
+/// What a download saves unless it is changed in the download sheet, as Settings chooses: the sound
+/// alone or the video for each kind of folder, and the video quality it starts with.
+public struct DownloadDefaults: Equatable, Sendable {
+    /// Into a Music folder: the sound alone, at first.
+    public var musicAudioOnly: Bool
+    /// Into a Video folder or Unfiled: the video, at first.
+    public var videoAudioOnly: Bool
+    /// The video quality a download starts with, as its label ("1080p"): the one chosen last in the
+    /// download sheet, or in Settings. Nil, at first, for the best (`DownloadQuality.preferred`).
+    public var quality: String?
+
+    public init(musicAudioOnly: Bool = true, videoAudioOnly: Bool = false, quality: String? = nil) {
+        self.musicAudioOnly = musicAudioOnly
+        self.videoAudioOnly = videoAudioOnly
+        self.quality = quality
+    }
+
+    /// Whether a download into a folder of `kind`, or with nil into Unfiled, starts as the sound alone.
+    public func audioOnly(for kind: Folder.Kind?) -> Bool {
+        kind == .music ? musicAudioOnly : videoAudioOnly
+    }
+}

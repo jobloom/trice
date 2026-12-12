@@ -40,6 +40,7 @@ struct LibraryView: View {
     @State private var addingToPlaylist: ItemSet?
     /// Items Add to Playlist's New Playlist… makes a playlist for, once its sheet has closed.
     @State private var newPlaylistItems: [UUID]?
+    @State private var showSettings = false
 
     private var currentScope: LibraryScope { scope ?? .all }
     private var visible: [Video] { model.items(in: currentScope, search: search) }
@@ -63,7 +64,7 @@ struct LibraryView: View {
     }
 
     var body: some View {
-        withPlaylistSheets(withDuplicateImportDialog(withConfirmations(withDialogs(splitView))))
+        withSettingsSheet(withPlaylistSheets(withDuplicateImportDialog(withConfirmations(withDialogs(splitView)))))
             .onChange(of: scope) { _, _ in
                 selection = []
                 editMode = .inactive
@@ -189,6 +190,11 @@ struct LibraryView: View {
             }
     }
 
+    /// Settings (#9, P1-9), from the gear above the folders.
+    private func withSettingsSheet(_ content: some View) -> some View {
+        content.sheet(isPresented: $showSettings) { SettingsView(model: model) }
+    }
+
     /// The question asked before importing files the library has already: on its own, as each of
     /// these chains must be short enough for the compiler to type-check in reasonable time.
     private func withDuplicateImportDialog(_ content: some View) -> some View {
@@ -308,6 +314,10 @@ struct LibraryView: View {
         }
         .navigationTitle("Trice")
         .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button("Settings", systemImage: "gear") { showSettings = true }
+                    .accessibilityIdentifier("settings")
+            }
             ToolbarItemGroup(placement: .primaryAction) {
                 Button("New Playlist", systemImage: Playlist.systemImage) { playlistDraft = PlaylistDraft(.create(adding: [])) }
                     .disabled(!canChange)

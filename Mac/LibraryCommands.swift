@@ -242,8 +242,11 @@ private struct PlaybackControls: View {
         control(Shortcuts.previous) { model.previous() }
         control(Shortcuts.next) { model.next() }
             .disabled(!model.canGoNext)
-        control(Shortcuts.skipBack) { model.skip(-10) }
-        control(Shortcuts.skipForward) { model.skip(10) }
+        // Titled with Settings' skip interval: "Skip Back 10 Seconds".
+        control(Shortcuts.skipBack, title: Shortcuts.skipBackTitle(seconds: model.skipInterval)) { model.skipBack() }
+        control(Shortcuts.skipForward, title: Shortcuts.skipForwardTitle(seconds: model.skipInterval)) {
+            model.skipForward()
+        }
         Divider()
         Toggle("Shuffle", isOn: Binding(get: { model.playbackSettings.shuffle }, set: { model.setShuffle($0) }))
             .disabled(!isLoaded)
@@ -287,8 +290,8 @@ private struct PlaybackControls: View {
     }
 
     /// A command on the item in the player, disabled while there is none.
-    private func control(_ shortcut: Shortcut, _ action: @escaping () -> Void) -> some View {
-        Button(shortcut.title, action: action)
+    private func control(_ shortcut: Shortcut, title: String? = nil, _ action: @escaping () -> Void) -> some View {
+        Button(title ?? shortcut.title, action: action)
             .keyboardShortcut(shortcut.keyboardShortcut)
             .disabled(!isLoaded)
     }

@@ -31,13 +31,13 @@ let package = Package(
             sources: [
                 "Mac/TriceMacApp.swift", "Mac/MacLibraryView.swift", "Mac/MacPlayerView.swift",
                 "Mac/LibraryCommands.swift", "Mac/TextEditingKeys.swift", "Mac/ImportPanel.swift",
-                "Mac/MiniPlayer.swift",
+                "Mac/MiniPlayer.swift", "Mac/DockMenu.swift",
                 "App/LibraryModel.swift", "App/Playback.swift", "App/LibraryParts.swift",
                 "App/DownloadsModel.swift", "App/DownloadViews.swift", "App/DownloadNotices.swift",
                 "App/LibraryIntake.swift", "App/UITestYouTube.swift",
                 "App/TestMovie.swift", "App/SampleVideos.swift", "App/FolderViews.swift",
                 "App/NowPlaying.swift", "App/PlayerViews.swift", "App/LibraryUndo.swift", "App/InfoSheet.swift",
-                "App/PlaylistViews.swift", "App/ItemGrid.swift",
+                "App/PlaylistViews.swift", "App/ItemGrid.swift", "App/SettingsView.swift",
             ],
             // As in the Xcode project.
             swiftSettings: [.swiftLanguageMode(.v5)]
@@ -51,7 +51,8 @@ let package = Package(
                 "TriceMacTests/PlaybackFlowTests.swift", "TriceMacTests/DownloadsBarTests.swift",
                 "TriceMacTests/LibraryChangesTests.swift", "TriceMacTests/PlaybackTurnsTests.swift",
                 "TriceMacTests/DownloadQueueFlowTests.swift", "TriceMacTests/ImportQueueTests.swift",
-                "TriceMacTests/PlaylistFlowTests.swift",
+                "TriceMacTests/PlaylistFlowTests.swift", "TriceMacTests/SettingsTests.swift",
+                "TriceMacTests/DockMenuTests.swift",
                 "TriceAppTests/MediaImportTests.swift", "TriceAppTests/BackupExclusion.swift",
                 "TriceAppTests/SubtitlePlaybackTests.swift",
                 "Host/HostedTests.swift",

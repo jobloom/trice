@@ -112,6 +112,13 @@ final class LibraryModel: ObservableObject {
     /// Even Loudness: songs and videos play at about one loudness, YouTube's: loud ones are turned
     /// down. On at first; kept between launches.
     @Published private(set) var evenLoudness: Bool
+    /// Settings' "Play next video automatically": what a list of videos does when an item ends,
+    /// unless "Play Next Automatically" was chosen for that list in Controls. On at first; music
+    /// always plays on.
+    @Published private(set) var playsNextVideoAutomatically: Bool
+    /// How far Trice's own skips go, in seconds, as Settings chooses: ← and →, the Controls menu
+    /// and the buttons of an item without a picture. 10 at first (`SkipInterval`).
+    @Published private(set) var skipInterval: Int
     /// The volume and mute of every item played, kept between launches.
     @Published private(set) var volume: Float
     @Published private(set) var isMuted: Bool
@@ -181,10 +188,12 @@ final class LibraryModel: ObservableObject {
     /// Set while the queue the last run left is opened, which needs no writing back.
     private var isRestoringQueue = false
     private let suppliedDirectory: URL?
-    /// Where each list's order, the volume and the hint are kept. UI tests start with none.
+    /// Where each list's order, Settings' playback choices, the volume and the hint are kept. UI tests
+    /// start with none.
     let preferences: UserDefaults
 
-    init(directory: URL? = nil) {
+    /// `preferences`, for tests: where the model keeps its choices instead of the app's own.
+    init(directory: URL? = nil, preferences supplied: UserDefaults? = nil) {
         suppliedDirectory = directory
         #if os(iOS)
         // The banner's: each change is a group of its own (LibraryUndo.swift).
@@ -192,13 +201,17 @@ final class LibraryModel: ObservableObject {
         banner.groupsByEvent = false
         undoManager = banner
         #endif
-        if directory == nil, ProcessInfo.processInfo.environment[Self.uiTestLibraryKey] == "1" {
+        if let supplied {
+            preferences = supplied
+        } else if directory == nil, ProcessInfo.processInfo.environment[Self.uiTestLibraryKey] == "1" {
             let suite = "TriceUITests"
             UserDefaults.standard.removePersistentDomain(forName: suite)
             preferences = UserDefaults(suiteName: suite) ?? .standard
         } else {
             preferences = .standard
         }
+        playsNextVideoAutomatically = preferences.object(forKey: Self.playsNextVideoKey) as? Bool ?? true
+        skipInterval = SkipInterval.validated(preferences.object(forKey: Self.skipIntervalKey) as? Int ?? SkipInterval.defaultSeconds)
         let saved = preferences.object(forKey: Self.volumeKey) as? Float
         volume = saved.map { min(1, max(0, $0)) } ?? 1
         isMuted = preferences.bool(forKey: Self.mutedKey)
@@ -237,6 +250,8 @@ final class LibraryModel: ObservableObject {
 
     static let volumeKey = "volume"
     static let mutedKey = "muted"
+    static let playsNextVideoKey = "playNextVideoAutomatically"
+    static let skipIntervalKey = "skipSeconds"
     static let evenLoudnessKey = "evenLoudness"
     static let sortingHintKey = "sortingHintFolder"
 
@@ -421,8 +436,9 @@ final class LibraryModel: ObservableObject {
         let settings = PlaybackSettings.saved(for: scope, in: preferences)
         let next = PlaybackQueue(starting: id, in: scope, visible: visible, library: videos, folders: folders,
                                  playlists: playlists, missing: missing, shuffled: settings.shuffle)
-        setAsideWhatPlays(for: next?.kind ?? kind(of: id))
-        playbackSettings = settings
+        let playing = next?.kind ?? kind(of: id)
+        setAsideWhatPlays(for: playing)
+        playbackSettings = following(settings, for: playing)
         queue = next
         start(id, autoplay: true)
     }
@@ -434,10 +450,20 @@ final class LibraryModel: ObservableObject {
         let settings = PlaybackSettings.saved(for: scope, in: preferences)
         let next = PlaybackQueue(starting: id, in: scope, visible: items(in: scope), library: videos, folders: folders,
                                  playlists: playlists, missing: missing, shuffled: settings.shuffle)
-        if nowPlaying != id { setAsideWhatPlays(for: next?.kind ?? kind(of: id)) }
-        playbackSettings = settings
+        let playing = next?.kind ?? kind(of: id)
+        if nowPlaying != id { setAsideWhatPlays(for: playing) }
+        playbackSettings = following(settings, for: playing)
         queue = next
         start(id, autoplay: false)
+    }
+
+    /// A list's choices as a queue of `kind` plays them: where the list has no "Play Next
+    /// Automatically" of its own, Settings' "Play next video automatically" for videos, and on for
+    /// music.
+    func following(_ settings: PlaybackSettings, for kind: Folder.Kind) -> PlaybackSettings {
+        var settings = settings
+        settings.playsNextByDefault = kind == .music || playsNextVideoAutomatically
+        return settings
     }
 
     // MARK: Music and video take turns
@@ -532,11 +558,17 @@ final class LibraryModel: ObservableObject {
         playback.seek(to: seconds)
     }
 
-    /// Skips back or forward `seconds`: ← and → and the Controls menu.
+    /// Skips back or forward `seconds`.
     func skip(_ seconds: Double) {
         moved(to: playback.currentTime + seconds)
         playback.skip(seconds)
     }
+
+    /// Skips back or forward by Settings' skip interval: ← and →, the Controls menu and the buttons of
+    /// an item without a picture.
+    func skipBack() { skip(-Double(skipInterval)) }
+
+    func skipForward() { skip(Double(skipInterval)) }
 
     /// The item was moved to `seconds`. Before its end it is being watched again, so Up Next, or the
     /// end of the list, goes; at its end a countdown runs on.
@@ -617,6 +649,28 @@ final class LibraryModel: ObservableObject {
     func setPlaysNextAutomatically(_ on: Bool) {
         changeSettings { $0.playsNextAutomatically = on }
         if !on { cancelUpNext() }
+    }
+
+    // MARK: Settings
+
+    /// Settings' "Play next video automatically", for every list of videos without a choice of its
+    /// own, the one playing and the one set aside too. Off, a countdown running stops.
+    func setPlaysNextVideoAutomatically(_ on: Bool) {
+        playsNextVideoAutomatically = on
+        preferences.set(on, forKey: Self.playsNextVideoKey)
+        if let kind = queue?.kind { playbackSettings = following(playbackSettings, for: kind) }
+        if var aside = setAside {
+            aside.settings = following(aside.settings, for: aside.kind)
+            setAside = aside
+        }
+        if !playbackSettings.playsNextAutomatically { cancelUpNext() }
+        playbackChanged()
+    }
+
+    /// Settings' skip interval, one of `SkipInterval.choices`.
+    func setSkipInterval(_ seconds: Int) {
+        skipInterval = SkipInterval.validated(seconds)
+        preferences.set(skipInterval, forKey: Self.skipIntervalKey)
     }
 
     func setSpeed(_ speed: Float) { playback.setSpeed(speed) }
@@ -1092,7 +1146,9 @@ final class LibraryModel: ObservableObject {
             var queue = kept.queue
             queue.update(library: videos, folders: folders, playlists: playlists)
             if videos.contains(where: { $0.id == queue.current }) {
-                setAside = SetAsidePlayback(queue: queue, settings: PlaybackSettings.saved(for: queue.scope, in: preferences),
+                setAside = SetAsidePlayback(queue: queue,
+                                            settings: following(PlaybackSettings.saved(for: queue.scope, in: preferences),
+                                                                for: queue.kind),
                                             position: kept.position)
             }
         }
@@ -1100,7 +1156,7 @@ final class LibraryModel: ObservableObject {
         var queue = kept.queue
         queue.update(library: videos, folders: folders, playlists: playlists)
         guard let video = videos.first(where: { $0.id == queue.current }), !missing.contains(video.id) else { return }
-        playbackSettings = PlaybackSettings.saved(for: queue.scope, in: preferences)
+        playbackSettings = following(PlaybackSettings.saved(for: queue.scope, in: preferences), for: queue.kind)
         self.queue = queue
         let position = video.playbackKind(among: folders) == .music ? kept.position : video.startPosition(among: folders)
         start(video.id, autoplay: false, at: position)
@@ -1533,6 +1589,9 @@ final class LibraryModel: ObservableObject {
         if var queue {
             queue.update(library: videos, folders: folders, playlists: playlists)
             self.queue = queue
+            // A folder's kind changed: its queue follows Settings for that kind now.
+            let settings = following(playbackSettings, for: queue.kind)
+            if settings != playbackSettings { playbackSettings = settings }
         }
         if var aside = setAside {
             // What was set aside goes when its item leaves the library.

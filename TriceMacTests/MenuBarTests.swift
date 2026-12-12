@@ -24,6 +24,9 @@ struct MenuBarTests {
             let title = switch shortcut {
             case Shortcuts.playPause: "Play"
             case Shortcuts.repeatMode: "Repeat: Off"
+            // The skips say Settings' skip interval.
+            case Shortcuts.skipBack: Shortcuts.skipBackTitle(seconds: skipInterval)
+            case Shortcuts.skipForward: Shortcuts.skipForwardTitle(seconds: skipInterval)
             default: shortcut.title
             }
             var mask: NSEvent.ModifierFlags = []
@@ -70,6 +73,20 @@ struct MenuBarTests {
         let undo = try #require(edit.items.first { $0.title.hasPrefix("Undo") }, "Edit > Undo")
         #expect(undo.keyEquivalent == "z" && undo.keyEquivalentModifierMask == .command)
         #expect(edit.items.contains { $0.title.hasPrefix("Redo") && $0.keyEquivalent.lowercased() == "z" })
+    }
+
+    /// Trice > Settings… (⌘,), as every Mac app has it (#9, P1-9).
+    @Test func settingsAreInTheAppMenuWithCommandComma() async throws {
+        let menu = try await mainMenu()
+        let app = try #require(menu.items.first?.submenu, "the app menu")
+        let settings = try #require(app.items.first { $0.title == "Settings…" }, "\(app.items.map(\.title))")
+        #expect(settings.keyEquivalent == "," && settings.keyEquivalentModifierMask == .command)
+    }
+
+    /// The skip interval the app's model has: Settings' choice, kept in the app's preferences.
+    private var skipInterval: Int {
+        SkipInterval.validated(UserDefaults.standard.object(forKey: LibraryModel.skipIntervalKey) as? Int
+                               ?? SkipInterval.defaultSeconds)
     }
 
     /// The menu bar once SwiftUI has added the app's own menus to it.

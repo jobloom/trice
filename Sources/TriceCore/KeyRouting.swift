@@ -112,8 +112,11 @@ public enum Shortcuts {
     public static let stop = Shortcut("Stop", in: "Controls", .character("."), .command)
     public static let previous = Shortcut("Previous", in: "Controls", .leftArrow, .command)
     public static let next = Shortcut("Next", in: "Controls", .rightArrow, .command)
-    public static let skipBack = Shortcut("Skip Back 10 Seconds", in: "Controls", .leftArrow)
-    public static let skipForward = Shortcut("Skip Forward 10 Seconds", in: "Controls", .rightArrow)
+    /// The skips of ← and →, titled with the skip interval Settings chose (`skipBackTitle(seconds:)`);
+    /// these titles have the default, 10 seconds.
+    public static let skipBack = Shortcut(skipBackTitle(seconds: SkipInterval.defaultSeconds), in: "Controls", .leftArrow)
+    public static let skipForward = Shortcut(skipForwardTitle(seconds: SkipInterval.defaultSeconds), in: "Controls",
+                                             .rightArrow)
     public static let repeatMode = Shortcut("Repeat", in: "Controls", .character("r"), .command)
     public static let faster = Shortcut("Faster", in: "Controls", .character("]"), .command)
     public static let slower = Shortcut("Slower", in: "Controls", .character("["), .command)
@@ -133,6 +136,12 @@ public enum Shortcuts {
         volumeUp, volumeDown, mute, goToCurrent, escape, showLibrary, miniPlayer,
     ]
 
+    /// "Skip Back 10 Seconds": the Controls menu's title for ←, with the skip interval Settings chose.
+    public static func skipBackTitle(seconds: Int) -> String { "Skip Back \(seconds) Seconds" }
+
+    /// "Skip Forward 10 Seconds": the Controls menu's title for →.
+    public static func skipForwardTitle(seconds: Int) -> String { "Skip Forward \(seconds) Seconds" }
+
     /// Keys that do what a menu shortcut does, as in Music: ⌥⌘← and ⌥⌘→ skip like ← and →, and they
     /// work while text is edited too, as no text field uses them.
     public static let aliases: [KeyPress: Shortcut] = [
@@ -148,13 +157,26 @@ public enum Shortcuts {
     ]
 }
 
+/// How far Trice's own skips move the item playing: ← and → and the Controls menu on the Mac, and
+/// the buttons of an item without a picture. Settings chooses it; 10 seconds at first. The player's
+/// own skip buttons are AVKit's and keep their own (15 seconds on the Mac, 10 on iPhone and iPad).
+public enum SkipInterval {
+    /// The choices Settings offers, in seconds. Each has a symbol, `gobackward.<seconds>` and
+    /// `goforward.<seconds>`.
+    public static let choices = [5, 10, 15, 30, 45, 60]
+    public static let defaultSeconds = 10
+
+    /// A saved value Settings doesn't offer reads as the default.
+    public static func validated(_ seconds: Int) -> Int { choices.contains(seconds) ? seconds : defaultSeconds }
+}
+
 /// Where the Mac app sends a key press before AppKit's usual order, in which a key goes to the
 /// window's views and then to the menus as a shortcut, and only then to the focused view.
 public enum KeyRoute: Equatable, Sendable {
     /// Straight to the text field being edited; the menus never see it.
     case textField
-    /// Straight to the view with the focus, the grid, which moves its selection with the arrows; the
-    /// menus never see it.
+    /// Straight to the view with the focus: the grid, which moves its selection with the arrows, or a
+    /// control of the Settings window. The menus never see it.
     case focusedView
     /// To the menus first, so a shortcut does the same wherever the focus is, also on the video.
     case menusFirst
@@ -169,11 +191,19 @@ public enum KeyRouting {
     /// default and Cancel buttons own Return and Escape. `onPlayer`: the video has the focus, or
     /// fills the screen on its own. `inGrid`: the grid has the focus, where the arrows, also with ⇧,
     /// move through the items as in Finder, rather than skip as ← and → do elsewhere (⌥⌘← and ⌥⌘→
-    /// still skip).
+    /// still skip). `onControl`: a control of the Settings window has the focus, as it can with Full
+    /// Keyboard Access, where Space presses it and the arrows and Return change it, as in any Mac
+    /// app, rather than play, pause or skip.
     public static func route(_ press: KeyPress, editingText: Bool, inSheet: Bool, onPlayer: Bool = false,
-                             inGrid: Bool = false) -> KeyRoute {
+                             inGrid: Bool = false, onControl: Bool = false) -> KeyRoute {
         if !inSheet, let shortcut = Shortcuts.aliases[press] ?? (onPlayer && !editingText ? Shortcuts.playerAliases[press] : nil) {
             return .menus(as: shortcut.press)
+        }
+        if onControl, !editingText, press.modifiers.isSubset(of: .shift) {
+            switch press.key {
+            case .character(" "), .leftArrow, .rightArrow, .upArrow, .downArrow, .returnKey: return .focusedView
+            default: break
+            }
         }
         if inGrid, !editingText, !inSheet, press.modifiers.isSubset(of: .shift) {
             switch press.key {

@@ -367,7 +367,23 @@ struct MusicPanel: View {
                 Text(video.title).font(.title2.bold()).multilineTextAlignment(.center).lineLimit(3)
                 if let channel = video.channel { Text(channel).foregroundStyle(.secondary) }
             }
-            TimeSlider(model: model, playback: playback).frame(maxWidth: 480)
+            // The player's own controls are out of sight here, skip buttons included: these skip as
+            // far as Settings says.
+            HStack(alignment: .top, spacing: 16) {
+                Button(Shortcuts.skipBackTitle(seconds: model.skipInterval), systemImage: "gobackward.\(model.skipInterval)") {
+                    model.skipBack()
+                }
+                .accessibilityIdentifier("skip-back")
+                TimeSlider(model: model, playback: playback)
+                Button(Shortcuts.skipForwardTitle(seconds: model.skipInterval), systemImage: "goforward.\(model.skipInterval)") {
+                    model.skipForward()
+                }
+                .accessibilityIdentifier("skip-forward")
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            .font(.title2)
+            .frame(maxWidth: 560)
         }
         .padding(30)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
