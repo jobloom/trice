@@ -520,6 +520,47 @@ final class MacLibraryUITests: XCTestCase {
         app.typeKey(.escape, modifierFlags: [])
     }
 
+    /// Settings (#9, P1-9) and Export… (P2-12): ⌘, opens Settings, where the skip interval chosen is
+    /// the one the Controls menu's skips say; Item > Export… opens the save panel for the selected
+    /// item, and Escape cancels it. A generated clip stands in for the Open panel (debug builds only).
+    func testSettingsAndExport() {
+        let app = XCUIApplication()
+        app.launchEnvironment["TRICE_UI_TEST_LIBRARY"] = "1"
+        app.launchEnvironment["TRICE_UI_TEST_IMPORTS"] = "1"
+        app.launchArguments += ["-ApplePersistenceIgnoreState", "YES"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Make room for your favorites"].waitForExistence(timeout: 20))
+
+        app.typeKey(",", modifierFlags: .command)
+        let skip = element("settings-skip-interval", in: app)
+        XCTAssertTrue(skip.waitForExistence(timeout: 10), "⌘, opens Settings")
+        XCTAssertTrue(element("settings-play-next-video", in: app).exists)
+        XCTAssertTrue(element("settings-even-loudness", in: app).exists)
+        skip.click()
+        let thirty = app.menuItems["30 seconds"]
+        XCTAssertTrue(thirty.waitForExistence(timeout: 5))
+        thirty.click()
+        app.typeKey("w", modifierFlags: .command)
+        XCTAssertTrue(skip.waitForNonExistence(timeout: 10), "⌘W closes Settings")
+
+        app.menuBars.menuBarItems["Controls"].click()
+        XCTAssertTrue(app.menuBars.menuItems["Skip Forward 30 Seconds"].waitForExistence(timeout: 5),
+                      "the Controls menu's skips say the interval")
+        XCTAssertTrue(app.menuBars.menuItems["Skip Back 30 Seconds"].exists)
+        app.typeKey(.escape, modifierFlags: [])
+
+        app.typeKey("o", modifierFlags: .command)
+        let clip = row("Test clip", in: app)
+        XCTAssertTrue(clip.waitForExistence(timeout: 60))
+        clip.click()
+        app.menuBars.menuBarItems["Item"].click()
+        let export = app.menuBars.menuItems["Export…"]
+        XCTAssertTrue(export.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.menuBars.menuItems["Send to iPhone or iPad…"].isEnabled)
+        export.click()
+        assertImporterOpensAndCancels(in: app)
+    }
+
     /// Waits until `element`'s label or value contains `text`.
     private func waitForValueOrLabel(_ element: XCUIElement, _ text: String, timeout: TimeInterval = 10) -> Bool {
         waitUntil(timeout: timeout) { element.label.contains(text) || (element.value as? String)?.contains(text) == true }

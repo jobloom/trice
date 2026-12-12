@@ -195,13 +195,16 @@ It opens one sheet:
 2. Then it has a link field and Find Video, which asks YouTube. A refusal shows its plain message in
    the sheet.
 3. The video's title, channel and length appear, with its qualities: label, codecs and size, best
-   first and chosen by default. A video the library has already says "Already in ⟨folder⟩" with
+   first. The one chosen is the quality chosen last, in the sheet or in Settings, or the best one
+   below it when the video doesn't have it (`DownloadQuality.preferred`); at first the best. Video or
+   Audio only starts as Settings has it for the kind of folder (`DownloadDefaults`): at first Audio
+   only for a Music folder. A video the library has already says "Already in ⟨folder⟩" with
    Show, and Download becomes Download Again; one downloading or waiting says so too.
    - **Title** and **Artist** say what the item is saved with. For music, the sound alone or a
      Music folder, they start cleaned (`MusicTitle`), with "Use YouTube's" to put YouTube's back;
      what the person typed is kept when the choice changes.
    - Several links in the field list the videos instead, and Download queues them all, each in the
-     quality chosen last (or the best) or as the sound alone with a cleaned title, leaving out those
+     quality chosen last (or the best one below it) or as the sound alone with a cleaned title, leaving out those
      already in the library or the downloads.
 4. **Save to** offers Unfiled and the library's folders, starting with the folder on screen. A
    YouTube link on the clipboard is filled in when the sheet opens, if macOS lets Trice read the
@@ -222,7 +225,7 @@ Failures never come as an alert. A download that can't start (YouTube refuses th
 isn't room) stays in its place in the queue with the reason and Retry, while the others go on; one
 that stops after starting says why next to Resume. While the library isn't in front, a finished or
 stopped download posts a notification, and opening it shows the item; permission is asked at the
-first download. On iPhone and iPad the sheet also has **Download over cellular**:
+first download. On iPhone and iPad the sheet, and Settings, also have **Download over cellular**:
 off at first, kept in the app's preferences, and applied to segments started or resumed after a
 change.
 

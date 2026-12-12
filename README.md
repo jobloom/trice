@@ -118,7 +118,14 @@ Tests:
   changes and a removal from it, play items put in with Play Next and Add to Queue (a film never joins
   a song's queue; a song waits in the music set aside), open the queue again after a relaunch, paused
   where it was, keep each list's layout, and read the rows' pictures from the thumbnail cache; that
-  the arrows reach the grid with the focus; and the new menu items.
+  the arrows reach the grid with the focus; and the new menu items. Settings' choices are kept for the
+  next launch: a list of films follows Play next video automatically until it has its own choice while
+  music always plays on, the skips go as far as Settings says and the Controls menu says so, a
+  download starts as Settings has it for its folder's kind and quality, and a focused control in the
+  Settings window takes Space. The Dock menu names what plays, plays, pauses, goes to the next or
+  previous song and resumes the music set aside. A song and a film with its subtitles and place go
+  to another library as a Trice transfer, into folders of the same names and kinds, and are asked
+  about when sent again; this test runs on the iPhone and iPad simulators too.
   UI tests open and cancel the Open panel from the toolbar, the File menu and ⌘O; download a video
   with the stand-in YouTube, as on the iPhone; make a folder with ⇧⌘N, import into it, move the item
   out with Move to and back by dragging it, and delete the folder keeping its item; and press the
@@ -129,14 +136,17 @@ Tests:
   subtitles to a clip, find them in Get Info and set the sleep timer; paste three links with ⌘V,
   which open the download sheet and download one after another; show the list as a grid with ⌘2,
   where a click selects, ⌘A selects all, ← moves, Return and a double-click play and the item's menu
-  has Play Next and Add to Queue, and go back to rows with ⌘1; and make a playlist with ⌘N, add items
+  has Play Next and Add to Queue, and go back to rows with ⌘1; make a playlist with ⌘N, add items
   to it from Item > Add to Playlist, take one out with ⌫ and put it back with ⌘Z, and see an item
-  chosen Play Next in Playing Next (⌥⌘U).
+  chosen Play Next in Playing Next (⌥⌘U); and open Settings with ⌘,, choose 30-second skips that
+  the Controls menu then names, and open and cancel Item > Export….
 - An iPhone and iPad UI test makes a folder, imports into it, moves the item out and back with the
   move sheet and deletes the folder keeping its item; another removes an item and brings it back
   with the banner's Undo, and marks it as watched with a swipe; another adds subtitles from an
   item's menu and finds them in Info; another makes a playlist with Add to Playlist… in an item's
-  menu, opens it, shows it as a grid and plays an item with a tap. Imports in UI tests take a generated clip instead of the Files
+  menu, opens it, shows it as a grid and plays an item with a tap; another opens Settings from the
+  gear above the folders, turns Play next video automatically off, finds it off again, and finds
+  Send to Another Device… in an item's menu. Imports in UI tests take a generated clip instead of the Files
   picker or the Open panel, and Add Subtitles… generated English subtitles
   (`TRICE_UI_TEST_IMPORTS=1`, debug builds only). A test on the simulators and the Mac imports a
   film with its SRT file, plays it and reads the subtitle's cue from the player.
@@ -326,14 +336,19 @@ or remove it.
   Import works as on iPhone: progress and Cancel below the list.
 - **Player:** AVKit's player with its inline controls: play or pause, skips of 15 seconds, the
   position, the speed, Picture in Picture, AirPlay and the volume. Full Screen and Close are in the
-  toolbar; ← and → skip 10 seconds.
+  toolbar; ← and → skip as far as Settings says, 10 seconds at first.
+- **Settings** (Trice > Settings…, ⌘,): see Settings below.
+- **The Dock icon's menu** names what plays, its title and its artist or folder, with Play or Pause,
+  Next and Previous, as Music's does, and Resume Music or Resume Video while something waits. With
+  nothing in the player, Play plays the item selected in the window.
 - **Quitting:** ⌘Q or logging out saves the position of the video that is playing, in the window or
   in Picture in Picture, and cancels a running import. Closing the window keeps Trice running, as
   Music and TV do: a video in it pauses where it is, and the Dock icon, Window > Trice or ⌘0 bring
   the window back. When macOS restores windows, the window comes back with its size, position,
   list and the item that was in the player.
 - **Sandbox:** Trice runs in the App Sandbox with the hardened runtime. It can read only the files
-  you pick or drop, and connects out only for YouTube downloads. Builds signed to run locally, CI's
+  you pick or drop, write only where you export a transfer, and connects out only for YouTube
+  downloads. Builds signed to run locally, CI's
   and those of `make app`, are signed ad hoc and keep the hardened runtime. The library is in the
   app's container, at
   `~/Library/Containers/com.jobloom.trice/Data/Library/Application Support/Trice/` (`library.json`
@@ -353,7 +368,7 @@ skip.
 | Space | Play or pause; with nothing in the player, play the selected item | Controls |
 | Return | Play the selected item (a video resumes where it stopped); during Up Next, play it now | Item |
 | ⌘← ⌘→ | Previous or next item in the queue; Previous starts the item again after 3 seconds | Controls |
-| ← → | Skip back or forward 10 seconds; in the grid, the item before or after | Controls |
+| ← → | Skip back or forward 10 seconds, or as far as Settings says; in the grid, the item before or after | Controls |
 | ⌥⌘← ⌥⌘→ | The same skips, also while you type in a text field | Controls, as ← → |
 | ↑ ↓ | Move through the list, or the grid's rows; playback goes on | |
 | ↑ ↓ on the video | Volume up or down, when the video has the focus or fills the screen | Controls, as ⌘↑ ⌘↓ |
@@ -382,10 +397,12 @@ skip.
 | ⌘0 | Show the window again | Window |
 | ⇧⌘M | Open or close the mini player | Window |
 | ⌃⌘S | Show or hide the sidebar | View |
+| ⌘, | Settings | Trice |
 
 Shuffle, Play Next Automatically, Even Loudness, the Sleep Timer, Stop After Current Item and
-Resume Music (or Resume Video) are in the Controls menu too; Play Next, Add to Queue, Add to Playlist
-and Add Subtitles… in the Item menu. The
+Resume Music (or Resume Video) are in the Controls menu too; Play Next, Add to Queue, Add to Playlist,
+Add Subtitles…, Send to iPhone or iPad… and Export… in the Item menu. In the Settings window, with
+Full Keyboard Access on, Space, the arrows and Return work the control that has the focus. The
 media keys (F7, F8, F9), Control Center and headphones play, pause and go to the previous or next
 item.
 
@@ -403,8 +420,9 @@ Playing an item makes the list it was started from its queue, fixed as it was sh
   video shows **Up Next** with the next title and picture, counts down five seconds and plays it;
   Play Now (Return) plays it at once. Cancel (Esc) and Play/Pause (Space) stop the countdown, and
   moving back before the end takes Up Next away. A finished video played again starts from its
-  beginning. Each list has **Play Next Automatically**, on at first; off, playback stops and offers
-  the next item. At the end of the list, with Repeat off, playback stops.
+  beginning. Each list has **Play Next Automatically**; off, playback stops and offers the next
+  item. Until it is turned on or off for a list, in the transport bar or the Controls menu, a list of
+  videos follows Settings' Play next video automatically, on at first, and music always plays on. At the end of the list, with Repeat off, playback stops.
 - **Shuffle** and **Repeat** (off, all, one; ⌘R) belong to the list, as its order does, and are
   kept for it.
 - **Play Next** and **Add to Queue**, in an item's menu (on the Mac also the Item menu), put items
@@ -426,7 +444,8 @@ Playing an item makes the list it was started from its queue, fixed as it was sh
 - One player plays every item, so full screen, Picture in Picture, the volume and the speed carry
   over to the next item. Videos resume where they stopped; a finished video and every song start
   from the beginning.
-- **Music:** an item without a picture shows its artwork, title, channel and a position slider.
+- **Music:** an item without a picture shows its artwork, title, channel and a position slider,
+  with buttons that skip back and forward as far as Settings says.
   Music keeps playing while you browse, when the Mac window is closed (Trice keeps running) and on
   iPhone and iPad in the background, music videos included. Window > Mini Player (⇧⌘M) on the Mac,
   and a bar at the bottom of the lists on iPhone, keep the controls at hand.
@@ -466,13 +485,55 @@ bar has Previous, Play or Pause and Next, the queue's Shuffle, Repeat and Play N
 the sleep timer, where the item is in the queue, and Resume Music or Resume Video while something
 waits. A double-click on the video goes full screen and back. The only controls that look like Previous and Next are the
 transport bar's, and they change the item; the player's own skip buttons show their seconds. On the
-Mac the player uses AVKit's inline controls, whose skips are 15 seconds (← and → skip 10), as its
+Mac the player uses AVKit's inline controls, whose skips are 15 seconds (← and → skip as Settings says), as its
 floating controls' ◀◀ and ▶▶ only scan. The toolbar's Full Screen, or View > Enter Full Screen
 (⌃⌘F), shows the player alone, and Esc leaves. Other apps' audio stops only
 when playback starts, and can resume when it ends. The volume, set with the player's slider or ⌘↑
 and ⌘↓, is kept for the next item and launch. Progress saves every five seconds, when the app leaves
 the foreground and when playback ends. Codec and track availability depend on the file and device;
 a film's own subtitle files are listed in the player's subtitle menu (see Subtitles under Library).
+
+## Settings
+
+Trice > Settings… (⌘,) on the Mac, and the gear above the folders on iPhone and iPad. Each choice
+is kept at once.
+
+- **Play next video automatically**, on at first: a finished video counts down five seconds to the
+  next one; off, the next one waits for Play. It is the choice of every list of videos that has
+  none of its own: Play Next Automatically, turned on or off for a list in the transport bar or
+  the Controls menu, stays that list's. Music always plays on. Lists from an earlier version keep
+  Play Next Automatically off where it was turned off, and otherwise follow this setting.
+- **Skips:** 5, 10, 15, 30, 45 or 60 seconds, 10 at first, for ← and → and Controls > Skip Back and
+  Skip Forward on the Mac (the menu names it, "Skip Forward 30 Seconds") and the skip buttons of an
+  item without a picture. The player's own skip buttons are AVKit's: 15 seconds on the Mac, 10 on
+  iPhone and iPad.
+- **Even Loudness**, as in the Controls menu and the player's ⋯ menu.
+- **Downloads:** what the download sheet starts with for each kind of folder, at first Audio only
+  for a Music folder and the video for a Video folder or Unfiled; the video quality it starts with,
+  the best or a resolution (a quality chosen in the sheet becomes the new one); and on iPhone and
+  iPad, Download over cellular.
+
+## Sending to another device
+
+Items or a whole folder go to an iPhone, iPad or Mac with Trice as a **Trice transfer**, a
+"Name.trice" package that AirDrop and Files carry as one document and Trice there imports.
+
+- **On the Mac:** Item > Send to iPhone or iPad… (also in an item's menu, and a folder's menu in the
+  sidebar for the whole folder) opens AirDrop with it; Export… saves it where you choose, such as
+  iCloud Drive, to open on the iPhone from the Files app.
+- **On iPhone and iPad:** Send to Another Device… in an item's or a folder's menu, or the player's ⋯
+  menu, opens the share sheet: AirDrop, or Save to Files.
+- **Receiving:** AirDrop opens a transfer in Trice; one in Files, or in Finder on a Mac, opens with
+  Trice, and Import (⌘O, File > Import…, or a drop on the window) takes one too. Each item goes into
+  the library's folder of the same name, or a new folder of the same kind (Music or Video), or
+  Unfiled, with its title, artist or channel, YouTube link, artwork, loudness, its own subtitles
+  and, for a video, where it was and whether it was watched. Items the library has already are
+  asked about first, as for any import, so sending a folder again adds only what is new. On iPhone
+  and iPad the copy iOS hands Trice is deleted once it is imported; a transfer opened from Files or
+  Finder stays where it is.
+- A transfer holds Trice's own copies: on the same disk each file is a clone, so making one takes no
+  time and no space. It is packed in Trice's temporary folder, which the next launch empties.
+  `Contents.json` inside lists the items; Trice reads only regular files inside the package.
 
 ## YouTube downloads (personal use only)
 
@@ -484,8 +545,8 @@ video is your responsibility. Trice shows this notice before the first download.
 Choose **Download from YouTube** in the toolbar (on the Mac also File > Download from YouTube…,
 ⇧⌘D). Accept the notice once, paste a link and choose Find Video, pick a quality and choose
 Download. On the Mac a link dropped on the window or pasted with ⌘V opens the sheet ready; on iPad
-a link dragged from Safari does. On iPhone and iPad, **Download over cellular** in the same sheet is
-off at first, so downloads wait for Wi-Fi.
+a link dragged from Safari does. On iPhone and iPad, **Download over cellular**, in the same sheet
+and in Settings, is off at first, so downloads wait for Wi-Fi.
 
 - **Saved as.** The sheet shows the title and artist the item is saved with, to change before
   downloading. For music, the sound alone or a Music folder, Trice suggests them cleaned:
@@ -499,7 +560,7 @@ off at first, so downloads wait for Wi-Fi.
   Resume puts a stopped download next in line. The queue, with the download that was running, goes
   on after Trice is opened again.
 - **Several links at once.** Links pasted together, or dropped from a browser, are listed in the
-  sheet and queued with one Download, each in the quality chosen last, or the best, or as audio only
+  sheet and queued with one Download, each in the quality chosen last (or the best below it), or as audio only
   with a cleaned title; those the library or the downloads have already are left out.
 - **Problems stay in their row.** A download that can't start, such as a video YouTube refuses,
   says why and waits for Retry while the others go on; one that stops says why next to Resume and
@@ -514,12 +575,14 @@ off at first, so downloads wait for Wi-Fi.
   - DRM-protected videos (Widevine, FairPlay, PlayReady);
   - purchases, rentals and Premium-only content;
   - private, members-only and age-restricted videos.
-- **Video or Audio only.** The sheet starts with the folder on screen as Save to, and with Audio
-  only for a Music folder.
+- **Video or Audio only.** The sheet starts with the folder on screen as Save to, and with what
+  Settings has for that kind of folder: at first Audio only for a Music folder, and the video for a
+  Video folder or Unfiled.
   - Video: a quality from those your device can play, up to 1080p in H.264 on every device and up
     to 2160p (4320p where offered), 60 fps and HDR in AV1 on devices with an A17 Pro, M3 or later
-    chip. Picture and sound are combined into one MP4 without re-encoding. The quality chosen last
-    is chosen again when the next video has it.
+    chip. Picture and sound are combined into one MP4 without re-encoding. The quality chosen last,
+    in the sheet or in Settings, is chosen again when the next video has it, and otherwise the best
+    one below it; at first, the best.
   - Audio only: YouTube's AAC sound, about 128 kbps or 1 MB a minute, saved as M4A without
     re-encoding or a picture.
 - Downloads resume after a failure or a cancel; on iPhone and iPad they continue in the
@@ -599,6 +662,16 @@ Simulators and the core tests do not cover these. Run them from Xcode on an iPho
     paused, with the one added.
 22. Show a Video folder as a grid with the toolbar's button, in portrait and landscape and on iPad in
     Split View: the pictures fill two or more columns, a tap plays, and Select picks several.
+23. Open Settings from the gear above the folders: turn Play next video automatically off and play a
+    film in a Video folder: at its end the next one waits for Play; a song in a Music folder still
+    goes on to the next. Set the skips to 30 seconds and play a song without a picture: its buttons
+    skip 30 seconds. Set Music folders to Video and open the download sheet in a Music folder: it
+    starts with the video.
+24. On the Mac, AirDrop a Music folder to the iPhone (the folder's menu, Send to iPhone or iPad…):
+    Trice opens and imports the songs into a Music folder of the same name, with their titles,
+    artists and artwork, and nothing is left in Files. Send the folder again: Trice asks about the
+    songs it has, and Skip adds none. From the iPhone, Send to Another Device… a film with subtitles
+    to the Mac: Trice there imports it into its folder, with its subtitles and where it was.
 
 ## Mac checklist before release
 
@@ -680,6 +753,16 @@ Intel.
 28. Launch with a library of videos without artwork and `log stream --predicate 'process == "Trice"'`
     running: the rows' frames are made a few at a time, once, and the next launch shows them at once
     with no burst of decoding.
+29. Trice > Settings… (⌘,): turn Play next video automatically off; a film at its end waits for Play,
+    unless Controls > Play Next Automatically was turned on for its list. Choose 30-second skips: ←
+    and → skip 30 seconds, and Controls says Skip Back 30 Seconds. With Full Keyboard Access on, Tab
+    to a checkbox in Settings and press Space: it toggles, and nothing pauses.
+30. Right-click Trice's Dock icon while a song plays: its title and artist, Pause, Next and Previous;
+    each does what it says. Play a film: the menu offers Resume Music.
+31. Select a few songs and choose Item > Send to iPhone or iPad…: AirDrop opens, and the iPhone
+    imports them into the same folders. Choose Export… and save to iCloud Drive: on the iPhone, open
+    the file from the Files app: Trice imports it. Double-click a transfer in Finder: Trice imports it
+    and the file stays where it is.
 
 This milestone covers the local-video workflow selected for #1. Transfer and sync need separate
 design and device validation.

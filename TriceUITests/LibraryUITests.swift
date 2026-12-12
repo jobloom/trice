@@ -213,6 +213,51 @@ final class LibraryUITests: XCTestCase {
         XCTAssertTrue(app.buttons["next-item"].waitForExistence(timeout: 30), "a tap plays")
     }
 
+    /// Settings (#9, P1-9) and sending (P2-12): the gear above the folders opens Settings, whose
+    /// choices are kept, and an item's menu offers Send to Another Device…. A generated clip stands in
+    /// for the Files picker (debug builds only).
+    func testSettingsAndSendToAnotherDevice() {
+        let app = XCUIApplication()
+        if UIDevice.current.userInterfaceIdiom == .pad { XCUIDevice.shared.orientation = .landscapeLeft }
+        app.launchEnvironment["TRICE_UI_TEST_LIBRARY"] = "1"
+        app.launchEnvironment["TRICE_UI_TEST_IMPORTS"] = "1"
+        app.launch()
+
+        let add = app.buttons.matching(identifier: "import-video").firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 20))
+        add.tap()
+        let clip = row("Test clip", in: app)
+        XCTAssertTrue(clip.waitForExistence(timeout: 60))
+
+        showFolders(app)
+        app.buttons["settings"].tap()
+        let playsNext = app.switches["settings-play-next-video"]
+        XCTAssertTrue(playsNext.waitForExistence(timeout: 10), "the gear opens Settings")
+        XCTAssertEqual(playsNext.value as? String, "1", "on at first")
+        XCTAssertTrue(app.switches["settings-even-loudness"].exists)
+        XCTAssertTrue(element("settings-skip-interval", in: app).exists)
+        let music = element("settings-music-download", in: app)
+        if !music.waitForExistence(timeout: 3) { app.swipeUp() }
+        XCTAssertTrue(music.waitForExistence(timeout: 5), "and the downloads' choices")
+        if !playsNext.isHittable { app.swipeDown() }
+        // The switch itself, at the row's trailing end.
+        playsNext.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertEqual(playsNext.value as? String, "0")
+        app.buttons["settings-done"].tap()
+        XCTAssertTrue(playsNext.waitForNonExistence(timeout: 10))
+
+        app.buttons["settings"].tap()
+        XCTAssertTrue(playsNext.waitForExistence(timeout: 10))
+        XCTAssertEqual(playsNext.value as? String, "0", "the choice is kept")
+        app.buttons["settings-done"].tap()
+
+        element("all", in: app).tap()
+        XCTAssertTrue(clip.waitForExistence(timeout: 10))
+        clip.press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["Send to Another Device…"].firstMatch.waitForExistence(timeout: 10),
+                      "the item's menu offers Send to Another Device…")
+    }
+
     /// The folders: one step back on iPhone, beside the list on iPad.
     private func showFolders(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         let newFolder = app.buttons["new-folder"]
