@@ -34,4 +34,23 @@ import Testing
     func rejectsEverythingElse(_ text: String) {
         #expect(YouTubeLink(text) == nil)
     }
+
+    /// Several links pasted or dropped at once (#9, P1-7), in their order and each video once.
+    @Test func findsEveryLinkInText() {
+        let text = """
+        Watch these: https://youtu.be/SkVqJ1SGeL0?si=abc, <https://www.youtube.com/watch?v=Fx7_q2Lr9aZ>
+        and "music.youtube.com/watch?v=dQw4w9WgXcQ" (again https://www.youtube.com/watch?v=SkVqJ1SGeL0).
+        Not https://vimeo.com/76979871 or https://www.youtube.com/playlist?list=PL0000000000.
+        """
+        #expect(YouTubeLink.all(in: text).map(\.videoID) == ["SkVqJ1SGeL0", "Fx7_q2Lr9aZ", "dQw4w9WgXcQ"])
+        #expect(YouTubeLink.all(in: "https://youtu.be/SkVqJ1SGeL0\nhttps://youtu.be/Fx7_q2Lr9aZ\n").count == 2)
+    }
+
+    @Test func aBareVideoIDCountsOnlyAlone() {
+        #expect(YouTubeLink.all(in: "  SkVqJ1SGeL0 ").map(\.videoID) == ["SkVqJ1SGeL0"])
+        // "Interesting" has eleven letters, as a video ID does; in a sentence it is a word.
+        #expect(YouTubeLink.all(in: "Interesting video at https://youtu.be/SkVqJ1SGeL0").map(\.videoID) == ["SkVqJ1SGeL0"])
+        #expect(YouTubeLink.all(in: "Interesting things").isEmpty)
+        #expect(YouTubeLink.all(in: "").isEmpty)
+    }
 }

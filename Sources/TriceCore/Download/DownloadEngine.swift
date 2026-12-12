@@ -4,9 +4,11 @@ import Foundation
 public struct YouTubeVideo: Sendable, Identifiable {
     public var id: String { videoID }
     public let videoID: String
-    public let title: String
-    /// The channel's name, which the library keeps as the item's channel, also its artist.
-    public let author: String?
+    /// The title the item is saved with: YouTube's, or one the person chose before downloading.
+    public var title: String
+    /// The channel's name, which the library keeps as the item's channel, also its artist; or the
+    /// artist the person chose before downloading.
+    public var author: String?
     /// Seconds, as YouTube states it. The library stores the length read from the finished file.
     public let duration: Double
     /// The watch page, which the library keeps as the video's source.
