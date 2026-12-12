@@ -528,9 +528,10 @@ Items or a whole folder go to an iPhone, iPad or Mac with Trice as a **Trice tra
   the library's folder of the same name, or a new folder of the same kind (Music or Video), or
   Unfiled, with its title, artist or channel, YouTube link, artwork, loudness, its own subtitles
   and, for a video, where it was and whether it was watched. Items the library has already are
-  asked about first, as for any import, so sending a folder again adds only what is new. On iPhone
-  and iPad the copy iOS hands Trice is deleted once it is imported; a transfer opened from Files or
-  Finder stays where it is.
+  asked about first, as for any import, so sending a folder again adds only what is new. Then the
+  first item shows in its list; on the Mac the library window opens for it if it was closed. On
+  iPhone and iPad the copy iOS hands Trice is deleted once it is imported; a transfer opened from
+  Files or Finder stays where it is.
 - A transfer holds Trice's own copies: on the same disk each file is a clone, so making one takes no
   time and no space. It is packed in Trice's temporary folder, which the next launch empties.
   `Contents.json` inside lists the items; Trice reads only regular files inside the package.

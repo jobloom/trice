@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import TriceCore
 import UserNotifications
@@ -41,6 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let library = LibraryModel()
     let window = LibraryWindowState()
     private var keyMonitor: Any?
+    private var revealObserver: AnyCancellable?
     private var isQuitting = false
     private var hasReplied = false
 
@@ -55,8 +57,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Shows an item in the library window, from a finished download's notification: the window
     /// opens if it was closed, as Window > Trice (⌘0) opens it.
     private func show(_ id: UUID) {
-        NSApp.activate()
         library.reveal(id)
+        showLibraryWindow()
+    }
+
+    /// Brings Trice to the front with its library window, which opens if it was closed.
+    private func showLibraryWindow() {
+        NSApp.activate()
         let isOpen = NSApp.windows.contains { $0.identifier == LibraryWindowState.windowIdentifier && $0.isVisible }
         if !isOpen, let (menu, index) = Self.showLibraryItem(in: NSApp.mainMenu) { menu.performActionForItem(at: index) }
     }
@@ -89,6 +96,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // An item to show, such as the first of a transfer opened from Finder or AirDrop, brings the
+        // library window back if it was closed.
+        revealObserver = library.$revealRequest.compactMap { $0 }.receive(on: RunLoop.main).sink { [weak self] _ in
+            MainActor.assumeIsolated { self?.showLibraryWindow() }
+        }
         // Local monitors run on the main thread, before the menus look for a key equivalent.
         let window = window
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
