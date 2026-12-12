@@ -324,14 +324,44 @@ final class LibraryUITests: XCTestCase {
         guard let trice = shareSheetApp("Trice", in: app) else { return XCTFail("the share sheet lists Trice") }
         trice.tap()
 
-        XCTAssertTrue(app.staticTexts["YouTube downloads are for personal use"].waitForExistence(timeout: 30),
-                      "Trice's download sheet opens, with the notice the first time")
+        guard app.staticTexts["YouTube downloads are for personal use"].waitForExistence(timeout: 30) else {
+            keepScreen(of: app, named: "After sharing")
+            return XCTFail("Trice's download sheet opens, with the notice the first time")
+        }
         app.buttons["accept-notice"].tap()
         let link = app.textFields["youtube-link"]
         XCTAssertTrue(link.waitForExistence(timeout: 10))
         XCTAssertEqual(link.value as? String, "https://www.youtube.com/watch?v=UiTestVideo", "with the link shared")
         XCTAssertTrue(app.buttons["quality-360p"].waitForExistence(timeout: 90), "which is looked up")
         XCTAssertTrue(app.staticTexts["Sunrise over the bay"].exists)
+    }
+
+    /// The link Trice's share extension opens Trice with (#9, P2-13), on its own: the download sheet
+    /// opens with the video, looked up, over the library's own sheet, which closes.
+    func testTheShareExtensionsLinkOpensTheDownloadSheet() {
+        let app = XCUIApplication()
+        if UIDevice.current.userInterfaceIdiom == .pad { XCUIDevice.shared.orientation = .landscapeLeft }
+        app.launchEnvironment["TRICE_UI_TEST_LIBRARY"] = "1"
+        app.launchEnvironment["TRICE_UI_TEST_YOUTUBE"] = "1"
+        app.launch()
+
+        XCTAssertTrue(app.buttons.matching(identifier: "download-video").firstMatch.waitForExistence(timeout: 60),
+                      "downloads are ready")
+        showFolders(app)
+        app.buttons["settings"].tap()
+        XCTAssertTrue(app.buttons["settings-done"].waitForExistence(timeout: 10), "Settings is open")
+        app.open(URL(string: "com.jobloom.trice://download?v=UiTestVideo")!)
+
+        guard app.staticTexts["YouTube downloads are for personal use"].waitForExistence(timeout: 30) else {
+            keepScreen(of: app, named: "After opening the link")
+            return XCTFail("the download sheet opens, with the notice the first time")
+        }
+        XCTAssertFalse(app.buttons["settings-done"].exists, "in place of Settings")
+        app.buttons["accept-notice"].tap()
+        let link = app.textFields["youtube-link"]
+        XCTAssertTrue(link.waitForExistence(timeout: 10))
+        XCTAssertEqual(link.value as? String, "https://www.youtube.com/watch?v=UiTestVideo")
+        XCTAssertTrue(app.buttons["quality-360p"].waitForExistence(timeout: 90), "which is looked up")
     }
 
     /// An app in the share sheet's row of apps, which is scrolled sideways until it shows. Nil when

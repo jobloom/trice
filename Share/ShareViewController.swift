@@ -35,6 +35,8 @@ final class ShareViewController: UIViewController {
     private func handOff() async {
         let items = extensionContext?.inputItems.compactMap { $0 as? NSExtensionItem } ?? []
         let links = await SharedLinks.links(in: items)
+        note("shared " + items.flatMap { $0.attachments ?? [] }.map { $0.registeredTypeIdentifiers.joined(separator: "+") }
+                .joined(separator: ", ") + ", \(links.count) links")
         guard let url = SharedLinks.url(for: links) else {
             status.phase = .noVideo
             return
@@ -52,6 +54,13 @@ final class ShareViewController: UIViewController {
         extensionContext?.completeRequest(returningItems: nil)
     }
 
+    /// What happened, shown in debug builds when the links can't be handed over, for UI tests to read.
+    private func note(_ text: @autoclosure () -> String) {
+        #if DEBUG
+        status.detail += (status.detail.isEmpty ? "" : "; ") + text()
+        #endif
+    }
+
     /// Opens `url`, which brings Trice forward with it. A share extension has no API of its own for
     /// that (`NSExtensionContext.open` serves widgets only), so it asks the application object its
     /// view belongs to, through UIKit's `open(_:options:completionHandler:)`, as an app does; Swift
@@ -60,21 +69,27 @@ final class ShareViewController: UIViewController {
     private func open(_ url: URL) async -> Bool {
         let selector = NSSelectorFromString("openURL:options:completionHandler:")
         var responder: UIResponder? = self
+        var chain: [String] = []
         while let current = responder {
+            chain.append("\(type(of: current))")
             if current is UIApplication, let method = class_getInstanceMethod(type(of: current), selector) {
                 typealias Open = @convention(c) (AnyObject, Selector, NSURL, NSDictionary,
                                                  (@convention(block) (Bool) -> Void)?) -> Void
                 let open = unsafeBitCast(method_getImplementation(method), to: Open.self)
-                return await withCheckedContinuation { continuation in
+                let opened = await withCheckedContinuation { continuation in
                     let answer = Answer(continuation)
-                    open(current, selector, url as NSURL, NSDictionary()) { opened in answer.give(opened) }
+                    open(current, selector, url as NSURL, NSDictionary()) { success in answer.give(success) }
                     // UIKit answers at once; should it not, the extension doesn't wait forever.
                     DispatchQueue.main.asyncAfter(deadline: .now() + 5) { answer.give(false) }
                 }
+                note("\(type(of: current)) answered \(opened)")
+                return opened
             }
             responder = current.next
         }
-        return await extensionContext?.open(url) ?? false
+        let opened = await extensionContext?.open(url) ?? false
+        note("no application in " + chain.joined(separator: " > ") + "; the extension context answered \(opened)")
+        return opened
     }
 }
 
@@ -94,6 +109,8 @@ private final class Answer {
 private final class ShareStatus: ObservableObject {
     enum Phase { case opening, noVideo, notOpened }
     @Published var phase = Phase.opening
+    /// What happened, in debug builds.
+    @Published var detail = ""
 }
 
 private struct ShareCard: View {
@@ -114,6 +131,11 @@ private struct ShareCard: View {
                 Text("The link is copied. Open Trice, choose Download from YouTube and paste it.")
                     .multilineTextAlignment(.center).foregroundStyle(.secondary)
             }
+            #if DEBUG
+            if status.phase != .opening, !status.detail.isEmpty {
+                Text(status.detail).font(.caption2).foregroundStyle(.secondary).accessibilityIdentifier("share-detail")
+            }
+            #endif
             if status.phase != .opening {
                 Button("Done", action: done)
                     .buttonStyle(.borderedProminent)

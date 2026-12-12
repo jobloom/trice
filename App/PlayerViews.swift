@@ -100,14 +100,14 @@ struct TransportBar: View {
         .background(.bar)
         #else
         VStack(spacing: 12) {
-            VStack(spacing: 2) {
-                if !video.isAudio {
+            if !video.isAudio {
+                VStack(spacing: 2) {
                     Text(video.title).font(.headline).lineLimit(1)
                     Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                } else if let position = model.queuePosition {
-                    // The music panel above names the song and its artist.
-                    Text(position).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
+            } else if let position = model.queuePosition {
+                // The music panel above names the song and its artist.
+                Text(position).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             HStack {
                 shuffle
