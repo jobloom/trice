@@ -33,26 +33,6 @@ jobs:
       - run: make check
       - run: make app
       - run: make test
-      # A test host that crashed leaves a crash report; its crashed thread says where.
-      - name: Show the test host's crash report
-        if: failure()
-        run: |
-          shopt -s nullglob
-          for report in ~/Library/Logs/DiagnosticReports/TriceTestHost*.ips; do
-            echo "== $report"
-            python3 -I - "$report" <<'PY'
-          import json, sys
-          lines = open(sys.argv[1]).read().split("\n", 1)
-          body = json.loads(lines[1])
-          print("exception:", json.dumps(body.get("exception")), json.dumps(body.get("termination", {}).get("indicator")))
-          images = body.get("usedImages", [])
-          thread = body["threads"][body.get("faultingThread", 0)]
-          print("thread:", thread.get("name") or thread.get("queue") or "")
-          for frame in thread.get("frames", [])[:40]:
-              image = images[frame["imageIndex"]].get("name", "?") if frame.get("imageIndex", -1) < len(images) else "?"
-              print(f"  {image:32} {frame.get('symbol', hex(frame.get('imageOffset', 0)))}")
-          PY
-          done
   ios:
     runs-on: macos-15
     timeout-minutes: 25
