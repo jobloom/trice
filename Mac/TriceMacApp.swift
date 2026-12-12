@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import TriceCore
+import UserNotifications
 
 @main
 struct TriceMacApp: App {
@@ -41,6 +42,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
         // Trice has one library window; tabs would only show the same library again.
         NSWindow.allowsAutomaticWindowTabbing = false
+        // Set before launching ends, so a notification that launches Trice is handled too.
+        if DownloadNotices.shared.isEnabled { UNUserNotificationCenter.current().delegate = DownloadNotices.shared }
+        DownloadNotices.shared.open = { [weak self] id in self?.show(id) }
+    }
+
+    /// Shows an item in the library window, from a finished download's notification: the window
+    /// opens if it was closed, as Window > Trice (⌘0) opens it.
+    private func show(_ id: UUID) {
+        NSApp.activate()
+        library.reveal(id)
+        let isOpen = NSApp.windows.contains { $0.identifier == LibraryWindowState.windowIdentifier && $0.isVisible }
+        if !isOpen, let (menu, index) = Self.showLibraryItem(in: NSApp.mainMenu) { menu.performActionForItem(at: index) }
+    }
+
+    /// Window > Trice, the menu item that brings the library window back.
+    private static func showLibraryItem(in menu: NSMenu?) -> (NSMenu, Int)? {
+        guard let menu else { return nil }
+        for (index, item) in menu.items.enumerated() {
+            if item.title == Shortcuts.showLibrary.title, item.keyEquivalent == String(Shortcuts.showLibrary.press.menuCharacter) {
+                return (menu, index)
+            }
+            if let found = showLibraryItem(in: item.submenu) { return found }
+        }
+        return nil
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

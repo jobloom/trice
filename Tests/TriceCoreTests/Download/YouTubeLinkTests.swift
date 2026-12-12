@@ -53,4 +53,19 @@ import Testing
         #expect(YouTubeLink.all(in: "Interesting things").isEmpty)
         #expect(YouTubeLink.all(in: "").isEmpty)
     }
+
+    /// A drop or a paste: links to download, files to import, and what Trice can't add.
+    @Test func sortsWhatADropOrAPasteBrings() throws {
+        let link = try #require(URL(string: "https://www.youtube.com/watch?v=SkVqJ1SGeL0"))
+        let file = URL(fileURLWithPath: "/tmp/Holiday.mp4")
+        let other = try #require(URL(string: "https://vimeo.com/76979871"))
+        // A browser's drag brings the address and its text: the video counts once.
+        let dropped = Intake(urls: [link, file, other], texts: [link.absoluteString, "youtu.be/Fx7_q2Lr9aZ", "hello"])
+        #expect(dropped.links.map(\.videoID) == ["SkVqJ1SGeL0", "Fx7_q2Lr9aZ"])
+        #expect(dropped.files == [file])
+        #expect(dropped.unusable == 2)
+        #expect(!dropped.isEmpty)
+        #expect(Intake(urls: [other], texts: ["no link here"]).isEmpty)
+        #expect(YouTubeLink("SkVqJ1SGeL0")?.shortText == "youtu.be/SkVqJ1SGeL0")
+    }
 }

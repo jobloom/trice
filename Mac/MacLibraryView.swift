@@ -20,12 +20,14 @@ struct MacLibraryView: View {
     private var nowPlayingVideo: Video? { model.videos.first { $0.id == model.nowPlaying } }
     /// Where imports and downloads go: the folder on screen, else Unfiled.
     private var destination: UUID? { currentScope.folderID }
-    private var canImport: Bool { model.isAvailable && !model.isReadOnly && model.importing == nil }
+    /// A second import waits for the one running, so importing is always possible.
+    private var canImport: Bool { model.isAvailable && !model.isReadOnly }
     private var canDownload: Bool { model.downloads != nil && !model.isReadOnly }
     private var canChange: Bool { model.isAvailable && !model.isReadOnly }
     private var isPresenting: Bool {
         state.showDownload || state.info != nil || state.removing != nil || state.folderSheet != nil
             || state.deletingFolder != nil || state.removingWatched != nil || model.problem != nil
+            || model.duplicateImport != nil
     }
 
     var body: some View {
@@ -41,6 +43,9 @@ struct MacLibraryView: View {
                 if let id = state.scope?.folderID, !folders.contains(where: { $0.id == id }) { state.scope = .all }
             }
             .onChange(of: model.isLoading) { _, isLoading in if !isLoading { restoreState() } }
+            // A download's notification asks to show its item, also when the window reopens for it.
+            .onChange(of: model.revealRequest) { _, _ in revealIfAsked() }
+            .onAppear { revealIfAsked() }
     }
 
     /// The split view; in full screen with something in the player, the player alone. A split view
@@ -100,6 +105,9 @@ struct MacLibraryView: View {
             state.isDropTargeted = targeted && canImport
         }
         .overlay { if state.isDropTargeted, state.dropTarget == nil { DropHighlight() } }
+        // Edit > Paste (⌘V) outside a text field: YouTube links open the download sheet filled in,
+        // files copied in Finder are imported into the list on screen.
+        .onPasteCommand(of: [.fileURL, .url, .plainText]) { providers in paste(providers) }
     }
 
     private func withDialogs(_ content: some View) -> some View {
@@ -113,8 +121,15 @@ struct MacLibraryView: View {
         }
         .sheet(isPresented: $state.showDownload) {
             if let downloads = model.downloads {
-                DownloadSheet(downloads: downloads, folders: model.folders)
+                DownloadSheet(downloads: downloads, folders: model.folders) { video in model.reveal(video.id) }
             }
+        }
+        .confirmationDialog(model.duplicateImport?.title ?? "", isPresented: Binding(
+            get: { model.duplicateImport != nil }, set: { if !$0 { model.duplicateImport = nil } }
+        ), titleVisibility: .visible, presenting: model.duplicateImport) { duplicate in
+            duplicateImportButtons(duplicate, model: model) { video in model.reveal(video.id) }
+        } message: { duplicate in
+            Text(duplicate.message)
         }
         .confirmationDialog(state.removing.map(removalTitle) ?? "", isPresented: Binding(
             get: { state.removing != nil }, set: { if !$0 { state.removing = nil } }
@@ -280,6 +295,9 @@ struct MacLibraryView: View {
                         .buttonStyle(.link)
                         .padding(.horizontal, 12).padding(.vertical, 6)
                         .background(.bar)
+                }
+                if let problem = model.backgroundProblem {
+                    BackgroundProblemBanner(problem: problem) { model.backgroundProblem = nil }
                 }
                 if let status = model.importing {
                     ImportProgressBar(status: status) { model.cancelImport() }
@@ -456,9 +474,11 @@ struct MacLibraryView: View {
 
     private func openImporter() { runImporter(replacing: nil) }
 
-    /// Opens the YouTube sheet, set to download into the folder on screen.
-    private func openDownload() {
-        model.downloads?.prepare(destination: destination, kind: model.folder(destination)?.kind)
+    /// Opens the YouTube sheet, set to download into the folder on screen; with `links`, from a drop
+    /// or a paste, into `folderID`, with the links filled in.
+    private func openDownload(into folderID: UUID? = nil, links: [YouTubeLink] = []) {
+        let folderID = links.isEmpty ? destination : folderID
+        model.downloads?.prepare(destination: folderID, kind: model.folder(folderID)?.kind, links: links)
         state.showDownload = true
     }
 
@@ -514,15 +534,69 @@ struct MacLibraryView: View {
             }
             return true
         }
-        let files = urls.filter(\.isFileURL).map(Self.filePathURL)
-        if !files.isEmpty, files.allSatisfy(SubtitleFile.isSubtitle) {
+        return add(Intake(urls: urls.map(Self.filePathURL)), on: target)
+    }
+
+    /// What a drop or a paste brings to `target`. Subtitle files alone go with the film playing or
+    /// selected; files from Finder are imported, any subtitles with them; YouTube links dragged from
+    /// a browser or pasted open the download sheet filled in.
+    @discardableResult
+    private func add(_ intake: Intake, on target: LibraryScope) -> Bool {
+        if !intake.files.isEmpty, intake.links.isEmpty, intake.files.allSatisfy(SubtitleFile.isSubtitle) {
             guard canChange, let video = subtitleTarget else { return false }
-            Task { await model.addSubtitles(files, to: video) }
+            Task { await model.addSubtitles(intake.files, to: video) }
             return true
         }
-        guard canImport, !files.isEmpty else { return false }
-        model.startImport(files, into: target.folderID, subtitlesFor: subtitleTarget)
-        return true
+        guard canImport else { return false }
+        return model.add(intake, into: target.folderID, subtitlesFor: subtitleTarget) { links in
+            openDownload(into: target.folderID, links: links)
+        }
+    }
+
+    /// Edit > Paste in the window: what was copied is added as a drop on the list on screen is.
+    private func paste(_ providers: [NSItemProvider]) {
+        guard canChange else { return }
+        let scope = currentScope
+        loadIntake(from: providers) { intake in add(intake, on: scope) }
+    }
+
+    /// Reads what a paste carries: file and web addresses, and text that may hold links.
+    private func loadIntake(from providers: [NSItemProvider], then handle: @escaping @MainActor (Intake) -> Void) {
+        let group = DispatchGroup()
+        let urls = URLCollector()
+        let texts = URLCollector.Texts()
+        for provider in providers {
+            if provider.canLoadObject(ofClass: NSURL.self) {
+                group.enter()
+                _ = provider.loadObject(ofClass: NSURL.self) { object, _ in
+                    if let url = object as? URL { urls.add(url) }
+                    group.leave()
+                }
+            } else if provider.canLoadObject(ofClass: NSString.self) {
+                group.enter()
+                _ = provider.loadObject(ofClass: NSString.self) { object, _ in
+                    if let text = object as? String { texts.add(text) }
+                    group.leave()
+                }
+            }
+        }
+        group.notify(queue: .main) {
+            MainActor.assumeIsolated { handle(Intake(urls: urls.urls.map(Self.filePathURL), texts: texts.all)) }
+        }
+    }
+
+    /// Shows the item a notification or Show asked for: its list, the item selected and in view.
+    private func revealIfAsked() {
+        guard let id = model.revealRequest, model.isAvailable else { return }
+        model.revealRequest = nil
+        guard let scope = model.scope(showing: id) else { return }
+        state.scope = scope
+        state.search = ""
+        // After the list has changed to that scope.
+        Task { @MainActor in
+            state.selection = [id]
+            state.reveal = id
+        }
     }
 
     /// Reads the URLs a drop carries: library items dragged from a list, or files from Finder.
@@ -617,6 +691,16 @@ private final class URLCollector: @unchecked Sendable {
     var urls: [URL] { lock.withLock { collected } }
 
     func add(_ url: URL) { lock.withLock { collected.append(url) } }
+
+    /// The text a paste carries, collected the same way.
+    final class Texts: @unchecked Sendable {
+        private let lock = NSLock()
+        private var collected: [String] = []
+
+        var all: [String] { lock.withLock { collected } }
+
+        func add(_ text: String) { lock.withLock { collected.append(text) } }
+    }
 }
 
 /// Names the library's window, so that full screen and Esc know it from the mini player, and hands

@@ -3,14 +3,22 @@ import AVFoundation
 import Foundation
 
 /// Stands in for YouTube while the UI tests run with `TRICE_UI_TEST_YOUTUBE=1`, in debug builds
-/// only, so that no test ever reaches the real site. It answers the player API for one invented
+/// only, so that no test ever reaches the real site. It answers the player API for any invented
 /// video in two qualities, and serves picture and sound generated in the background when the app
 /// starts, each after a short wait so that the download's progress stays on screen long enough to
 /// check. A request that arrives before the media is ready waits for it.
+///
+/// `videoID` is "Sunrise over the bay"; `songID` a music video named the way YouTube names them,
+/// on a VEVO channel; `removedID` a video its uploader removed, which is refused. Any other video ID
+/// is "Stand-in video <ID>". The Mac app's unit tests use it too.
 final class UITestYouTube: URLProtocol {
     static let environmentKey = "TRICE_UI_TEST_YOUTUBE"
     static let videoID = "UiTestVideo"
     static let title = "Sunrise over the bay"
+    static let songID = "UiTestSong1"
+    static let songTitle = "Trice Band - Morning Song (Official Video) [4K]"
+    static let songChannel = "TriceBandVEVO"
+    static let removedID = "UiTestGone1"
 
     static var isEnabled: Bool { ProcessInfo.processInfo.environment[environmentKey] == "1" }
 
@@ -119,7 +127,7 @@ final class UITestYouTube: URLProtocol {
     private static func reply(to request: URLRequest) -> Reply {
         guard let url = request.url else { return Reply(status: 400) }
         if url.path == "/youtubei/v1/player" {
-            return Reply(headers: ["Content-Type": "application/json"], body: playerAnswer())
+            return Reply(headers: ["Content-Type": "application/json"], body: playerAnswer(for: requestedVideoID(request)))
         }
         let itag = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
             .first { $0.name == "itag" }?.value.flatMap(Int.init)
@@ -138,9 +146,37 @@ final class UITestYouTube: URLProtocol {
                      body: bytes.subdata(in: bounds[0]..<(upper + 1)), delay: 1.5)
     }
 
-    /// A player answer in YouTube's shape for the invented video. Its addresses are on a domain
+    /// The video a player request asks about: the `videoId` of its JSON body, which URLSession hands
+    /// a protocol as a stream.
+    private static func requestedVideoID(_ request: URLRequest) -> String {
+        var body = request.httpBody ?? Data()
+        if body.isEmpty, let stream = request.httpBodyStream {
+            stream.open()
+            defer { stream.close() }
+            var buffer = [UInt8](repeating: 0, count: 4096)
+            while stream.hasBytesAvailable {
+                let count = stream.read(&buffer, maxLength: buffer.count)
+                guard count > 0 else { break }
+                body.append(buffer, count: count)
+            }
+        }
+        let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
+        return json?["videoId"] as? String ?? videoID
+    }
+
+    /// A player answer in YouTube's shape for an invented video. Its addresses are on a domain
     /// that can never resolve, in case anything ever bypassed this stand-in.
-    private static func playerAnswer() -> Data {
+    private static func playerAnswer(for id: String) -> Data {
+        if id == removedID {
+            let refusal: [String: Any] = ["playabilityStatus": ["status": "ERROR",
+                                                                "reason": "This video has been removed by the uploader"]]
+            return (try? JSONSerialization.data(withJSONObject: refusal)) ?? Data()
+        }
+        let (name, channel) = switch id {
+        case videoID: (title, "Trice UI tests")
+        case songID: (songTitle, songChannel)
+        default: ("Stand-in video \(id)", "Trice UI tests")
+        }
         let sizes = (streams ?? [:]).mapValues(\.count)
         func stream(_ itag: Int, _ mime: String, extra: [String: Any]) -> [String: Any] {
             ["itag": itag, "mimeType": mime, "url": "https://media.uitest.invalid/videoplayback?itag=\(itag)",
@@ -148,7 +184,7 @@ final class UITestYouTube: URLProtocol {
         }
         let answer: [String: Any] = [
             "playabilityStatus": ["status": "OK"],
-            "videoDetails": ["videoId": videoID, "title": title, "lengthSeconds": "2", "author": "Trice UI tests",
+            "videoDetails": ["videoId": id, "title": name, "lengthSeconds": "2", "author": channel,
                              "isLiveContent": false],
             "streamingData": [
                 "expiresInSeconds": "21540",

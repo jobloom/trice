@@ -25,7 +25,8 @@ final class DownloadsBarTests {
         let engine = try DownloadEngine(library: VideoLibrary(directory: root.appendingPathComponent("Engine")),
                                         sessionIdentifier: "tests-" + UUID().uuidString)
         let downloads = DownloadsModel(engine: engine, settings: DownloadSettings(persistent: false),
-                                       folderName: { model.folder($0)?.name }, finished: { _ in }, report: { _ in })
+                                       library: DownloadsLibrary(folderName: { model.folder($0)?.name }),
+                                       notices: DownloadNotices(enabled: false), finished: { _ in })
 
         #expect(downloads.destinationName(of: folder.id) == "“Music videos”")
         #expect(downloads.destinationName(of: nil) == "Unfiled")

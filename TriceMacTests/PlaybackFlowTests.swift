@@ -192,7 +192,7 @@ final class PlaybackFlowTests {
         await model.load()
         let folder = try #require(try? await model.createFolder(named: "Tests", kind: kind).get())
         await model.importFiles(files, into: folder.id)
-        #expect(model.problem == nil)
+        #expect(model.problem == nil && model.backgroundProblem == nil)
         let scope = LibraryScope.folder(folder.id)
         // Title order in a Video folder, the order added in a Music folder: One, then Two.
         let ids = model.items(in: scope).map(\.id)

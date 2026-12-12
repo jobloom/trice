@@ -237,7 +237,7 @@ final class LibraryChangesTests {
             await model.importFiles([file])
             try await Task.sleep(for: .milliseconds(10))
         }
-        #expect(model.problem == nil)
+        #expect(model.problem == nil && model.backgroundProblem == nil)
         try await nextTurn()
         undo.removeAllActions()
         return (model, undo, model.videos)
