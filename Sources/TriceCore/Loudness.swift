@@ -40,7 +40,11 @@ public enum Loudness {
 
     private static func measureHere(_ url: URL) async throws -> Double? {
         let asset = AVURLAsset(url: url)
-        guard let track = try await asset.loadTracks(withMediaType: .audio).first else { return nil }
+        // AVFoundation's own `load(.tracks)`, whose continuation is in its Swift overlay, rather than
+        // the imported `loadTracks(withMediaType:)`, whose continuation the compiler makes in this
+        // module: measuring with that one crashed the Mac test host on macOS 15, resuming it from
+        // AVFoundation's completion queue.
+        guard let track = try await asset.load(.tracks).first(where: { $0.mediaType == .audio }) else { return nil }
         let reader = try AVAssetReader(asset: asset)
         let rate = 48_000.0, channels = 2
         let output = AVAssetReaderTrackOutput(track: track, outputSettings: [

@@ -363,7 +363,10 @@ public enum SubtitleMovie {
     static func write(from source: URL, to destination: URL) async throws {
         try? FileManager.default.removeItem(at: destination)
         let asset = AVURLAsset(url: source)
-        guard let track = try await asset.loadTracks(withMediaType: .text).first else { throw LibraryError.invalidSubtitles }
+        // AVFoundation's own `load(.tracks)`, not the imported `loadTracks(withMediaType:)`: see Loudness.measureHere.
+        guard let track = try await asset.load(.tracks).first(where: { $0.mediaType == .text }) else {
+            throw LibraryError.invalidSubtitles
+        }
         let range = try await track.load(.timeRange)
         let movie = try AVMutableMovie(settingsFrom: nil, options: nil)
         movie.timescale = 1000

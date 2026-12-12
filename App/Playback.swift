@@ -355,7 +355,7 @@ final class Playback: NSObject, ObservableObject {
         let start = player.currentTime()
         let from = gain
         Task {
-            guard let tracks = try? await item.asset.loadTracks(withMediaType: .audio), !tracks.isEmpty,
+            guard let tracks = try? await Self.soundTracks(of: item), !tracks.isEmpty,
                   item === player.currentItem, fading else { return }
             let mix = AVMutableAudioMix()
             mix.inputParameters = tracks.map { track in
@@ -384,7 +384,7 @@ final class Playback: NSObject, ObservableObject {
             if !fading, item.audioMix != nil { item.audioMix = nil }
             return
         }
-        guard let tracks = try? await item.asset.loadTracks(withMediaType: .audio), !tracks.isEmpty, !fading else { return }
+        guard let tracks = try? await Self.soundTracks(of: item), !tracks.isEmpty, !fading else { return }
         let mix = AVMutableAudioMix()
         mix.inputParameters = tracks.map { track in
             let parameters = AVMutableAudioMixInputParameters(track: track)
@@ -392,6 +392,11 @@ final class Playback: NSObject, ObservableObject {
             return parameters
         }
         item.audioMix = mix
+    }
+
+    /// The item's sound tracks, through AVFoundation's own `load(.tracks)` (see Loudness.measureHere).
+    private static func soundTracks(of item: AVPlayerItem) async throws -> [AVAssetTrack] {
+        try await item.asset.load(.tracks).filter { $0.mediaType == .audio }
     }
 
     // MARK: Own subtitles
