@@ -14,6 +14,24 @@
     <key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
     <key>UILaunchScreen</key><dict/>
     <key>UIBackgroundModes</key><array><string>audio</string></array>
+    <!-- Trice transfers, from Send to iPhone or iPad… or Export… on another device: AirDrop and
+         Files open them in Trice, which imports their items. iOS hands Trice a copy in its inbox. -->
+    <key>CFBundleDocumentTypes</key><array><dict>
+        <key>CFBundleTypeName</key><string>Trice Transfer</string>
+        <key>CFBundleTypeRole</key><string>Viewer</string>
+        <key>LSHandlerRank</key><string>Owner</string>
+        <key>LSTypeIsPackage</key><true/>
+        <key>LSItemContentTypes</key><array><string>com.jobloom.trice.transfer</string></array>
+    </dict></array>
+    <key>LSSupportsOpeningDocumentsInPlace</key><false/>
+    <key>UTExportedTypeDeclarations</key><array><dict>
+        <key>UTTypeIdentifier</key><string>com.jobloom.trice.transfer</string>
+        <key>UTTypeDescription</key><string>Trice Transfer</string>
+        <key>UTTypeConformsTo</key><array><string>com.apple.package</string><string>public.composite-content</string></array>
+        <key>UTTypeTagSpecification</key><dict>
+            <key>public.filename-extension</key><array><string>trice</string></array>
+        </dict>
+    </dict></array>
     <key>UISupportedInterfaceOrientations</key><array>
         <string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string>
     </array>

@@ -40,6 +40,10 @@ struct LibraryActions {
     /// can move that way.
     var moveSelectedUp: (() -> Void)?
     var moveSelectedDown: (() -> Void)?
+    /// Send to iPhone or iPad… (AirDrop) and Export… for the selected items (SendToDevice.swift); nil
+    /// while none of them has its copy on this Mac.
+    var sendSelected: (() -> Void)?
+    var exportSelected: (() -> Void)?
     /// The selected items, in the list's order, for Add to Playlist.
     var selectionItems: [UUID] = []
     var playlists: [Playlist] = []
@@ -150,6 +154,11 @@ struct LibraryCommands: Commands {
                 .disabled(actions?.markSelectedWatched == nil)
             Button("Mark as Unwatched") { actions?.markSelectedUnwatched?() }
                 .disabled(actions?.markSelectedUnwatched == nil)
+            Divider()
+            Button("Send to iPhone or iPad…") { actions?.sendSelected?() }
+                .disabled(actions?.sendSelected == nil)
+            Button("Export…") { actions?.exportSelected?() }
+                .disabled(actions?.exportSelected == nil)
             Divider()
             if let removeFromPlaylist = actions?.removeSelectedFromPlaylist {
                 // In a playlist ⌘⌫ takes items out of it, as Delete does in Music; Undo puts them back.

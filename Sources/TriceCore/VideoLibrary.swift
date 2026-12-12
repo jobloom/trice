@@ -739,6 +739,42 @@ public actor VideoLibrary {
         return next.videos[index]
     }
 
+    /// Adds subtitle movies another library made, as a transfer brings them (`Transfer`), to the
+    /// video `id`: each is copied into `Subtitles/` under an id of its own, with its language and
+    /// name, and the one `shown` says is shown. A file that is no subtitle movie is left out.
+    /// Returns the video as saved.
+    @discardableResult
+    public func adoptSubtitles(_ files: [(url: URL, language: String?, name: String, shown: Bool)],
+                               to id: UUID) async throws -> Video {
+        guard !health.isReadOnly else { throw LibraryError.newerLibrary }
+        guard let video = contents.videos.first(where: { $0.id == id }) else { throw LibraryError.missingVideo }
+        guard !video.isAudio else { throw LibraryError.subtitlesNeedAPicture }
+        try FileManager.default.createDirectory(at: subtitlesDirectory, withIntermediateDirectories: true)
+        var staged: [(subtitle: Subtitle, url: URL, shown: Bool)] = []
+        for file in files {
+            guard await SubtitleMovie.isSubtitleMovie(file.url) else { continue }
+            let name = file.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let subtitle = Subtitle(language: file.language, name: name.isEmpty ? "Subtitles" : String(name.prefix(200)))
+            let staging = subtitlesDirectory.appendingPathComponent(Self.importingPrefix + Self.subtitleFileName(subtitle.id))
+            guard (try? Transfer.clone(file.url, to: staging)) != nil else { continue }
+            staged.append((subtitle, staging, file.shown))
+        }
+        // Checked again: the library may have changed while the files were read.
+        guard !staged.isEmpty, let index = contents.videos.firstIndex(where: { $0.id == id }) else {
+            for file in staged { try? FileManager.default.removeItem(at: file.url) }
+            return contents.videos.first { $0.id == id } ?? video
+        }
+        var next = contents
+        next.videos[index].subtitles.append(contentsOf: staged.map(\.subtitle))
+        if let shown = staged.first(where: \.shown) { next.videos[index].shownSubtitle = shown.subtitle.id }
+        do { try commit(next) } catch {
+            for file in staged { try? FileManager.default.removeItem(at: file.url) }
+            throw error
+        }
+        for file in staged { try? FileManager.default.moveItem(at: file.url, to: subtitleURL(for: file.subtitle)) }
+        return next.videos[index]
+    }
+
     /// Sets the video's subtitles to `subtitles`, the ones it has or had, with `shown` the one shown,
     /// as Get Info's removals and Undo and Redo do. A subtitle taken off keeps its file until the
     /// next launch, so Undo can bring it back. Returns the video as saved.

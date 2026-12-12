@@ -1,4 +1,5 @@
 import SwiftUI
+import TriceCore
 import UIKit
 import UserNotifications
 
@@ -13,6 +14,11 @@ struct TriceApp: App {
                 .task {
                     guard !LibraryModel.isHostingUnitTests else { return }
                     await delegate.library.load()
+                }
+                // A Trice transfer from AirDrop, Files or another app: its items are imported.
+                .onOpenURL { url in
+                    guard Transfer.isTransfer(url), !LibraryModel.isHostingUnitTests else { return }
+                    delegate.library.openTransfer(url)
                 }
         }
     }

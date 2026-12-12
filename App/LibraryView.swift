@@ -56,11 +56,11 @@ struct LibraryView: View {
     /// A second import waits for the one running, so importing is always possible.
     private var canImport: Bool { canChange }
     /// What the Files picker offers: subtitles for Add Subtitles…, a film or song for Re-import, and
-    /// otherwise films and songs with any subtitles that go with them.
+    /// otherwise films and songs with any subtitles that go with them, and Trice transfers.
     private var importerTypes: [UTType] {
         if subtitlesFor != nil { return UTType.subtitleFiles }
         let media: [UTType] = [.movie, .audio]
-        return relinking != nil ? media : media + UTType.subtitleFiles
+        return relinking != nil ? media : media + UTType.subtitleFiles + [.triceTransfer]
     }
 
     var body: some View {
@@ -278,6 +278,7 @@ struct LibraryView: View {
                             }
                         }
                         .contextMenu {
+                            sendLink(model.sendable(model.items(in: .folder(folder.id)).map(\.id)), named: folder.name)
                             if canChange {
                                 Button("Edit folder", systemImage: "pencil") { folderDraft = FolderDraft(.edit(folder)) }
                                 Button("Delete folder", systemImage: "trash", role: .destructive) { deletingFolder = folder }
@@ -533,6 +534,7 @@ struct LibraryView: View {
                 Button("Play Next", systemImage: "text.insert") { model.playNext(queued) }
                 Button("Add to Queue", systemImage: "text.append") { model.addToQueue(queued) }
             }
+            sendLink(model.sendable(queued))
             if canChange {
                 if videos.count == 1 {
                     Button("Info", systemImage: "info.circle") { info = first }
@@ -562,6 +564,18 @@ struct LibraryView: View {
                 Button(videos.count == 1 ? "Remove from library" : "Remove \(videos.count) items",
                        systemImage: "trash", role: .destructive) { removing = ItemSet(ids) }
             }
+        }
+    }
+
+    /// Send to Another Device…: the share sheet with AirDrop and Save to Files, for a Trice transfer of
+    /// `ids` that Trice on the other device imports (#9, P2-12).
+    @ViewBuilder private func sendLink(_ ids: [UUID], named name: String? = nil) -> some View {
+        if !ids.isEmpty {
+            let items = model.sentItems(ids, named: name)
+            ShareLink(item: items, preview: SharePreview(items.name)) {
+                Label("Send to Another Device…", systemImage: "square.and.arrow.up")
+            }
+            .accessibilityIdentifier("send-items")
         }
     }
 
@@ -624,6 +638,7 @@ struct LibraryView: View {
                         }
                         Button("Move to…", systemImage: "folder") { moving = ItemSet([video.id]) }
                         Button("Add to Playlist…", systemImage: Playlist.systemImage) { addingToPlaylist = ItemSet([video.id]) }
+                        sendLink(model.sendable([video.id]))
                         Button("Remove from library", systemImage: "trash", role: .destructive) {
                             removing = ItemSet([video.id])
                         }

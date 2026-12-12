@@ -273,6 +273,8 @@ final class LibraryModel: ObservableObject {
             let folder = try suppliedDirectory ?? Self.defaultDirectory()
             // Opening reads, repairs and sweeps files, so it runs off the main actor.
             let library = try await Task.detached { try VideoLibrary(directory: folder) }.value
+            // What the last run packed to send is gone with it (LibraryTransfer.swift).
+            if suppliedDirectory == nil { Self.sweepTransfers() }
             self.library = library
             thumbnails = ThumbnailCache(library: library, costLimit: Self.thumbnailMemory)
             isReadOnly = library.health.isReadOnly
@@ -1321,9 +1323,12 @@ final class LibraryModel: ObservableObject {
     /// Unfiled. With a target, the first file becomes that video's new copy and keeps its name,
     /// progress and folder. Subtitle files among the files go with the video they are named for, or
     /// the one video imported with them, else with the request's `subtitlesFor`. Files that fail are
-    /// listed in the problem banner, with Retry for those that might import another time.
-    func runImport(_ request: ImportRequest) async {
-        guard let library else { return }
+    /// listed in the problem banner, with Retry for those that might import another time. A
+    /// transfer's items go into their own folders, with what the transfer says of them. Returns the
+    /// items imported.
+    @discardableResult
+    func runImport(_ request: ImportRequest) async -> [Video] {
+        guard let library else { return [] }
         let target = request.target
         let folderID = request.folderID
         let files = target == nil ? request.urls : Array(request.urls.prefix(1))
@@ -1339,15 +1344,23 @@ final class LibraryModel: ObservableObject {
         var failures: [ImportFailure] = []
         var imported = 0
         var cancelled = false
+        // A transfer's folders, found or made by name for its items.
+        var transferFolders: [String: UUID] = [:]
         for (offset, url) in urls.enumerated() {
             if Task.isCancelled { cancelled = true; break }
             let index = offset + 1
-            importing = ImportStatus(name: url.lastPathComponent, index: index, count: urls.count, fraction: 0,
-                                     folderName: folderName, waiting: waitingImportFiles)
+            let sent = target == nil ? request.transfer?.item(for: url) : nil
+            var destination = target == nil ? folderID : nil
+            if let sent { destination = await folder(for: sent.item.folder, in: library, made: &transferFolders) }
+            importing = ImportStatus(name: sent?.item.title ?? url.lastPathComponent, index: index, count: urls.count,
+                                     fraction: 0, folderName: sent == nil ? folderName : folder(destination)?.name,
+                                     waiting: waitingImportFiles)
             let access = url.startAccessingSecurityScopedResource()
             defer { if access { url.stopAccessingSecurityScopedResource() } }
             do {
-                let staged = try await library.stageImport(from: url, folderID: target == nil ? folderID : nil) { [weak self] fraction in
+                let staged = try await library.stageImport(from: url, title: sent?.item.title, sourceURL: sent?.item.source,
+                                                           channel: sent?.item.artist, artwork: sent?.artwork,
+                                                           folderID: destination, loudness: sent?.item.loudness) { [weak self] fraction in
                     Task { @MainActor in
                         guard let self, self.importing?.index == index else { return }
                         self.importing?.fraction = fraction
@@ -1358,6 +1371,7 @@ final class LibraryModel: ObservableObject {
                     let duration = try await Self.playableDuration(of: staged.url)
                     try Task.checkCancellation()
                     let video = try await library.commitImport(staged, duration: duration, replacing: target?.id)
+                    if let sent { await applyTransfer(sent, to: video, in: library) }
                     importedFrom.append((url, video))
                     if let target, nowPlaying == target.id { open(video.id) }
                 } catch {
@@ -1387,6 +1401,7 @@ final class LibraryModel: ObservableObject {
         if !failures.isEmpty || !subtitleProblems.isEmpty {
             reportImportFailures(failures, of: urls.count, request: request, subtitleProblems: subtitleProblems)
         }
+        return importedFrom.map(\.video)
     }
 
     /// Adds subtitle files that came with an import to the video each is named for ("Film.en.srt"

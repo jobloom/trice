@@ -223,6 +223,15 @@ struct MacLibraryView: View {
                                 if folder.kind == .video, !model.summary(of: .folder(folder.id)).watched.isEmpty {
                                     Button("Remove Watched Videos…") { askToRemoveWatched(in: .folder(folder.id)) }
                                 }
+                            }
+                            // The folder's items, to be imported into a folder of its name and kind.
+                            let items = model.sendable(model.items(in: .folder(folder.id)).map(\.id))
+                            if !items.isEmpty {
+                                Divider()
+                                Button("Send to iPhone or iPad…") { SendToDevice.airDrop(items, named: folder.name, model: model) }
+                                Button("Export…") { SendToDevice.export(items, named: folder.name, model: model) }
+                            }
+                            if canChange {
                                 Divider()
                                 Button("Delete Folder…", role: .destructive) { state.deletingFolder = folder }
                             }
@@ -431,6 +440,12 @@ struct MacLibraryView: View {
             Button("Add to Queue") { model.addToQueue(queued) }
                 .disabled(model.queueTarget(for: queued) == nil)
             Divider()
+            let sendable = model.sendable(queued)
+            Button("Send to iPhone or iPad…") { SendToDevice.airDrop(sendable, model: model) }
+                .disabled(sendable.isEmpty)
+            Button("Export…") { SendToDevice.export(sendable, model: model) }
+                .disabled(sendable.isEmpty)
+            Divider()
             if canChange {
                 if videos.count == 1 {
                     Button("Get Info") { state.info = first }
@@ -567,6 +582,11 @@ struct MacLibraryView: View {
         guard !ids.isEmpty else { return actions }
         if model.upNext == nil { actions.playSelected = { play(ids) } }
         let queued = selectedVideos.map(\.id)
+        let sendable = model.sendable(queued)
+        if !sendable.isEmpty {
+            actions.sendSelected = { SendToDevice.airDrop(sendable, model: model) }
+            actions.exportSelected = { SendToDevice.export(sendable, model: model) }
+        }
         if model.queueTarget(for: queued) != nil {
             actions.playNextSelected = { model.playNext(queued) }
             actions.addSelectedToQueue = { model.addToQueue(queued) }

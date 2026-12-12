@@ -5,8 +5,9 @@
 	<!-- The App Sandbox. Trice keeps its library in its own container. -->
 	<key>com.apple.security.app-sandbox</key>
 	<true/>
-	<!-- Read access to the videos the user picks in the Open panel or drops on the window. -->
-	<key>com.apple.security.files.user-selected.read-only</key>
+	<!-- Access to the files the user picks or drops: videos and songs to import, read, and where
+	     Export… saves a transfer for another device, written. -->
+	<key>com.apple.security.files.user-selected.read-write</key>
 	<true/>
 	<!-- Outgoing connections, for YouTube downloads only. -->
 	<key>com.apple.security.network.client</key>

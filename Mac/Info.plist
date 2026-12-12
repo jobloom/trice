@@ -3,8 +3,9 @@
 <plist version="1.0">
 <dict>
 	<!-- The files Trice imports, so that Finder's Open With lists it and its Dock icon takes them. As an
-	     Alternate handler it never becomes the app that opens them by default. Xcode adds the other keys
-	     (GENERATE_INFOPLIST_FILE); Scripts/package-app.sh merges this into the app it builds. -->
+	     Alternate handler it never becomes the app that opens them by default; it owns only its own
+	     transfers. Xcode adds the other keys (GENERATE_INFOPLIST_FILE); Scripts/package-app.sh merges
+	     this into the app it builds. -->
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
@@ -38,6 +39,44 @@
 				<string>public.aifc-audio</string>
 				<string>org.xiph.flac</string>
 			</array>
+		</dict>
+		<!-- A Trice transfer, from Send to iPhone or iPad… or Export… on another device: Trice owns
+		     it, so Finder and AirDrop open it with Trice, which imports its items. -->
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Trice Transfer</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+			<key>LSTypeIsPackage</key>
+			<true/>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.jobloom.trice.transfer</string>
+			</array>
+		</dict>
+	</array>
+	<!-- The transfer's type: a package ("Films.trice") with the items, their files and Contents.json. -->
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.jobloom.trice.transfer</string>
+			<key>UTTypeDescription</key>
+			<string>Trice Transfer</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>com.apple.package</string>
+				<string>public.composite-content</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>trice</string>
+				</array>
+			</dict>
 		</dict>
 	</array>
 </dict>
