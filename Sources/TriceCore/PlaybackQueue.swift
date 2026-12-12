@@ -22,9 +22,12 @@ extension Video {
         return min(position, duration)
     }
 
-    /// An item counts as finished in its last two seconds, or in its last tenth when that is shorter.
+    /// The share of an item that counts as watching it all, so that the end credits needn't play.
+    public static let watchedFraction = 0.95
+
+    /// An item counts as finished once played past 95%: a video is then watched.
     static func isFinished(at seconds: Double, duration: Double) -> Bool {
-        seconds >= duration - min(2, duration / 10)
+        seconds >= duration * watchedFraction
     }
 }
 

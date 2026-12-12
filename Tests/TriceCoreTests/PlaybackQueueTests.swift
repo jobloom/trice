@@ -336,11 +336,11 @@ import Testing
         #expect(item("Film", position: 40).startPosition(among: folders) == 40)
         #expect(item("Song", "mp3", position: 40).startPosition(among: folders) == 0)
         #expect(item("Music video", in: music, position: 40).startPosition(among: folders) == 0)
-        // The last two seconds, or the last tenth of a short item, count as finished.
-        #expect(item("Film", position: 97.5).startPosition(among: folders) == 97.5)
-        #expect(item("Film", position: 98).startPosition(among: folders) == 0)
-        #expect(item("Clip", position: 8.5, duration: 10).startPosition(among: folders) == 8.5)
-        #expect(item("Clip", position: 9, duration: 10).startPosition(among: folders) == 0)
+        // Played past 95%, a video is finished: its credits needn't play.
+        #expect(item("Film", position: 94.5).startPosition(among: folders) == 94.5)
+        #expect(item("Film", position: 95).startPosition(among: folders) == 0)
+        #expect(item("Clip", position: 9.4, duration: 10).startPosition(among: folders) == 9.4)
+        #expect(item("Clip", position: 9.5, duration: 10).startPosition(among: folders) == 0)
         #expect(item("Film", position: .nan).startPosition(among: folders) == 0)
     }
 

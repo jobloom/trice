@@ -94,7 +94,7 @@ import Testing
 
         // The catalog is now the current version, which an older Trice opens read-only.
         let catalog = try catalogObject()
-        #expect(catalog["version"] as? Int == 3)
+        #expect(catalog["version"] as? Int == 4)
         #expect((catalog["folders"] as? [Any])?.count == 2)
         #expect((catalog["videos"] as? [Any])?.count == 3)
 
@@ -148,7 +148,7 @@ import Testing
         // The dropped entry's copy stays and can be added back.
         let unlisted = await library.unlistedMedia()
         #expect(unlisted.map(\.lastPathComponent) == ["2b3c4d5e-6f7a-4b2c-8d3e-4f5a6b7c8d9e.mov"])
-        #expect(try catalogObject()["version"] as? Int == 3)
+        #expect(try catalogObject()["version"] as? Int == 4)
     }
 
     @Test func aVersionTwoCatalogWithDamagedFoldersKeepsEveryItem() async throws {
