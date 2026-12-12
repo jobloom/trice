@@ -111,8 +111,8 @@ final class MacLibraryUITests: XCTestCase {
     }
 
     /// The keys a Mac user expects, with the focus in the list: Return plays the selected video,
-    /// Space pauses it, → skips forward, ⌘. closes the player, ⌘⌫ asks before removing, and ⌘W
-    /// closes the window without quitting, ⌘0 bringing it back.
+    /// Space pauses it, → and ⌥⌘→ skip forward, ⌘. closes the player, ⌘⌫ and ⌫ ask before removing,
+    /// and ⌘W closes the window without quitting, ⌘0 bringing it back.
     func testKeyboard() {
         let app = XCUIApplication()
         app.launchEnvironment["TRICE_UI_TEST_LIBRARY"] = "1"
@@ -121,7 +121,7 @@ final class MacLibraryUITests: XCTestCase {
         app.launch()
         let hills = row("Midnight Hills", in: app)
         XCTAssertTrue(hills.waitForExistence(timeout: 240), "the sample videos are in the library")
-        XCTAssertTrue(hills.label.contains("resume at 3:13"), hills.label)
+        XCTAssertTrue(hills.label.contains("resume at 3 minutes, 13 seconds"), hills.label)
 
         hills.click()
         XCTAssertTrue(app.buttons["play-selected"].waitForExistence(timeout: 10), "a click only selects")
@@ -138,14 +138,22 @@ final class MacLibraryUITests: XCTestCase {
         XCTAssertTrue(waitForLabel(hills, "now playing"), "⌘← goes back")
         app.typeKey(" ", modifierFlags: [])
         XCTAssertEqual(controlsTitle(in: app), "Play", "Space pauses")
-        for _ in 1...3 { app.typeKey(.rightArrow, modifierFlags: []) }
+        // Two skips with →, one with ⌥⌘→, which skips the same way.
+        for _ in 1...2 { app.typeKey(.rightArrow, modifierFlags: []) }
+        app.typeKey(.rightArrow, modifierFlags: [.command, .option])
         app.typeKey(".", modifierFlags: .command)
         XCTAssertTrue(app.buttons["play-selected"].waitForExistence(timeout: 10), "⌘. closes the player")
         // Three skips of 10 s on top of the few seconds it played.
-        XCTAssertTrue(hills.label.contains("resume at 3:4") || hills.label.contains("resume at 3:5"), hills.label)
+        XCTAssertTrue(hills.label.contains("resume at 3 minutes, 4") || hills.label.contains("resume at 3 minutes, 5"),
+                      hills.label)
 
         app.typeKey(.delete, modifierFlags: .command)
         XCTAssertTrue(app.staticTexts["Remove this video?"].waitForExistence(timeout: 5), "⌘⌫ asks first")
+        app.sheets.firstMatch.buttons["Cancel"].firstMatch.click()
+        XCTAssertTrue(hills.waitForExistence(timeout: 5))
+        hills.click()
+        app.typeKey(.delete, modifierFlags: [])
+        XCTAssertTrue(app.staticTexts["Remove this video?"].waitForExistence(timeout: 5), "⌫ asks first too")
         app.sheets.firstMatch.buttons["Cancel"].firstMatch.click()
         XCTAssertTrue(hills.waitForExistence(timeout: 5))
 
@@ -162,8 +170,8 @@ final class MacLibraryUITests: XCTestCase {
     }
 
     /// A list row: one element, identified by its title, whose label reads the title, folder,
-    /// length and progress, such as "Midnight Hills, Unfiled, 5 minutes 12 seconds, 222 KB, 62 percent
-    /// watched, resume at 3:13".
+    /// length and progress, such as "Midnight Hills, Unfiled, 5 minutes, 12 seconds, 222 KB, 62
+    /// percent watched, resume at 3 minutes, 13 seconds".
     private func row(_ title: String, in app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any).matching(identifier: "item-" + title).firstMatch
     }
@@ -285,6 +293,87 @@ final class MacLibraryUITests: XCTestCase {
         app.menuBars.menuItems["Sort By"].firstMatch.click()
         app.menuBars.menuItems["Descending"].firstMatch.click()
         XCTAssertTrue(waitUntil { second.frame.minY < clip.frame.minY }, "Title, Z to A")
+    }
+
+    /// Music and video take turns: a film started while a song plays sets the song aside, with
+    /// Resume Music in the player, the mini player and the Controls menu; Resume Music plays the
+    /// song on and sets the film aside in turn.
+    func testMusicWaitsWhileAVideoPlaysAndResumes() {
+        let app = XCUIApplication()
+        app.launchEnvironment["TRICE_UI_TEST_LIBRARY"] = "1"
+        app.launchEnvironment["TRICE_UI_TEST_SAMPLES"] = "1"
+        app.launchArguments += ["-ApplePersistenceIgnoreState", "YES"]
+        app.launch()
+        let music = element("folder-Music", in: app)
+        XCTAssertTrue(music.waitForExistence(timeout: 240), "the sample songs are in the library")
+        music.click()
+        let song = row("Morning Song", in: app)
+        XCTAssertTrue(song.waitForExistence(timeout: 30))
+        song.doubleClick()
+        XCTAssertTrue(waitForLabel(song, "now playing"), "the song plays")
+
+        element("folder-Landscapes", in: app).click()
+        let film = row("Sunrise Ridge", in: app)
+        XCTAssertTrue(film.waitForExistence(timeout: 10))
+        film.doubleClick()
+        XCTAssertTrue(waitForLabel(film, "now playing"), "the film plays")
+        let resume = app.buttons.matching(identifier: "resume-set-aside").firstMatch
+        XCTAssertTrue(resume.waitForExistence(timeout: 10), "the player offers Resume Music")
+
+        app.menuBars.menuBarItems["Controls"].click()
+        let menuItem = app.menuBars.menuItems["Resume Music: Morning Song"]
+        XCTAssertTrue(menuItem.waitForExistence(timeout: 5), "and so does the Controls menu")
+        XCTAssertTrue(menuItem.isEnabled)
+        app.typeKey(.escape, modifierFlags: [])
+
+        app.typeKey("m", modifierFlags: [.command, .shift])
+        let mini = app.windows["Mini Player"]
+        XCTAssertTrue(mini.waitForExistence(timeout: 10))
+        XCTAssertTrue(mini.descendants(matching: .any).matching(identifier: "set-aside").firstMatch.waitForExistence(timeout: 5),
+                      "the mini player keeps the song")
+
+        resume.click()
+        XCTAssertTrue(waitUntil { !film.label.contains("now playing") }, "the song plays on, and the film is set aside")
+        app.menuBars.menuBarItems["Controls"].click()
+        XCTAssertTrue(app.menuBars.menuItems["Resume Video: Sunrise Ridge"].waitForExistence(timeout: 5),
+                      "the film waits with Resume Video")
+        XCTAssertTrue(app.menuBars.menuItems["Pause"].exists, "the song plays")
+        app.typeKey(.escape, modifierFlags: [])
+    }
+
+    /// A film's own subtitles, the sleep timer and Even Loudness: Item > Add Subtitles… adds
+    /// subtitles (generated, as the Open panel can't be used here) that Get Info lists; the sleep
+    /// timer says when it stops; Even Loudness is in Controls.
+    func testSubtitlesSleepTimerAndEvenLoudness() {
+        let app = XCUIApplication()
+        app.launchEnvironment["TRICE_UI_TEST_LIBRARY"] = "1"
+        app.launchEnvironment["TRICE_UI_TEST_IMPORTS"] = "1"
+        app.launchArguments += ["-ApplePersistenceIgnoreState", "YES"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Make room for your favorites"].waitForExistence(timeout: 20))
+        app.typeKey("o", modifierFlags: .command)
+        let clip = row("Test clip", in: app)
+        XCTAssertTrue(clip.waitForExistence(timeout: 60))
+
+        clip.click()
+        app.menuBars.menuBarItems["Item"].click()
+        app.menuBars.menuItems["Add Subtitles…"].click()
+        XCTAssertTrue(waitForLabel(clip, "with subtitles", timeout: 15), "the row says it has subtitles")
+        app.typeKey("i", modifierFlags: .command)
+        XCTAssertTrue(app.textFields["info-title"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["English"].waitForExistence(timeout: 5), "Get Info lists them by their language")
+        app.typeKey(.escape, modifierFlags: [])
+
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(app.buttons["next-item"].waitForExistence(timeout: 30), "Return plays")
+        app.menuBars.menuBarItems["Controls"].click()
+        XCTAssertTrue(app.menuBars.menuItems["Even Loudness"].waitForExistence(timeout: 5))
+        app.menuBars.menuItems["Sleep Timer"].click()
+        app.menuBars.menuItems["15 Minutes"].click()
+        app.menuBars.menuBarItems["Controls"].click()
+        let timer = app.menuBars.menuItems.matching(NSPredicate(format: "title BEGINSWITH %@", "Sleep Timer: Stops at")).firstMatch
+        XCTAssertTrue(timer.waitForExistence(timeout: 5), "Controls says when it stops")
+        app.typeKey(.escape, modifierFlags: [])
     }
 
     /// Waits until `element`'s label or value contains `text`.

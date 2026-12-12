@@ -46,8 +46,17 @@ struct MenuBarTests {
     @Test func theLibrarysOtherCommandsAreInTheirMenus() async throws {
         let menu = try await mainMenu()
         let itemMenu = try #require(menu.items.first { $0.title == "Item" }?.submenu)
-        for title in ["Get Info", "Mark as Watched", "Mark as Unwatched", "Remove Watched Videos…"] {
+        for title in ["Get Info", "Add Subtitles…", "Mark as Watched", "Mark as Unwatched", "Remove Watched Videos…"] {
             #expect(!items(titled: title, in: itemMenu).isEmpty, "Item > \(title)")
+        }
+        // Controls: Even Loudness, the sleep timer and its times, Stop After Current Item and Resume Music.
+        let controls = try #require(menu.items.first { $0.title == "Controls" }?.submenu)
+        for title in ["Even Loudness", "Stop After Current Item", "Resume Music"] {
+            #expect(!items(titled: title, in: controls).isEmpty, "Controls > \(title)")
+        }
+        let sleep = try #require(items(titled: "Sleep Timer", in: controls).first?.submenu, "Controls > Sleep Timer")
+        for title in ["Off", "15 Minutes", "1 Hour", "1 Hour 30 Minutes", "Stop After Current Item"] {
+            #expect(!items(titled: title, in: sleep).isEmpty, "Sleep Timer > \(title)")
         }
         let view = try #require(menu.items.first { $0.title == "View" }?.submenu)
         let sortBy = try #require(items(titled: "Sort By", in: view).first?.submenu, "View > Sort By")

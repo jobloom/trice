@@ -2,15 +2,16 @@ import SwiftUI
 import TriceCore
 
 /// The mini player, a small window of its own (Window > Mini Player, ⇧⌘M), as in Music: what plays,
-/// with its artwork, previous, play or pause and next, and its position. It keeps the controls at
-/// hand while the library window is small, behind other windows or closed.
+/// with its artwork, previous, play or pause and next, its position and the sleep timer. Music set
+/// aside while a video plays, or a video while music plays, waits below it with Resume. It keeps
+/// the controls at hand while the library window is small, behind other windows or closed.
 struct MiniPlayerView: View {
     @ObservedObject var model: LibraryModel
     @ObservedObject var playback: Playback
     let state: LibraryWindowState
 
     var body: some View {
-        Group {
+        VStack(spacing: 0) {
             if let video = model.videos.first(where: { $0.id == model.nowPlaying }) {
                 HStack(spacing: 14) {
                     ItemPicture(model: model, video: video, placeholder: video.isAudio ? "music.note" : "film")
@@ -28,14 +29,27 @@ struct MiniPlayerView: View {
                             .font(.title2)
                         Button("Next", systemImage: "forward.end.fill") { model.next() }
                             .disabled(!model.canGoNext)
+                        SleepTimerMenu(model: model)
                     }
                     .labelStyle(.iconOnly).buttonStyle(.borderless).font(.title3)
                 }
                 .padding(14)
-            } else {
+                if let timer = model.sleepTimerDescription {
+                    Text(timer)
+                        .font(.caption).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .padding(.horizontal, 14).padding(.top, -8).padding(.bottom, 8)
+                        .accessibilityIdentifier("sleep-timer-status")
+                }
+            } else if model.setAside == nil {
                 Label("Nothing playing", systemImage: "music.note")
                     .foregroundStyle(.secondary)
                     .padding(24)
+            }
+            if model.setAside != nil {
+                if model.nowPlaying != nil { Divider() }
+                SetAsideRow(model: model)
+                    .padding(.horizontal, 14).padding(.vertical, 10)
             }
         }
         .frame(width: 460)

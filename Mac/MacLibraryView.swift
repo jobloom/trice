@@ -50,6 +50,8 @@ struct MacLibraryView: View {
         Group {
             if state.isFullScreen, let video = nowPlayingVideo, !model.missing.contains(video.id) {
                 MacPlayerView(model: model, playback: model.playback, video: video)
+                    // Subtitle files dropped on the video are added to it.
+                    .dropDestination(for: URL.self) { urls, _ in drop(urls, on: currentScope) }
             } else {
                 splitView
             }
@@ -311,6 +313,7 @@ struct MacLibraryView: View {
             if canChange {
                 if videos.count == 1 {
                     Button("Get Info") { state.info = first }
+                    if !first.isAudio { Button("Add Subtitles…") { addSubtitles(to: first) } }
                     if model.missing.contains(first.id) {
                         Button("Re-import…") { reimport(first) }.disabled(!canImport)
                     }
@@ -379,8 +382,18 @@ struct MacLibraryView: View {
                 }
             }
         } else {
-            ContentUnavailableView("Nothing playing", systemImage: "play.rectangle.on.rectangle",
-                                   description: Text("Double-click an item to play it, or select it and press Return."))
+            ContentUnavailableView {
+                Label("Nothing playing", systemImage: "play.rectangle.on.rectangle")
+            } description: {
+                Text("Double-click an item to play it, or select it and press Return.")
+            } actions: {
+                if model.setAside != nil {
+                    SetAsideRow(model: model)
+                        .padding(12)
+                        .frame(maxWidth: 440)
+                        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
+                }
+            }
         }
     }
 
@@ -401,6 +414,9 @@ struct MacLibraryView: View {
         let ids = state.selection
         // Return plays Up Next's item at once while it shows.
         if model.upNext != nil { actions.playSelected = { model.playUpNext() } }
+        if canChange, let target = subtitleTarget, let video = model.videos.first(where: { $0.id == target }) {
+            actions.addSubtitles = { addSubtitles(to: video) }
+        }
         guard !ids.isEmpty else { return actions }
         if model.upNext == nil { actions.playSelected = { play(ids) } }
         if canChange {
@@ -462,8 +478,30 @@ struct MacLibraryView: View {
         }
     }
 
+    /// The video subtitles go to: the one playing, else the one selected. Sound files take none.
+    private var subtitleTarget: UUID? {
+        if let video = nowPlayingVideo, !video.isAudio, !model.missing.contains(video.id) { return video.id }
+        if state.selection.count == 1, let video = selectedVideos.first, !video.isAudio { return video.id }
+        return nil
+    }
+
+    /// Add Subtitles…: an Open panel for SRT and WebVTT files, added to `video`.
+    private func addSubtitles(to video: Video) {
+        #if DEBUG
+        if LibraryModel.usesStandInImports {
+            model.addStandInSubtitles(to: video.id)
+            return
+        }
+        #endif
+        ImportPanel.runForSubtitles(of: video) { urls in
+            guard !urls.isEmpty else { return }
+            Task { await model.addSubtitles(urls, to: video.id) }
+        }
+    }
+
     /// Items dragged from a list move to `target`'s folder; files dropped from Finder are imported
-    /// into it (All and the smart views import into Unfiled and take no items).
+    /// into it (All and the smart views import into Unfiled and take no items). Subtitle files go
+    /// with the video dropped with them, else the one playing or selected.
     private func drop(_ urls: [URL], on target: LibraryScope) -> Bool {
         state.dropTarget = nil
         let ids = urls.compactMap(ItemDrag.ids(in:)).flatMap { $0 }
@@ -477,8 +515,13 @@ struct MacLibraryView: View {
             return true
         }
         let files = urls.filter(\.isFileURL).map(Self.filePathURL)
+        if !files.isEmpty, files.allSatisfy(SubtitleFile.isSubtitle) {
+            guard canChange, let video = subtitleTarget else { return false }
+            Task { await model.addSubtitles(files, to: video) }
+            return true
+        }
         guard canImport, !files.isEmpty else { return false }
-        model.startImport(files, into: target.folderID)
+        model.startImport(files, into: target.folderID, subtitlesFor: subtitleTarget)
         return true
     }
 
@@ -653,13 +696,11 @@ private struct ItemPreview: View {
             .frame(maxWidth: 420).aspectRatio(video.isAudio ? 1 : 16 / 9, contentMode: .fit)
             .accessibilityHidden(true)
             Text(video.title).font(.title2.bold()).multilineTextAlignment(.center).lineLimit(3)
-            Text(([video.channel, folderName, Duration.seconds(video.duration).formatted(.time(pattern: .hourMinuteSecond)),
-                   isWatched ? "Watched" : nil] as [String?]).compactMap { $0 }.joined(separator: " · "))
+            Text(([video.channel, folderName, TimeSlider.time(video.duration), isWatched ? "Watched" : nil,
+                   video.subtitles.isEmpty ? nil : "Subtitles"] as [String?]).compactMap { $0 }.joined(separator: " · "))
                 .foregroundStyle(.secondary)
             Button(action: play) {
-                Label(video.position > 0
-                      ? "Resume at \(Duration.seconds(video.position).formatted(.time(pattern: .hourMinuteSecond)))"
-                      : "Play", systemImage: "play.fill")
+                Label(video.position > 0 ? "Resume at \(TimeSlider.time(video.position))" : "Play", systemImage: "play.fill")
                     .padding(.horizontal, 8)
             }
             .buttonStyle(.borderedProminent).controlSize(.large)

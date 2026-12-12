@@ -19,6 +19,8 @@ struct LibraryView: View {
     @State private var showImporter = false
     /// Set while the file picker chooses a new copy for a video that is not on this device.
     @State private var relinking: Video?
+    /// Set while the file picker chooses subtitles for a video.
+    @State private var subtitlesFor: Video?
     /// The folder the file picker's files go into.
     @State private var importDestination: UUID?
     /// The item Info shows.
@@ -42,6 +44,13 @@ struct LibraryView: View {
         sizeClass == .compact ? .navigationBarDrawer(displayMode: .always) : .automatic
     }
     private var canImport: Bool { canChange && model.importing == nil }
+    /// What the Files picker offers: subtitles for Add Subtitles…, a film or song for Re-import, and
+    /// otherwise films and songs with any subtitles that go with them.
+    private var importerTypes: [UTType] {
+        if subtitlesFor != nil { return UTType.subtitleFiles }
+        let media: [UTType] = [.movie, .audio]
+        return relinking != nil ? media : media + UTType.subtitleFiles
+    }
 
     var body: some View {
         withDialogs(splitView)
@@ -76,9 +85,15 @@ struct LibraryView: View {
                     UndoBanner(message: change.message) { model.undoFromBanner() }
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
-                if sizeClass == .compact, compactColumn != .detail, let video = nowPlayingVideo,
-                   model.playback.videoID == video.id {
-                    MiniPlayerBar(model: model, playback: model.playback, video: video) { compactColumn = .detail }
+                if sizeClass == .compact, compactColumn != .detail {
+                    if let video = nowPlayingVideo, model.playback.videoID == video.id {
+                        MiniPlayerBar(model: model, playback: model.playback, video: video) { compactColumn = .detail }
+                    } else if model.setAside != nil {
+                        // Music set aside for a video that was closed: Resume Music plays it on.
+                        SetAsideRow(model: model)
+                            .padding(.horizontal).padding(.vertical, 10)
+                            .background(.bar)
+                    }
                 }
             }
             .animation(.default, value: model.undoBanner?.message)
@@ -87,13 +102,19 @@ struct LibraryView: View {
 
     private func withDialogs(_ content: some View) -> some View {
         content
-            .fileImporter(isPresented: $showImporter, allowedContentTypes: [.movie, .audio],
+            .fileImporter(isPresented: $showImporter, allowedContentTypes: importerTypes,
                           allowsMultipleSelection: relinking == nil) { result in
                 switch result {
                 case .success(let urls):
-                    model.startImport(urls, into: importDestination, replacing: relinking)
-                    relinking = nil
+                    if let video = subtitlesFor {
+                        subtitlesFor = nil
+                        Task { await model.addSubtitles(urls, to: video.id) }
+                    } else {
+                        model.startImport(urls, into: importDestination, replacing: relinking)
+                        relinking = nil
+                    }
                 case .failure(let error):
+                    subtitlesFor = nil
                     if (error as NSError).code != NSUserCancelledError { model.problem = error.localizedDescription }
                 }
             }
@@ -362,6 +383,9 @@ struct LibraryView: View {
             if canChange {
                 if videos.count == 1 {
                     Button("Info", systemImage: "info.circle") { info = first }
+                    if !first.isAudio {
+                        Button("Add Subtitles…", systemImage: "captions.bubble") { addSubtitles(to: first) }
+                    }
                     if model.missing.contains(first.id) {
                         Button("Re-import…", systemImage: "square.and.arrow.down") { reimport(first) }
                     }
@@ -408,6 +432,12 @@ struct LibraryView: View {
                 if canChange {
                     Menu("Video actions", systemImage: "ellipsis.circle") {
                         Button("Info", systemImage: "info.circle") { info = video }
+                        if !video.isAudio {
+                            Button("Add Subtitles…", systemImage: "captions.bubble") { addSubtitles(to: video) }
+                        }
+                        Toggle(isOn: Binding(get: { model.evenLoudness }, set: { model.setEvenLoudness($0) })) {
+                            Label("Even Loudness", systemImage: "speaker.wave.2")
+                        }
                         Button("Move to…", systemImage: "folder") { moving = ItemSet([video.id]) }
                         Button("Remove from library", systemImage: "trash", role: .destructive) {
                             removing = ItemSet([video.id])
@@ -439,6 +469,7 @@ struct LibraryView: View {
         }
         #endif
         relinking = nil
+        subtitlesFor = nil
         importDestination = folderID
         showImporter = true
     }
@@ -450,8 +481,22 @@ struct LibraryView: View {
             return
         }
         #endif
+        subtitlesFor = nil
         relinking = video
         importDestination = nil
+        showImporter = true
+    }
+
+    /// Add Subtitles…: the Files picker for SRT and WebVTT files, added to `video`.
+    private func addSubtitles(to video: Video) {
+        #if DEBUG
+        if LibraryModel.usesStandInImports {
+            model.addStandInSubtitles(to: video.id)
+            return
+        }
+        #endif
+        relinking = nil
+        subtitlesFor = video
         showImporter = true
     }
 

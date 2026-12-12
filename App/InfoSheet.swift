@@ -2,7 +2,8 @@ import SwiftUI
 import TriceCore
 
 /// Get Info (⌘I on the Mac, Info on iPhone and iPad): edits an item's title, its artist or channel
-/// and its folder, in one change that Undo takes back, and shows what Trice knows of it.
+/// and its folder, and takes off subtitles of its own, in one change that Undo takes back, and
+/// shows what Trice knows of it.
 struct InfoSheet: View {
     let video: Video
     @ObservedObject var model: LibraryModel
@@ -10,6 +11,8 @@ struct InfoSheet: View {
     @ViewState private var title: String
     @ViewState private var artist: String
     @ViewState private var folderID: UUID?
+    /// The video's own subtitles, less those taken off here.
+    @ViewState private var subtitles: [Subtitle]
     /// Shown in the sheet: an alert from the window cannot appear over it.
     @ViewState private var error: String?
     @ViewState private var isSaving = false
@@ -20,6 +23,7 @@ struct InfoSheet: View {
         _title = ViewState(initialValue: video.title)
         _artist = ViewState(initialValue: video.channel ?? "")
         _folderID = ViewState(initialValue: video.folderID)
+        _subtitles = ViewState(initialValue: video.subtitles)
     }
 
     private var canSave: Bool {
@@ -32,6 +36,7 @@ struct InfoSheet: View {
         VStack(alignment: .leading, spacing: 0) {
             Form {
                 Section { fields }
+                if !video.subtitles.isEmpty { Section("Subtitles") { subtitleRows } }
                 Section { details }
             }
             .formStyle(.grouped)
@@ -56,6 +61,7 @@ struct InfoSheet: View {
         NavigationStack {
             Form {
                 Section { fields }
+                if !video.subtitles.isEmpty { Section("Subtitles") { subtitleRows } }
                 Section("Details") { details }
                 if let error { Text(error).font(.footnote).foregroundStyle(.red) }
             }
@@ -80,6 +86,32 @@ struct InfoSheet: View {
         TextField("Artist", text: $artist, prompt: Text("Artist or channel"))
             .accessibilityIdentifier("info-artist")
         FolderPicker(title: "Folder", folders: model.folders, selection: $folderID)
+    }
+
+    /// Each subtitle of the video's own, by its language or its file's name, with Remove.
+    @ViewBuilder private var subtitleRows: some View {
+        ForEach(subtitles) { subtitle in
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(subtitle.title)
+                    if subtitle.language != nil {
+                        Text(subtitle.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+                Spacer()
+                if subtitle.id == video.shownSubtitle {
+                    Text("Shown").font(.caption).foregroundStyle(.secondary)
+                }
+                Button("Remove", systemImage: "minus.circle") { subtitles.removeAll { $0.id == subtitle.id } }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .help("Remove these subtitles")
+                    .accessibilityLabel("Remove \(subtitle.title) subtitles")
+            }
+        }
+        if subtitles.isEmpty {
+            Text("All of them are removed when you save.").font(.callout).foregroundStyle(.secondary)
+        }
     }
 
     @ViewBuilder private var details: some View {
@@ -108,7 +140,8 @@ struct InfoSheet: View {
         isSaving = true
         Task {
             defer { isSaving = false }
-            error = await model.editDetails(of: video, title: title, artist: artist, folderID: folderID)
+            error = await model.editDetails(of: video, title: title, artist: artist, folderID: folderID,
+                                            subtitles: subtitles == video.subtitles ? nil : subtitles)
             if error == nil { dismiss() }
         }
     }

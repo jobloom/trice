@@ -18,6 +18,8 @@ final class LibraryChange {
         case setWatched(Set<UUID>, Bool, before: [PlayState])
         case deleteFolder(DeletedFolder, deletingItems: Bool)
         case editFolder(before: Folder, after: Folder)
+        /// Subtitles added to a video: the video before and after.
+        case subtitles(before: Video, after: Video)
     }
 
     fileprivate(set) var kind: Kind
@@ -39,7 +41,7 @@ final class LibraryChange {
         switch kind {
         case let .remove(removed, _): removed.isEmpty ? nil : removed
         case let .deleteFolder(deleted, _): deleted.removed.isEmpty ? nil : deleted.removed
-        case .move, .editDetails, .setWatched, .editFolder: nil
+        case .move, .editDetails, .setWatched, .editFolder, .subtitles: nil
         }
     }
 }
@@ -163,9 +165,12 @@ extension LibraryModel {
             case let .move(before, _):
                 try await library.place(before)
                 await refresh()
-            case let .editDetails(before, _):
+            case let .editDetails(before, after):
                 try await library.editDetails(before.id, title: before.title, channel: before.channel,
                                               folderID: folder(before.folderID)?.id)
+                if before.subtitles != after.subtitles || before.shownSubtitle != after.shownSubtitle {
+                    try await placeSubtitles(before.subtitles, shown: before.shownSubtitle, for: before.id)
+                }
                 await refresh()
             case let .setWatched(_, _, before):
                 try await library.restore(before)
@@ -178,6 +183,8 @@ extension LibraryModel {
             case let .editFolder(before, _):
                 _ = try await library.updateFolder(before.id, name: before.name, kind: before.kind)
                 await refresh()
+            case let .subtitles(before, _):
+                try await placeSubtitles(before.subtitles, shown: before.shownSubtitle, for: before.id)
             }
         } catch {
             problem = "“\(change.name)” could not be undone. \(error.localizedDescription)"
@@ -199,9 +206,12 @@ extension LibraryModel {
             case let .move(before, folder):
                 try await library.place(before.mapValues { _ in folder })
                 await refresh()
-            case let .editDetails(_, after):
+            case let .editDetails(before, after):
                 try await library.editDetails(after.id, title: after.title, channel: after.channel,
                                               folderID: self.folder(after.folderID)?.id)
+                if before.subtitles != after.subtitles || before.shownSubtitle != after.shownSubtitle {
+                    try await placeSubtitles(after.subtitles, shown: after.shownSubtitle, for: after.id)
+                }
                 await refresh()
             case let .setWatched(ids, watched, _):
                 let present = ids.intersection(listed)
@@ -219,6 +229,9 @@ extension LibraryModel {
             case let .editFolder(_, after):
                 _ = try await library.updateFolder(after.id, name: after.name, kind: after.kind)
                 await refresh()
+            case let .subtitles(_, after):
+                guard listed.contains(after.id) else { return }
+                try await placeSubtitles(after.subtitles, shown: after.shownSubtitle, for: after.id)
             }
         } catch {
             problem = "“\(change.name)” could not be redone. \(error.localizedDescription)"
@@ -236,7 +249,10 @@ extension LibraryModel {
         case let .move(_, folder):
             "Move to " + destinationName(folder)
         case let .editDetails(before, after):
-            after.channel == before.channel && after.folderID == before.folderID ? "Rename" : "Info Changes"
+            after.channel == before.channel && after.folderID == before.folderID && after.subtitles == before.subtitles
+                ? "Rename" : "Info Changes"
+        case let .subtitles(before, after):
+            after.subtitles.count - before.subtitles.count == 1 ? "Add Subtitles" : "Add \(after.subtitles.count - before.subtitles.count) Subtitles"
         case let .setWatched(_, watched, _):
             watched ? "Mark as Watched" : "Mark as Unwatched"
         case let .deleteFolder(deleted, _):
@@ -262,6 +278,8 @@ extension LibraryModel {
             "Deleted the folder “\(deleted.folder.name)”."
         case let .editFolder(_, after):
             "Saved the folder “\(after.name)”."
+        case let .subtitles(_, after):
+            "Added subtitles to “\(after.title)”."
         }
     }
 

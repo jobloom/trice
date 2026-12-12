@@ -13,6 +13,8 @@ struct LibraryActions {
     /// Get Info on the selected item.
     var infoSelected: (() -> Void)?
     var renameSelected: (() -> Void)?
+    /// Add Subtitles… for the selected video, or the one playing.
+    var addSubtitles: (() -> Void)?
     var reimportSelected: (() -> Void)?
     var removeSelected: (() -> Void)?
     /// Mark as Watched and Mark as Unwatched on the selected videos; each nil while no selected
@@ -91,6 +93,8 @@ struct LibraryCommands: Commands {
             Divider()
             item(Shortcuts.info, actions?.infoSelected)
             item(Shortcuts.rename, actions?.renameSelected)
+            Button("Add Subtitles…") { actions?.addSubtitles?() }
+                .disabled(actions?.addSubtitles == nil)
             Button("Re-import…") { actions?.reimportSelected?() }
                 .disabled(actions?.reimportSelected == nil)
             Menu("Move to") {
@@ -157,7 +161,8 @@ struct LibraryCommands: Commands {
 }
 
 /// The Controls menu: Play or Pause, Stop, Previous and Next, the skips, Shuffle and Repeat, "Play
-/// Next Automatically", the speed, the volume, Go to Current Item and Esc. Each is disabled while
+/// Next Automatically", the speed, the volume and Even Loudness, the sleep timer and Stop After
+/// Current Item, Resume Music or Resume Video, Go to Current Item and Esc. Each is disabled while
 /// nothing is in the player, except Play, which then plays the selected item.
 private struct PlaybackControls: View {
     @ObservedObject var model: LibraryModel
@@ -204,7 +209,17 @@ private struct PlaybackControls: View {
         Button(model.isMuted ? "Unmute" : Shortcuts.mute.title) { model.toggleMute() }
             .keyboardShortcut(Shortcuts.mute.keyboardShortcut)
             .disabled(!isLoaded)
+        Toggle("Even Loudness", isOn: Binding(get: { model.evenLoudness }, set: { model.setEvenLoudness($0) }))
         Divider()
+        Menu(model.sleepTimerDescription.map { "Sleep Timer: \($0)" } ?? "Sleep Timer") {
+            SleepTimerChoices(model: model)
+        }
+        Toggle("Stop After Current Item", isOn: Binding(get: { model.sleepTimer == .endOfItem },
+                                                        set: { model.setStopsAfterCurrentItem($0) }))
+            .disabled(model.nowPlaying == nil)
+        Divider()
+        Button(model.setAsideVideo.map { "\(model.resumeTitle): \($0.title)" } ?? "Resume Music") { model.resumeSetAside() }
+            .disabled(model.setAside == nil)
         control(Shortcuts.goToCurrent, goToCurrent)
             .disabled(model.nowPlaying == nil)
         Button(model.upNext?.startsAt != nil ? "Cancel Up Next" : Shortcuts.escape.title, action: escape)

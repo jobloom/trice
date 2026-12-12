@@ -46,6 +46,35 @@ extension LibraryModel {
 
     private static var standInClips = 0
 
+    /// UI tests can't choose a file in the Open panel or the Files picker: with stand-in imports,
+    /// Add Subtitles… adds generated English subtitles, "Test clip.en.srt", to the video.
+    func addStandInSubtitles(to id: UUID) {
+        Task {
+            let folder = FileManager.default.temporaryDirectory
+                .appendingPathComponent("StandInSubtitles-" + UUID().uuidString, isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            do {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let file = folder.appendingPathComponent("Test clip.en.srt")
+                try Data(Self.standInSubtitles.utf8).write(to: file)
+                await addSubtitles([file], to: id)
+            } catch {
+                problem = "The stand-in subtitles could not be made. \(error.localizedDescription)"
+            }
+        }
+    }
+
+    /// Two cues, in the first two seconds of a stand-in clip.
+    static let standInSubtitles = """
+        1
+        00:00:00,100 --> 00:00:00,900
+        Hello from the subtitles.
+
+        2
+        00:00:01,000 --> 00:00:01,900
+        <i>A second line.</i>
+        """
+
     /// Imports the sample videos as the Files picker would, then gives two of them a saved
     /// position, so their rows show progress and Continue Watching lists them. Three go into a
     /// Video folder, "Landscapes", and two generated songs into a Music folder.

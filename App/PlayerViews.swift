@@ -9,6 +9,36 @@ extension LibraryModel {
         guard let queue, queue.items.count > 1 else { return nil }
         return "\(queue.currentIndex + 1) of \(queue.items.count)"
     }
+
+    /// The item set aside, while there is one.
+    var setAsideVideo: Video? {
+        setAside.flatMap { aside in videos.first { $0.id == aside.item } }
+    }
+
+    /// "Resume Music" or "Resume Video", for what was set aside.
+    var resumeTitle: String {
+        setAside?.kind == .video ? "Resume Video" : "Resume Music"
+    }
+
+    /// What the sleep timer says: "Stops at 23:40", "Stops after this item", or nil while it is off.
+    var sleepTimerDescription: String? {
+        switch sleepTimer {
+        case let .at(date): "Stops at " + date.formatted(date: .omitted, time: .shortened)
+        case .endOfItem: "Stops after this item"
+        case nil: nil
+        }
+    }
+}
+
+extension SleepTimer {
+    /// "15 Minutes", "1 Hour", "1 Hour 30 Minutes".
+    static func title(minutes: Int) -> String {
+        let hours = minutes / 60, rest = minutes % 60
+        let hourText = hours == 1 ? "1 Hour" : "\(hours) Hours"
+        let minuteText = rest == 1 ? "1 Minute" : "\(rest) Minutes"
+        if hours == 0 { return minuteText }
+        return rest == 0 ? hourText : hourText + " " + minuteText
+    }
 }
 
 extension RepeatMode {
@@ -45,6 +75,7 @@ struct TransportBar: View {
                 Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 0)
+            if model.setAside != nil { ResumeButton(model: model) }
             // Each choice looks the same: grey while off, in the tint while on.
             HStack(spacing: 14) {
                 shuffle
@@ -55,6 +86,7 @@ struct TransportBar: View {
                 .onOff(model.playbackSettings.playsNextAutomatically)
                 .help("Play the next item when this one ends")
                 .accessibilityIdentifier("play-next-automatically")
+                SleepTimerMenu(model: model)
             }
         }
         .labelStyle(.iconOnly)
@@ -81,9 +113,14 @@ struct TransportBar: View {
             .font(.title2)
             .labelStyle(.iconOnly)
             .buttonStyle(.borderless)
-            Toggle("Play next automatically", isOn: playsNext)
-                .font(.footnote)
-                .accessibilityIdentifier("play-next-automatically")
+            HStack(spacing: 16) {
+                Toggle("Play next automatically", isOn: playsNext)
+                    .accessibilityIdentifier("play-next-automatically")
+                SleepTimerMenu(model: model)
+                    .labelStyle(.iconOnly)
+            }
+            .font(.footnote)
+            if model.setAside != nil { ResumeButton(model: model) }
         }
         .padding(.horizontal, 20).padding(.vertical, 12)
         .background(.bar)
@@ -188,11 +225,112 @@ struct EndOfQueueCard: View {
     @ObservedObject var model: LibraryModel
 
     var body: some View {
-        Label("End of “\(model.queue.map { model.title(of: $0.scope) } ?? "the list")”", systemImage: "checkmark.circle")
-            .padding(.horizontal, 14).padding(.vertical, 10)
-            .background(.regularMaterial, in: Capsule())
-            .padding(20)
-            .accessibilityIdentifier("end-of-queue")
+        HStack(spacing: 12) {
+            Label("End of “\(model.queue.map { model.title(of: $0.scope) } ?? "the list")”", systemImage: "checkmark.circle")
+            if model.setAside != nil {
+                Button(model.resumeTitle) { model.resumeSetAside() }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("resume-set-aside")
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .background(.regularMaterial, in: Capsule())
+        .padding(20)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("end-of-queue")
+    }
+}
+
+/// Resume Music or Resume Video, with what was set aside: its title and where it stopped.
+struct ResumeButton: View {
+    @ObservedObject var model: LibraryModel
+
+    var body: some View {
+        if let video = model.setAsideVideo {
+            Button { model.resumeSetAside() } label: {
+                Label(model.resumeTitle, systemImage: model.setAside?.kind == .video ? "play.rectangle" : "music.note")
+                    .labelStyle(.titleAndIcon)
+            }
+            .buttonStyle(.bordered)
+            .help("\(model.resumeTitle): “\(video.title)” from \(TimeSlider.time(model.setAside?.position ?? 0))")
+            .accessibilityHint("Plays “\(video.title)” on from where it stopped")
+            .accessibilityIdentifier("resume-set-aside")
+        }
+    }
+}
+
+/// What was set aside while the other kind plays: its picture, its title and where it stopped,
+/// with Resume and Close. The mini players show it below what plays.
+struct SetAsideRow: View {
+    @ObservedObject var model: LibraryModel
+    var compact = false
+
+    var body: some View {
+        if let aside = model.setAside, let video = model.setAsideVideo {
+            HStack(spacing: 10) {
+                ItemPicture(model: model, video: video, placeholder: video.isAudio ? "music.note" : "film")
+                    .frame(width: compact ? 32 : 40, height: compact ? 32 : 40)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(video.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Text("Paused at \(TimeSlider.time(aside.position)) · " + (aside.kind == .music ? "Music" : "Video"))
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                Button(model.resumeTitle, systemImage: "play.fill") { model.resumeSetAside() }
+                    .labelStyle(.titleAndIcon)
+                    .accessibilityIdentifier("resume-set-aside")
+                Button("Close", systemImage: "xmark") { model.closeSetAside() }
+                    .labelStyle(.iconOnly)
+                    .help("Close “\(video.title)” without playing it")
+                    .accessibilityLabel("Close \(aside.kind == .music ? "the music" : "the video") set aside")
+            }
+            .buttonStyle(.borderless)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("\(aside.kind == .music ? "Music" : "Video") set aside: \(video.title), paused at "
+                                + TimeSlider.spoken(aside.position))
+            .accessibilityIdentifier("set-aside")
+        }
+    }
+}
+
+/// The sleep timer: off, a time, or the end of the item playing. Its label is a moon, filled while
+/// the timer is set, with when it stops.
+struct SleepTimerMenu: View {
+    @ObservedObject var model: LibraryModel
+
+    var body: some View {
+        Menu {
+            SleepTimerChoices(model: model)
+        } label: {
+            Label(model.sleepTimerDescription ?? "Sleep Timer", systemImage: model.sleepTimer == nil ? "moon.zzz" : "moon.zzz.fill")
+        }
+        .menuStyle(.button)
+        .buttonStyle(.borderless)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .foregroundStyle(model.sleepTimer == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
+        .help(model.sleepTimerDescription ?? "Sleep timer")
+        .accessibilityLabel("Sleep timer")
+        .accessibilityValue(model.sleepTimerDescription ?? "Off")
+        .accessibilityIdentifier("sleep-timer")
+    }
+}
+
+/// The sleep timer's choices, for its menus: Off, the times, and Stop After Current Item.
+struct SleepTimerChoices: View {
+    @ObservedObject var model: LibraryModel
+
+    var body: some View {
+        Button("Off") { model.setSleepTimer(after: nil) }
+            .disabled(model.sleepTimer == nil)
+        Divider()
+        ForEach(SleepTimer.minutes, id: \.self) { minutes in
+            Button(SleepTimer.title(minutes: minutes)) { model.setSleepTimer(after: .seconds(minutes * 60)) }
+        }
+        Divider()
+        Toggle("Stop After Current Item", isOn: Binding(get: { model.sleepTimer == .endOfItem },
+                                                        set: { model.setStopsAfterCurrentItem($0) }))
+            .disabled(model.nowPlaying == nil)
     }
 }
 
@@ -235,7 +373,7 @@ struct TimeSlider: View {
             Slider(value: Binding(get: { min(clock.elapsed, playback.duration) }, set: { model.seek(to: $0) }),
                    in: 0...max(playback.duration, 1))
                 .accessibilityLabel("Position")
-                .accessibilityValue(Self.time(clock.elapsed))
+                .accessibilityValue("\(Self.spoken(clock.elapsed)) of \(Self.spoken(playback.duration))")
             HStack {
                 Text(Self.time(clock.elapsed))
                 Spacer()
@@ -246,9 +384,16 @@ struct TimeSlider: View {
         }
     }
 
+    /// "3:24", or "1:02:05" from an hour on.
     static func time(_ seconds: Double) -> String {
         let pattern: Duration.TimeFormatStyle.Pattern = seconds >= 3600 ? .hourMinuteSecond : .minuteSecond
         return Duration.seconds(seconds.isFinite ? seconds : 0).formatted(.time(pattern: pattern))
+    }
+
+    /// "3 minutes, 24 seconds", as VoiceOver says a time.
+    static func spoken(_ seconds: Double) -> String {
+        Duration.seconds((seconds.isFinite ? max(0, seconds) : 0).rounded())
+            .formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide))
     }
 }
 
