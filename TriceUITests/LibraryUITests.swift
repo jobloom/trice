@@ -328,7 +328,16 @@ final class LibraryUITests: XCTestCase {
         guard let trice = shareSheetApp("Trice", in: app) else { return XCTFail("the share sheet lists Trice") }
         trice.tap()
 
-        guard app.staticTexts["YouTube downloads are for personal use"].waitForExistence(timeout: 30) else {
+        // The extension opens Trice by itself, or, where iOS wants the person to ask, shows the link
+        // with Open in Trice.
+        let notice = app.staticTexts["YouTube downloads are for personal use"]
+        let openInTrice = app.buttons["share-open"]
+        _ = poll(timeout: 30) { notice.exists || openInTrice.exists }
+        if !notice.exists, openInTrice.exists {
+            print("== The share extension asked for Open in Trice")
+            openInTrice.tap()
+        }
+        guard notice.waitForExistence(timeout: 30) else {
             keepScreen(of: app, named: "After sharing")
             return XCTFail("Trice's download sheet opens, with the notice the first time")
         }

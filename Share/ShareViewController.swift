@@ -4,8 +4,10 @@ import UIKit
 
 /// Trice in other apps' Share button, on iPhone and iPad (#9, P2-13): Safari's, YouTube's, or any
 /// app's that shares a link or text. The links to YouTube videos in what was shared go to Trice,
-/// which opens its download sheet with them (`SharedLinks`, `LibraryModel.openShared`). Without
-/// such a link, this says so; nothing is downloaded until Download is chosen in Trice.
+/// which opens its download sheet with them (`SharedLinks`, `LibraryModel.openShared`). Where iOS
+/// doesn't let the extension bring Trice forward by itself, it shows the links with Open in Trice,
+/// which does. Without such a link, it says so; nothing is downloaded until Download is chosen in
+/// Trice.
 ///
 /// The links travel in a URL of Trice's own scheme, so the extension needs no App Group or other
 /// entitlement that only a paid developer team gives, and keeps nothing.
@@ -15,7 +17,8 @@ final class ShareViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        let card = UIHostingController(rootView: ShareCard(status: status) { [weak self] in self?.done() })
+        let card = UIHostingController(rootView: ShareCard(status: status, open: { [weak self] in self?.openFromButton() },
+                                                           done: { [weak self] in self?.done() }))
         addChild(card)
         card.view.frame = view.bounds
         card.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -42,8 +45,25 @@ final class ShareViewController: UIViewController {
             return
         }
         if await open(url) {
-            extensionContext?.completeRequest(returningItems: nil)
-        } else {
+            return done()
+        }
+        // Once more a moment later, should the extension not have been quite on screen yet.
+        try? await Task.sleep(for: .milliseconds(700))
+        if await open(url) {
+            return done()
+        }
+        // iOS wants the person to ask: Open in Trice.
+        status.phase = .ready(links)
+    }
+
+    /// Open in Trice, for the links on the card.
+    private func openFromButton() {
+        guard case let .ready(links) = status.phase, let url = SharedLinks.url(for: links) else { return }
+        status.phase = .opening
+        Task {
+            if await open(url) {
+                return done()
+            }
             // Trice didn't come forward: the links go to the clipboard, to paste in its download sheet.
             UIPasteboard.general.string = links.map(\.watchURL.absoluteString).joined(separator: "\n")
             status.phase = .notOpened
@@ -59,6 +79,11 @@ final class ShareViewController: UIViewController {
         #if DEBUG
         status.detail += (status.detail.isEmpty ? "" : "; ") + text()
         #endif
+    }
+
+    /// The application object's state, 0 while active, for the notes.
+    private static func state(of application: UIResponder) -> String {
+        (application.value(forKey: "applicationState") as? Int).map(String.init) ?? "?"
     }
 
     /// Opens `url`, which brings Trice forward with it. A share extension has no API of its own for
@@ -82,7 +107,7 @@ final class ShareViewController: UIViewController {
                     // UIKit answers at once; should it not, the extension doesn't wait forever.
                     DispatchQueue.main.asyncAfter(deadline: .now() + 5) { answer.give(false) }
                 }
-                note("\(type(of: current)) answered \(opened)")
+                note("\(type(of: current)) in state \(Self.state(of: current)) answered \(opened)")
                 return opened
             }
             responder = current.next
@@ -107,7 +132,7 @@ private final class Answer {
 
 /// What the extension shows while it hands the links over, and when it can't.
 private final class ShareStatus: ObservableObject {
-    enum Phase { case opening, noVideo, notOpened }
+    enum Phase: Equatable { case opening, ready([YouTubeLink]), noVideo, notOpened }
     @Published var phase = Phase.opening
     /// What happened, in debug builds.
     @Published var detail = ""
@@ -115,6 +140,7 @@ private final class ShareStatus: ObservableObject {
 
 private struct ShareCard: View {
     @ObservedObject var status: ShareStatus
+    let open: () -> Void
     let done: () -> Void
 
     var body: some View {
@@ -122,6 +148,16 @@ private struct ShareCard: View {
             switch status.phase {
             case .opening:
                 ProgressView("Opening Trice…")
+            case let .ready(links):
+                Label(links.count == 1 ? "YouTube video" : "\(links.count) YouTube videos", systemImage: "play.rectangle")
+                    .font(.headline)
+                Text(links.prefix(3).map(\.shortText).joined(separator: "\n") + (links.count > 3 ? "\n…" : ""))
+                    .font(.callout.monospaced()).multilineTextAlignment(.center).foregroundStyle(.secondary)
+                Button("Open in Trice", action: open)
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("share-open")
+                Button("Cancel", action: done)
+                    .accessibilityIdentifier("share-cancel")
             case .noVideo:
                 Label("No YouTube video here", systemImage: "link").font(.headline)
                 Text("Trice downloads YouTube videos. Share a video’s page or its link.")
@@ -136,7 +172,7 @@ private struct ShareCard: View {
                 Text(status.detail).font(.caption2).foregroundStyle(.secondary).accessibilityIdentifier("share-detail")
             }
             #endif
-            if status.phase != .opening {
+            if status.phase == .noVideo || status.phase == .notOpened {
                 Button("Done", action: done)
                     .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("share-done")
