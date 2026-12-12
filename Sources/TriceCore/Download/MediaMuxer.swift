@@ -33,10 +33,14 @@ enum MediaMuxer {
         let videoTrack: AVAssetTrack
         let audioTrack: AVAssetTrack
         do {
-            guard let picture = try await videoAsset.loadTracks(withMediaType: .video).first else {
+            // AVFoundation's own `load(.tracks)`, whose continuation is in its Swift overlay, rather
+            // than the imported `loadTracks(withMediaType:)`, whose continuation the compiler makes in
+            // this module: that one crashed the Mac test host on macOS 15, resumed from AVFoundation's
+            // completion queue (see Loudness.measureHere).
+            guard let picture = try await videoAsset.load(.tracks).first(where: { $0.mediaType == .video }) else {
                 throw DownloadError.couldNotCombine(detail: "The picture stream has no video track.")
             }
-            guard let sound = try await audioAsset.loadTracks(withMediaType: .audio).first else {
+            guard let sound = try await audioAsset.load(.tracks).first(where: { $0.mediaType == .audio }) else {
                 throw DownloadError.couldNotCombine(detail: "The sound stream has no audio track.")
             }
             videoTrack = picture
@@ -90,9 +94,10 @@ enum MediaMuxer {
     /// file itself.
     static func inspect(_ url: URL) async throws -> Inspection {
         let asset = AVURLAsset(url: url)
-        let (duration, playable) = try await asset.load(.duration, .isPlayable)
-        let hasVideo = try await !asset.loadTracks(withMediaType: .video).isEmpty
-        let hasAudio = try await !asset.loadTracks(withMediaType: .audio).isEmpty
+        let (duration, playable, tracks) = try await asset.load(.duration, .isPlayable, .tracks)
+        // `load(.tracks)`, not `loadTracks(withMediaType:)`: see `combine`.
+        let hasVideo = tracks.contains { $0.mediaType == .video }
+        let hasAudio = tracks.contains { $0.mediaType == .audio }
         return Inspection(duration: duration.seconds.isFinite ? duration.seconds : 0, hasVideo: hasVideo,
                           hasAudio: hasAudio, isPlayable: playable)
     }

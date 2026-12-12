@@ -1318,8 +1318,12 @@ final class LibraryModel: ObservableObject {
         let asset = AVURLAsset(url: url)
         do {
             guard try await asset.load(.isPlayable) else { throw LibraryError.invalidVideo }
-            if try await asset.loadTracks(withMediaType: .video).isEmpty,
-               try await asset.loadTracks(withMediaType: .audio).isEmpty { throw LibraryError.invalidVideo }
+            // AVFoundation's own `load(.tracks)`, not the imported `loadTracks(withMediaType:)`, whose
+            // continuation crashed the Mac test host on macOS 15 (see Loudness.measureHere).
+            let tracks = try await asset.load(.tracks)
+            guard tracks.contains(where: { $0.mediaType == .video || $0.mediaType == .audio }) else {
+                throw LibraryError.invalidVideo
+            }
             let seconds = try await asset.load(.duration).seconds
             guard seconds.isFinite, seconds > 0 else { throw LibraryError.invalidVideo }
             return seconds
