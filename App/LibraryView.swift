@@ -446,8 +446,19 @@ struct LibraryView: View {
                 }
             }
         } else {
-            ContentUnavailableView("Pick something to watch", systemImage: "play.rectangle.on.rectangle",
-                                   description: Text("Your library, at your pace."))
+            ContentUnavailableView {
+                Label("Pick something to watch", systemImage: "play.rectangle.on.rectangle")
+            } description: {
+                Text("Your library, at your pace.")
+            } actions: {
+                // On an iPad, music set aside for a video that was closed waits here with Resume Music.
+                if model.setAside != nil {
+                    SetAsideRow(model: model)
+                        .padding(12)
+                        .frame(maxWidth: 440)
+                        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
+                }
+            }
         }
     }
 
