@@ -349,6 +349,74 @@ final class LibraryUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Sunrise over the bay"].exists)
     }
 
+    /// Share to Trice from Safari (#9, P2-13): on a YouTube video's page, Safari's Share button lists
+    /// Trice, whose share extension brings Trice forward with the download sheet, the link looked up
+    /// by the stand-in YouTube. Safari loads the page from the network.
+    func testSharingFromSafariOpensTheDownloadSheet() {
+        let app = XCUIApplication()
+        if UIDevice.current.userInterfaceIdiom == .pad { XCUIDevice.shared.orientation = .landscapeLeft }
+        app.launchEnvironment["TRICE_UI_TEST_LIBRARY"] = "1"
+        app.launchEnvironment["TRICE_UI_TEST_YOUTUBE"] = "1"
+        app.launch()
+        XCTAssertTrue(app.buttons.matching(identifier: "download-video").firstMatch.waitForExistence(timeout: 60),
+                      "downloads are ready")
+
+        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        safari.open(URL(string: "https://www.youtube.com/watch?v=UiTestVideo")!)
+        XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 30), "Safari opens the page")
+        // A first launch's welcome.
+        for _ in 0..<3 {
+            let next = safari.buttons.matching(NSPredicate(format: "label IN %@", ["Continue", "Not Now", "OK"])).firstMatch
+            guard next.waitForExistence(timeout: 3) else { break }
+            next.tap()
+        }
+        sleep(5) // the page
+        keepScreen(of: safari, named: "Safari")
+        guard openSafariShareSheet(safari) else { return XCTFail("Safari's Share button") }
+        guard let trice = shareSheetApp("Trice", in: safari) else { return XCTFail("Safari's share sheet lists Trice") }
+        trice.tap()
+
+        let notice = app.staticTexts["YouTube downloads are for personal use"]
+        let openInTrice = safari.buttons["share-open"]
+        _ = poll(timeout: 30) { notice.exists || openInTrice.exists }
+        if !notice.exists, openInTrice.exists {
+            print("== From Safari, the share extension asked for Open in Trice")
+            keepScreen(of: safari, named: "The extension in Safari")
+            openInTrice.tap()
+        }
+        guard notice.waitForExistence(timeout: 30) else {
+            keepScreen(of: safari, named: "Safari after sharing")
+            keepScreen(of: app, named: "Trice after sharing")
+            return XCTFail("Trice comes forward with the download sheet")
+        }
+        app.buttons["accept-notice"].tap()
+        XCTAssertTrue(app.buttons["quality-360p"].waitForExistence(timeout: 90), "the link is looked up")
+    }
+
+    /// Opens the share sheet from Safari's Share button: in its toolbar, or, in the compact layout,
+    /// under the ⋯ button.
+    private func openSafariShareSheet(_ safari: XCUIApplication) -> Bool {
+        let share = safari.buttons.matching(NSPredicate(format: "identifier == 'ShareButton' OR label == 'Share'")).firstMatch
+        if share.waitForExistence(timeout: 5), share.isHittable {
+            share.tap()
+            return true
+        }
+        let more = safari.buttons.matching(NSPredicate(format: "label IN %@ OR identifier CONTAINS[c] 'more'",
+                                                       ["More", "More options", "Page Menu", "Page menu"])).firstMatch
+        guard more.waitForExistence(timeout: 5) else {
+            keepScreen(of: safari, named: "Safari without Share")
+            return false
+        }
+        more.tap()
+        let inMenu = safari.descendants(matching: .any).matching(NSPredicate(format: "label == 'Share' OR label == 'Share…'")).firstMatch
+        guard inMenu.waitForExistence(timeout: 5) else {
+            keepScreen(of: safari, named: "Safari's menu without Share")
+            return false
+        }
+        inMenu.tap()
+        return true
+    }
+
     /// The link Trice's share extension opens Trice with (#9, P2-13), on its own: the download sheet
     /// opens with the video, looked up, over the library's own sheet, which closes.
     func testTheShareExtensionsLinkOpensTheDownloadSheet() {

@@ -108,12 +108,14 @@ final class ShareViewController: UIViewController {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 5) { answer.give(false) }
                 }
                 note("\(type(of: current)) in state \(Self.state(of: current)) answered \(opened)")
-                return opened
+                if opened { return true }
+                break
             }
             responder = current.next
         }
         let opened = await extensionContext?.open(url) ?? false
-        note("no application in " + chain.joined(separator: " > ") + "; the extension context answered \(opened)")
+        note((chain.last == "UIApplication" ? "" : "no application in " + chain.joined(separator: " > ") + "; ")
+             + "the extension context answered \(opened)")
         return opened
     }
 }
