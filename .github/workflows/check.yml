@@ -33,8 +33,6 @@ jobs:
       - run: make check
       - run: make app
       - run: make test
-        env:
-          NSZombieEnabled: "YES"
       # A test host that crashed leaves a crash report; its crashed thread says where.
       - name: Show the test host's crash report
         if: failure()
